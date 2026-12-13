@@ -1,0 +1,101 @@
+# Filming
+
+Shots are written as data and filmed frame by frame from the built
+simulator. The engine side is `src/lib/bonsai/film.ts` (the camera path and
+the post pass) and the filming section of `game.ts`; the capture is
+`scripts/film/capture.mjs`; the shots are in `scripts/film/shots/`.
+
+## Running
+
+```sh
+npm run film                          # every shot in scripts/film/shots/reel.mjs
+npm run film -- --shot dawn-screens   # one shot, or several: a,b,c
+npm run film -- --draft               # half size, 15 fps: a quick look
+npm run film -- --fps 24              # or 60
+npm run film -- --vertical            # 1080×1920; --4k for 3840×2160; --size WxH
+npm run film -- --check               # report how evenly each clip moves
+npm run film -- --url http://localhost:5180/   # film a running app instead
+npm run film -- --shots path/to/other.mjs      # another shot list (.mjs or .json)
+```
+
+Without `--url` the script serves `dist/` itself (building it first if it
+is missing, or with `--build`). It uses the installed Google Chrome and
+needs a real graphics card. ffmpeg is needed for the mp4s and contact
+sheets; without it the frames are still saved.
+
+Each shot gets a fresh page (the starting garden) and is written to
+`film-out/<name>/`: `frames/f00000.png`..., `<name>.mp4` (H.264, yuv420p),
+`still.png` at the shot's `still` time, and `contact.png`, twelve frames
+spread across the clip. `film-out/report.json` has the timings. `film-out/`
+is not committed.
+
+## A shot
+
+```js
+{
+  name: 'pine-snow',
+  duration: 10,                 // seconds
+  still: 8,                     // when the still is taken (default: the middle)
+  clock: 100,                   // where water, wind and fish start (default 100)
+  world: {
+    day: 100,                   // 0..119: spring from 0, summer 30, autumn 60, winter 90
+    hour: [[0, 15], [10, 15.5]],// local sun time; may move (time-lapse)
+    weather: 'snow',            // clear fair overcast mist drizzle rain snow
+    sky: { snow: [[0, 0], [4, 1]], wind: 0.2 },   // override the weather's own: rain snow wind mist grey cloud haze
+    snow: [[0, 0.1], [10, 0.5]],// snow lying on the ground
+    wet: 0,                     // how wet everything outside is
+    treeSnow: [[0, 0], [10, 0.8]], // snow on the bonsai standing in the open
+    doors: { south: [[0, 0], [3, 1]] },  // by id: south west fusuma chanomaWest chanomaDaidokoro genkan genkanChanoma genkanDaidokoro katte mon gate
+    trees: { 'bench:0': 'pine' },        // spot id: species or tree number
+    bare: false                 // true, or a list of species
+  },
+  camera: [
+    { t: 0, eye: [-9, -0.4, 4], at: [-9.9, -0.3, 7.5], lens: 85, focus: [-9.9, -0.2, 7.5] },
+    { t: 10, eye: [-9, -0.3, 4.2], at: [-9.9, -0.3, 7.5] }
+  ],
+  look: { dof: 1, fstop: 2.8, grain: 0.35, vignette: 0.35, rolloff: 0.4, exposure: 1 }
+}
+```
+
+A unit is 40 cm; the mats are at y = -0.8, the ground outside at y = -1.35;
+-x is south, +x north, +z west, -z east. A kneeling eye in the rooms is at
+about y = 1.15, a standing one at 2.8.
+
+**Tracks.** Any number marked as a track is either a value, or keys
+`[[time, value], ...]` eased in and out between each pair, or
+`{ keys: [...], ease: 'linear' }` (a steady change, for time-lapse).
+
+**The camera.** Keys of `eye` and `at` (what it looks at), or `eye` with
+`yaw` and `pitch` in degrees (yaw 0 looks east, -z; 90 looks south, -x). The
+path is a smooth curve through the keys, timed by them: it starts and ends
+at rest and passes through the keys between without a jolt; `stop: true`
+makes it come to rest at a key, `stop: false` on the first or last key cuts
+in or out on the move. `lens` is the focal length in mm, 35 mm equivalent
+across the long side of the frame (24 wide, 50 normal, 85 and 135 long); it
+carries over to later keys. `roll` in degrees. `focus` is a distance or a
+point; without it the lens focuses on `at`.
+
+**The look.** `dof` is depth of field as a share of what that lens at that
+aperture really gives (0 off, 1 real); with a long lens and `fstop` 2.8 the
+garden melts behind a tree in focus. `grain`, `vignette` and `rolloff` (soft
+highlights) are 0..1. Set any to 0 for a clean picture.
+
+## From the browser
+
+`window.__bonsai.film` drives the same thing by hand:
+
+```js
+const f = __bonsai.film
+f.play(shot)                                  // plays in real time, 1920×1080
+f.play(shot, { paused: true, size: [1080, 1920], fps: 24 })
+f.step()          // one frame on; f.step(0.5) half a second
+f.seek(4.2)       // to a time (back to the start and forward again if earlier)
+f.frame()         // step and return the frame as a PNG data URL
+f.state()         // time, eye, lens, focus, what is drawn
+f.stop()          // everything back as it was; nothing a film does is saved
+```
+
+While a film plays, every clock in the simulation (wind, water, fish,
+weather, snow, smoke, the clock's pendulum) moves only by the steps the film
+takes, so a clip is even however long each frame takes to draw, and the same
+every time it is filmed.

@@ -4,8 +4,8 @@ Read `PHILOSOPHY.md` first. This file is the current shape of the tree: what
 is growing, what comes next, and what has been decided. It is pruned as work
 lands; finished pieces are deleted from here, not ticked.
 
-Scale of the world: about 2 units to a metre (the lintel is 3.6 units above
-the floor, the table top 0.8).
+Scale of the world: a unit is about 40 cm, 2.5 units to a metre. The floor is
+at y = -0.8 and the table top at y = 0.
 
 ## Branches
 
@@ -17,7 +17,7 @@ the floor, the table top 0.8).
   jumping to the next cut.
 - Bare branches: one control that takes the leaves off the tree being worked
   on (to the eye only), so the structure can be read and a cut chosen.
-- On foot: a lower, human eye height, a way to kneel, a gentler start and stop.
+- On foot: a way to kneel at the height of the table, a gentler start and stop.
 
 ### 2. Wood: bark and joints
 

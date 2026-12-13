@@ -100,12 +100,14 @@ for (const [i, c] of clips.entries()) {
     const push = c.push ? `,zoompan=z='1+${c.push}*on/${n}':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s=${W}x${H}:fps=${fps}` : ''
     // A video may be slowed (`speed` 0.8 plays it at four fifths); `in` and `out` are as it plays slowed.
     const slow = c.speed ? `setpts=PTS/${c.speed},` : ''
-    const key = hash({ src: c.video ?? c.image, in: c.in, n, W, H, fps, eq, push, slow, a: stamp(src) })
+    // Or played backwards (`reverse`), so that a clip that drifted from its first frame comes back to it.
+    const back = c.reverse ? 'reverse,setpts=PTS-STARTPTS,' : ''
+    const key = hash({ src: c.video ?? c.image, in: c.in, n, W, H, fps, eq, push, slow, back, a: stamp(src) })
     c.file = join(cache, `clip-${String(i).padStart(2, '0')}-${c.shot}-${key}.mp4`)
     if (existsSync(c.file)) { continue }
     console.log(`picture: ${c.shot} ${c.video ? `${f2(c.in)}-${f2(c.out)}` : `still ${f2(c.len)} s`}`)
-    const input = c.video ? ['-ss', f2(c.in * (c.speed ?? 1)), '-i', src] : ['-loop', '1', '-framerate', String(fps), '-i', src]
-    ff([...input, '-frames:v', String(n), '-an', '-vf', `${slow}fps=${fps},${cover}${push}${eq},tpad=stop_mode=clone:stop=${n}`,
+    const input = c.video ? [...(c.reverse ? [] : ['-ss', f2(c.in * (c.speed ?? 1))]), '-i', src] : ['-loop', '1', '-framerate', String(fps), '-i', src]
+    ff([...input, '-frames:v', String(n), '-an', '-vf', `${back}${slow}fps=${fps},${cover}${push}${eq},tpad=stop_mode=clone:stop=${n}`,
       '-c:v', 'libx264', '-preset', 'fast', '-crf', '10', '-pix_fmt', 'yuv420p', '-r', String(fps), c.file])
     continue
   }

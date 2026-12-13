@@ -1006,7 +1006,7 @@ export class BonsaiGame {
   /** Snow on the trees outside, built while it falls and melting with the snow on the ground. */
   private stepTreeSnow (dt: number) {
     const sky = this.sky
-    this.treeSnow.update(dt, { falling: sky.look.snow, lying: sky.snow, sunDir: sky.sunDir, direct: sky.direct, light: sky.light },
+    this.treeSnow.update(dt, { falling: sky.look.snow, lying: sky.snow, sunDir: sky.sunDir, direct: sky.direct, light: sky.light, px: this.filming?.size[1] },
       this.trees, t => t !== this.carry?.spec && this.spotOf(t).exposure.sky === 'open', this.camera.position, this.spec(this.state.focus) ?? null)
   }
 
@@ -3490,7 +3490,7 @@ export class BonsaiGame {
     for (const t of this.trees) { t.group.visible = !aloft && (t === this.carry?.spec || this.house.shown.includes(this.spotOf(t).zone)) }
     if (this.land) { this.cullLand(); if (this.land.group.visible) { this.land.update(this.clock, dt, this.camera) } }
     const look = this.sky.look
-    this.precip.update(this.camera, { rain: look.rain, snow: look.snow, wind: look.wind, light: this.sky.light, time: this.clock }, this.sky.wet)
+    this.precip.update(this.camera, { rain: look.rain, snow: look.snow, wind: look.wind, light: this.sky.light, time: this.clock, px: this.filming?.size[1] }, this.sky.wet)
     if (!film) { this.thumbs.step() }
     this.renderer.shadowMap.needsUpdate = film ? draw : this.frameNo % this.shadowEvery === 0
     if (film) {

@@ -35,6 +35,8 @@ export interface SnowSky {
   sunDir: Vector3
   direct: number
   light: number
+  /** The height of the picture in pixels, when it is not the window's (a film). */
+  px?: number
 }
 
 const CELL = 0.012 // in tree units, about half a centimetre
@@ -500,7 +502,7 @@ export function buildTreeSnow (): TreeSnow {
         const space = fl0.space
         const l = 0.15 + 0.85 * sky.light
         flakeU.uCol.value.setRGB(0.92 * l, 0.94 * l, 0.98 * l)
-        flakeU.uScale.value = (typeof window !== 'undefined' ? window.innerHeight * Math.min(window.devicePixelRatio || 1, 2) : 800) * 1.2
+        flakeU.uScale.value = (sky.px ?? (typeof window !== 'undefined' ? window.innerHeight * Math.min(window.devicePixelRatio || 1, 2) : 800)) * 1.2
         const live = Math.floor(NF * Math.min(1, sky.falling))
         for (let i = 0; i < NF; i++) {
           const f = fl[i] as typeof fl[number]

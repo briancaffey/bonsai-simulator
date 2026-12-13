@@ -49,12 +49,11 @@ function emptyPot (w: number, h: number, sides: number, long: number): BufferGeo
   return geo
 }
 
-export function buildPotting (kit: HouseKit, out: Outdoor): { group: Group, dispose (): void } {
+export function buildPotting (kit: HouseKit, out: Outdoor): { group: Group } {
   const g = new Group()
   g.userData.info = 'potting'
   const r = makeRng(kit.seed + 600)
-  const own: Array<{ dispose(): void }> = []
-  const keep = <T extends { dispose(): void }>(x: T): T => { own.push(x); return x }
+  const { keep } = kit
   const add = (geo: BufferGeometry, mat: Material, info?: string) => {
     const m = new Mesh(keep(geo), mat)
     if (info) { m.userData.info = info }
@@ -200,5 +199,5 @@ export function buildPotting (kit: HouseKit, out: Outdoor): { group: Group, disp
   canMesh.rotation.y = 2.6
 
   g.traverse(o => { o.castShadow = false; o.receiveShadow = false })
-  return { group: g, dispose () { for (const d of own) { d.dispose() } } }
+  return { group: g }
 }

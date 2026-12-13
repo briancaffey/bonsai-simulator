@@ -261,14 +261,13 @@ export interface WestGarden {
   sounds (): Array<{ amount: number, x: number, z: number }>
   /** Where the trickle falls, for its sound. */
   trickle: Vector3
-  dispose (): void
 }
 
 export function buildWestGarden (kit: HouseKit): WestGarden {
   const g = new Group()
   g.userData.info = 'niwa'
-  const disposables: Array<{ dispose(): void }> = []
-  const keep = <T extends { dispose(): void }>(x: T): T => { disposables.push(x); return x }
+  // Everything made here is the house's to dispose of, with the rest of it.
+  const { keep } = kit
   const r: Rng = makeRng(kit.seed + 500)
   const out = outdoors(keep, WATER_Y + 0.025)
   const uTime = { value: 0 }
@@ -1029,10 +1028,6 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
       koi.feed(x, z)
       return true
     },
-    sounds () { return sounds.splice(0, sounds.length) },
-    dispose () {
-      potting.dispose()
-      for (const d of disposables) { d.dispose() }
-    }
+    sounds () { return sounds.splice(0, sounds.length) }
   }
 }

@@ -1,0 +1,24 @@
+{
+  "name": "bonsai-simulator",
+  "private": true,
+  "version": "1.2.0",
+  "type": "module",
+  "description": "A bonsai simulator in a Japanese room, generated entirely from code with Three.js.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "vue-tsc --noEmit"
+  },
+  "dependencies": {
+    "three": "0.187.0",
+    "vue": "^3.5.17"
+  },
+  "devDependencies": {
+    "@types/three": "^0.187.0",
+    "@vitejs/plugin-vue": "^6.0.0",
+    "typescript": "^5.8.3",
+    "vite": "^7.0.0",
+    "vue-tsc": "^3.0.0"
+  }
+}

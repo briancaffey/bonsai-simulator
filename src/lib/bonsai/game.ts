@@ -1034,7 +1034,8 @@ export class BonsaiGame {
     // What the trees get from the day: less under a grey sky.
     s.sun = 0.75 * (1 - 0.35 * look.grey - 0.1 * look.mist)
     // The room has changed: photograph it again for the reflections, shortly.
-    if (Math.abs(sky.light - this.envLight) > 0.04) { this.envLight = sky.light; this.envTimer = 0.35 }
+    // A film, whose light may change by the second, takes it at once and in small steps, so reflections do not jump.
+    if (Math.abs(sky.light - this.envLight) > (this.filming ? 0.0015 : 0.04)) { this.envLight = sky.light; this.envTimer = this.filming ? 1e-6 : 0.35 }
   }
 
   setSpeed (v: number) { this.state.speed = Math.max(0, v); this.dirty = true }
@@ -1485,6 +1486,9 @@ export class BonsaiGame {
     f.t = 0; f.frame = 0
     this.clock = f.clock0
     for (let i = 0; i < 45; i++) { this.filmStep(1 / 30, false, true) }
+    // The reflections, taken now and not at the next drawn frame, or the first frames show the old light.
+    // The shadows too, which are drawn with the frame: the photograph would carry the old day's sun.
+    this.envTimer = 0; this.renderer.shadowMap.needsUpdate = true; this.refreshEnv()
   }
 
   /** Put the trees the shot names on their spots; one already there changes places with it. */
@@ -3478,7 +3482,8 @@ export class BonsaiGame {
     // From above the whole house is seen at once; a film camera over a wall or the roof sees the gardens as well as what it sees anyway.
     if (film) {
       const p = this.camera.position
-      if (p.y > 4.6 || !ZONES.some(z => p.x >= z.box.x0 && p.x <= z.box.x1 && p.z >= z.box.z0 && p.z <= z.box.z1)) { this.house.showOutside(true) }
+      const inside = ZONES.some(z => p.x >= z.box.x0 && p.x <= z.box.x1 && p.z >= z.box.z0 && p.z <= z.box.z1)
+      if (!inside || p.y > 4.6) { this.house.showOutside(inside) }
     } else if (this.state.aerial) { this.house.showOutside() }
     // A tree is drawn only when the part of the house it stands in is; the one in the hands always is. From above none are.
     const aloft = this.state.aerial && !film

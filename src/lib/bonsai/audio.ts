@@ -652,6 +652,19 @@ export class BonsaiAudio {
     if (k > 0.25) { this.bubble(t + 0.04 + Math.random() * 0.05, 500 + Math.random() * 500, 0.03, 0.025 * k, this.far) }
   }
 
+  /**
+   * Snow letting go of a branch outside: a hush of powder as it slides, then
+   * a soft, dull landing on the snow below. `x` is where, -1 left to 1 right.
+   */
+  clump (when: number, x: number, size = 1) {
+    if (!this.ctx || !this.outdoor) { return }
+    const dest = this.pan(x)
+    const k = Math.max(0.3, Math.min(1.5, size))
+    this.noiseVoice(when, 0.4, { type: 'bandpass', f: 2800, f1: 1600, q: 0.7, gain: 0.018 * k, env: this.curve('swell', 0.5, 2), dest })
+    this.noiseVoice(when + 0.34, 0.26, { type: 'lowpass', f: 300, f1: 120, q: 0.9, gain: 0.3 * k, env: this.curve('hit', 0.06, 4), dest })
+    this.noiseVoice(when + 0.35, 0.45, { type: 'bandpass', f: 1100, q: 0.6, gain: 0.025 * k, env: this.curve('hit', 0.05, 5), dest })
+  }
+
   /** The wicket gate: light bamboo swinging on its post, a dry creak, and a hollow knock as it comes to. */
   gate (opening: boolean) {
     if (!this.ctx) { return }
@@ -963,6 +976,8 @@ export class BonsaiAudio {
       case 'gate': this.gate(args[0] !== false); break
       case 'chime': this.chime(t); break
       case 'plop': this.plop(x || 0.5); break
+      case 'clump': this.clump(t, x, typeof args[1] === 'number' ? args[1] : 1); break
+      case 'thock': this.thock(); break
       case 'uguisu': this.uguisu(t, x); break
       case 'suzume': this.suzume(t, x); break
       case 'karasu': this.karasu(t, x); break
@@ -1186,7 +1201,7 @@ export interface Place {
   events?: PlaceEvent[]
 }
 
-/** `[seconds, effect, ...arguments]`: a screen or door sliding, the gate, the wind bell, a fish, a bird or an insect (its argument is where, -1 left to 1 right). */
-export type PlaceEvent = [number, 'snip' | 'screen' | 'door' | 'gate' | 'chime' | 'plop' | 'uguisu' | 'suzume' | 'karasu' | 'tobi' | 'mushi' | 'fukuro' | 'higurashi' | 'semi', ...unknown[]]
+/** `[seconds, effect, ...arguments]`: a screen or door sliding, the gate, the wind bell, a fish, snow sliding off a branch (`clump`, where and how much), the deer scarer's knock (`thock`), a bird or an insect (its argument is where, -1 left to 1 right). */
+export type PlaceEvent = [number, 'snip' | 'screen' | 'door' | 'gate' | 'chime' | 'plop' | 'clump' | 'thock' | 'uguisu' | 'suzume' | 'karasu' | 'tobi' | 'mushi' | 'fukuro' | 'higurashi' | 'semi', ...unknown[]]
 
 function lerpN (a: number, b: number, k: number) { return a + (b - a) * Math.max(0, Math.min(1, k)) }

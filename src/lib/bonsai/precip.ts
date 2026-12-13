@@ -106,7 +106,8 @@ const shelterUniforms = () => ({
 })
 
 /** How the falling is drawn this frame. */
-export interface PrecipNow { rain: number, snow: number, wind: number, light: number, time: number }
+/** `px`: the height of the picture in pixels, when it is not the window's (a film). */
+export interface PrecipNow { rain: number, snow: number, wind: number, light: number, time: number, px?: number }
 
 export interface Precip {
   group: Group
@@ -353,7 +354,7 @@ export function buildPrecip (seed: number): Precip {
       snowU.uSize.value = up
       // A point's size in pixels per unit at unit distance.
       const h = (camera as unknown as { projectionMatrix: { elements: number[] } }).projectionMatrix.elements[5] as number
-      snowU.uScale.value = h * 0.5 * (typeof window !== 'undefined' ? window.innerHeight * Math.min(window.devicePixelRatio || 1, 2) : 800)
+      snowU.uScale.value = h * 0.5 * (now.px ?? (typeof window !== 'undefined' ? window.innerHeight * Math.min(window.devicePixelRatio || 1, 2) : 800))
       rain.visible = now.rain > 0.01
       snow.visible = now.snow > 0.01
       // The eave drips while it rains and for a while after.

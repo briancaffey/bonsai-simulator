@@ -12,7 +12,8 @@
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "test:e2e": "playwright test",
-    "check": "npm run lint && npm run build && npm run test:e2e"
+    "check": "npm run lint && npm run build && npm run test:e2e",
+    "film": "node scripts/film/capture.mjs"
   },
   "dependencies": {
     "three": "0.187.0",

@@ -1717,4 +1717,8 @@ kbd {
 
 <style>
 html.bonsai-lock { overflow: hidden; }
+/* Filming (film.ts): nothing but the picture, and no pointer over it. */
+html.bonsai-filming .bonsai > :not(.bonsai__stage) { display: none !important; }
+html.bonsai-filming .bonsai { background: #000; }
+html.bonsai-filming, html.bonsai-filming * { cursor: none !important; }
 </style>

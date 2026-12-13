@@ -166,11 +166,13 @@ export class House {
   }
 
   /** From above: the verandas and gardens, the doors seen from outside; the rooms under the roof are not drawn. */
-  showOutside () {
-    for (const [id, grp] of Object.entries(this.groups) as Array<[ZoneId, Group | null]>) { if (grp) { grp.visible = id === 'south' || id === 'west' || id === 'north' } }
+  showOutside (also = false) {
+    // With `also`, the gardens are added to what is seen already: a camera filming over a wall or a roof.
+    for (const [id, grp] of Object.entries(this.groups) as Array<[ZoneId, Group | null]>) { if (grp) { grp.visible = (also && grp.visible) || id === 'south' || id === 'west' || id === 'north' } }
     for (const d of this.doors) { d.group.visible = true }
-    for (const p of this.plugs) { p.mesh.visible = true }
-    this.shown = ['south', 'west', 'north']
+    const shown = also ? [...new Set<ZoneId>([...this.shown, 'south', 'west', 'north'])] : ['south', 'west', 'north'] as ZoneId[]
+    for (const p of this.plugs) { p.mesh.visible = !also || !shown.includes(p.zone) }
+    this.shown = shown
   }
 
   /** Draw as from the table: the room and the south garden only, for photographing the room's light. */

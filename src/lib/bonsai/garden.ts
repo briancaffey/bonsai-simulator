@@ -16,6 +16,8 @@ import { skyTexture, mossSurface, gritSurface, stoneSurface, bambooSurface, bamb
 
 export interface Garden {
   group: Group
+  /** The plot wall round the west garden: it belongs to the west, and is shown with it. */
+  westWall: Group
   setSun (v: number): void
   setSeason (season: Season): void
   /** Advance what moves. Returns true on the frame the deer scarer knocks. */
@@ -92,6 +94,23 @@ export const GARDEN_BOUNDS: { wallX: number, stepX: number, z0: number, z1: numb
     ...SHRUBS.map(([x, z, s]) => ({ x, z, r: s * 0.85 }))
   ]
 }
+
+/**
+ * What is underfoot in the dry garden, beyond the gravel: moss islands and
+ * stones, as circles (x, z, radius).
+ */
+export const GARDEN_FLOORS: ReadonlyArray<{ x: number, z: number, r: number, surface: 'moss' | 'stone' }> = [
+  ...MOSS.map(([x, z, r]) => ({ x, z, r: r * 0.92, surface: 'moss' as const })),
+  ...STEPS.map(([x, z, s]) => ({ x, z, r: s * 0.95, surface: 'stone' as const })),
+  { x: SHOE.x, z: SHOE.z, r: 0.6, surface: 'stone' as const }
+]
+
+/**
+ * The plot wall round the west garden (until the pond garden is made): on
+ * from the back wall of the dry garden to the far end of the plot at `z1`,
+ * along it, and back to the house along the north side at `x1`.
+ */
+export const WEST_WALL = { x0: WALL_X, x1: 19, z1: 20 }
 
 const TAU = Math.PI * 2
 
@@ -263,12 +282,12 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
       at (x: number, y: number, z: number, sx: number, sy: number, sz: number, yaw: number, c: Color) {
         this.put(m4.compose(p.set(x, y, z), q.setFromEuler(new Euler(0, yaw, 0)), s.set(sx, sy, sz)), c)
       },
-      build () {
+      build (parent: Group = g) {
         const im = keep(new InstancedMesh(geo, mat, ms.length))
         ms.forEach((m, i) => { im.setMatrixAt(i, m); im.setColorAt(i, cs[i] as Color) })
         im.frustumCulled = false
         im.userData.info = info
-        g.add(im)
+        parent.add(im)
         return im
       }
     }
@@ -286,7 +305,8 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
   // ------------------------------------------------------------ ground
   // Bare earth under the bamboo, outside the walls.
   const earth = std(moss, [16, 16], 0.05, { color: '#7d7a5c' })
-  for (const [x0, x1, z0, z1] of [[WALL_X - 30, WALL_X - 0.45, -22, 22], [WALL_X - 0.45, HOUSE_X + 3, -22, Z0 - 0.45], [WALL_X - 0.45, HOUSE_X + 3, Z1 + 0.45, 22]] as const) {
+  // (Beyond the side wall at Z1 is the west garden, on the ground's own level.)
+  for (const [x0, x1, z0, z1] of [[WALL_X - 30, WALL_X - 0.45, -22, 22], [WALL_X - 0.45, HOUSE_X + 3, -22, Z0 - 0.45]] as const) {
     add(new PlaneGeometry(x1 - x0, z1 - z0), earth, (x0 + x1) / 2, BANK, (z0 + z1) / 2).rotation.x = -Math.PI / 2
   }
 
@@ -554,22 +574,30 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
   const timber = std(stone, [1, 3], 0.05, { color: '#8a684a', roughness: 0.85 })
   const tileMat = std(stone, [3, 3], 0.1, { color: '#7c8286', roughness: 0.55, metalness: 0.15 })
   const footing = std(stone, [4, 1], 0.05, { color: '#6f6c62' })
-  const fieldstones = batch(pebbleGeo, stoneMat, 'gardenwall')
-  const ribs = batch(keep(new CylinderGeometry(0.058, 0.058, 1.03, 7, 1, true, -Math.PI / 2, Math.PI)), tileMat, 'gardenwall')
-  const discs = batch(keep(new CylinderGeometry(0.07, 0.07, 0.05, 12)), tileMat, 'gardenwall')
-  const rafters = batch(keep(new BoxGeometry(0.56, 0.075, 0.1)), timber, 'gardenwall')
-  const posts = batch(keep(new BoxGeometry(0.1, 2.0, 0.22)), timber, 'gardenwall')
+  const ribGeo = keep(new CylinderGeometry(0.058, 0.058, 1.03, 7, 1, true, -Math.PI / 2, Math.PI))
+  const discGeo = keep(new CylinderGeometry(0.07, 0.07, 0.05, 12))
+  const rafterGeo = keep(new BoxGeometry(0.56, 0.075, 0.1))
+  const postGeo = keep(new BoxGeometry(0.1, 2.0, 0.22))
+  const wallBatches = () => ({
+    fieldstones: batch(pebbleGeo, stoneMat, 'gardenwall'),
+    ribs: batch(ribGeo, tileMat, 'gardenwall'),
+    discs: batch(discGeo, tileMat, 'gardenwall'),
+    rafters: batch(rafterGeo, timber, 'gardenwall'),
+    posts: batch(postGeo, timber, 'gardenwall')
+  })
+  let wb = wallBatches()
   const FOOT = 0.55; const PLATE = 2.52; const EAVE_X = 0.62; const EAVE_Y = 2.7; const RIDGE_X = -0.25; const RIDGE_Y = 3.24
   const slope = new Vector3(EAVE_X - RIDGE_X, EAVE_Y - RIDGE_Y, 0).normalize()
   const up = new Vector3(-slope.y, slope.x, 0)
   const ribBasis = new Matrix4().makeBasis(new Vector3(0, 0, 1), slope, up)
-  const run = (x: number, z: number, yaw: number, L: number) => {
+  const run = (x: number, z: number, yaw: number, L: number, back = false, to: Group = wall) => {
     // In the wall's own frame +z runs along it and +x faces the garden,
     // with the origin at the foot of the plastered face.
+    const { fieldstones, ribs, discs, rafters, posts } = wb
     const part = new Group()
     part.position.set(x, GY, z); part.rotation.y = yaw
     part.updateMatrix()
-    wall.add(part)
+    to.add(part)
     const local = (lx: number, ly: number, lz: number, sx: number, sy: number, sz: number, basis?: Matrix4) => {
       const m = new Matrix4().compose(new Vector3(lx, ly, lz), new Quaternion(), new Vector3(sx, sy, sz))
       if (basis) { m.multiply(basis) }
@@ -580,6 +608,11 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
     face.rotation.y = Math.PI / 2
     const fu = face.geometry.getAttribute('uv')
     for (let i = 0; i < fu.count; i++) { fu.setX(i, fu.getX(i) * L / 5.5) }
+    if (back) {
+      // Seen from the other side too: plaster on the back, under the coping.
+      const rear = add(face.geometry.clone(), plasterMat, -0.52, (PLATE + FOOT) / 2, L / 2, part)
+      rear.rotation.y = -Math.PI / 2
+    }
     add(new BoxGeometry(0.72, 0.15, L), timber, -0.25, PLATE + 0.075, L / 2, part)
     add(new BoxGeometry(0.28, 0.17, L), tileMat, RIDGE_X, RIDGE_Y + 0.07, L / 2, part)
     add(new CylinderGeometry(0.125, 0.125, L, 10, 1, false), tileMat, RIDGE_X, RIDGE_Y + 0.17, L / 2, part).rotation.x = Math.PI / 2
@@ -613,8 +646,18 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
   }
   run(WALL_X, Z0 - 0.9, 0, Z1 - Z0 + 1.8)
   run(HOUSE_X + 0.1, Z0, -Math.PI / 2, HOUSE_X - WALL_X + 0.4)
-  run(WALL_X - 0.3, Z1, Math.PI / 2, HOUSE_X - WALL_X + 0.4)
-  for (const b of [fieldstones, ribs, discs, rafters, posts]) { b.build() }
+  run(WALL_X - 0.3, Z1, Math.PI / 2, HOUSE_X - WALL_X + 0.4, true)
+  for (const b of Object.values(wb)) { b.build() }
+  // The west garden's walls: the back wall carried on, the far end, and the north side.
+  const westWall = new Group()
+  westWall.userData.info = 'gardenwall'
+  westWall.position.x = DX
+  wb = wallBatches()
+  const W = WEST_WALL
+  run(WALL_X, Z1 + 0.9, 0, W.z1 - Z1 - 0.9 + 0.3, false, westWall)
+  run(WALL_X - 0.3, W.z1, Math.PI / 2, W.x1 - WALL_X + 0.6, false, westWall)
+  run(W.x1, W.z1 + 0.3, Math.PI, W.z1 + 0.3 - 4.6, false, westWall)
+  for (const b of Object.values(wb)) { b.build(westWall) }
 
   // ------------------------------------------------------------ bamboo
   // Wind: the whole grove leans with height, each stem a little out of step.
@@ -726,11 +769,13 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
     const side = i % 6
     const x = side === 4 || side === 5 ? rand(r, WALL_X, E - 0.4) : WALL_X - 0.75 - 4.6 * Math.pow(r(), 1.6)
     const z = side === 4 ? Z0 - 0.75 - 2.5 * r() * r() : side === 5 ? Z1 + 0.75 + 2.5 * r() * r() : rand(r, -12, 11)
+    // Beyond the side wall at Z1 the west garden is at ground level, not on the bank.
+    const foot = side === 5 ? GY + 0.02 : BANK - 0.05
     const a = rand(r, 0, TAU)
     out.set(Math.cos(a) * 0.35, 1, Math.sin(a) * 0.35).normalize()
     q2.setFromUnitVectors(UP, out).multiply(new Quaternion().setFromAxisAngle(UP, rand(r, 0, TAU)))
     const size = rand(r, 1.0, 1.7)
-    sasa.setMatrixAt(i, m4.compose(p.set(x, BANK - 0.05, z), q2, s.set(size, size, size)))
+    sasa.setMatrixAt(i, m4.compose(p.set(x, foot, z), q2, s.set(size, size, size)))
     sasa.setColorAt(i, col.setHSL(rand(r, 0.22, 0.3), rand(r, 0.4, 0.6), rand(r, 0.16, 0.3)))
   }
   for (const m of [near, far, leaves, sasa]) { m.frustumCulled = false; m.userData.info = 'bamboo'; g.add(m) }
@@ -758,11 +803,14 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
   let season: Season = 'spring'
   let sunNow = 1
 
-  g.traverse((o) => { o.castShadow = false; o.receiveShadow = false })
-  g.updateMatrixWorld(true)
+  for (const o of [g, westWall]) {
+    o.traverse((c) => { c.castShadow = false; c.receiveShadow = false })
+    o.updateMatrixWorld(true)
+  }
 
   return {
     group: g,
+    westWall,
     setSun (v: number) {
       sunNow = v
       for (const m of lit) { m.emissiveIntensity = (m.userData.sky as number) * lerp(0.03, 1, v) }

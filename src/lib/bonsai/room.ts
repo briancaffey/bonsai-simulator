@@ -27,6 +27,7 @@ import {
   type Part, type WoodOpts
 } from './roomParts'
 import { buildGarden, type Wind } from './garden'
+import { SlidingDoor, type DoorPlan } from './doors'
 import type { TableWood } from './store'
 import type { Season } from './species'
 
@@ -41,8 +42,66 @@ export const TOOL_ROLL = new Vector3(0, 0, 0.7)
 /** Where the book lies on the table (its centre, on the table top). */
 export const BOOK = new Vector3(-1.25, 0, 0.9)
 const HALF = 5
-const CEIL = 5.2
-const BEAM = 3.6
+export const CEIL = 5.2
+export const BEAM = 3.6
+/** Width of a shoji or fusuma panel. */
+export const PANEL = 2.2
+
+/**
+ * The room's three sliding doors. On the south wall the two middle shoji are
+ * slid back at the start, opening the room to the veranda; on the west wall
+ * the middle shoji open onto the west veranda; on the north wall the two
+ * middle fusuma open into the living room.
+ */
+export const ZASHIKI_DOORS: DoorPlan[] = [
+  { id: 'south', kind: 'shoji', axis: 'z', line: -HALF, span: [-2.2, 2.2], width: PANEL, panels: [{ shut: -1.1, open: -3.05 }, { shut: 1.1, open: 1.95 }], track: 0.12, start: 1, zones: ['south', 'zashiki'] },
+  { id: 'west', kind: 'shoji', axis: 'x', line: HALF, span: [-2.2, 2.2], width: PANEL, panels: [{ shut: -1.1, open: -3.25 }, { shut: 1.1, open: 3.25 }], track: -0.105, start: 0, zones: ['zashiki', 'west'] },
+  { id: 'fusuma', kind: 'fusuma', axis: 'z', line: HALF, span: [-2.2, 2.2], width: PANEL, panels: [{ shut: -1.1, open: -3.25 }, { shut: 1.1, open: 3.25 }], track: -0.105, start: 0, zones: ['zashiki', 'chanoma'] }
+]
+
+/**
+ * What the other rooms of the house are made of: the room's own timber,
+ * plaster, mats and paper, so the house is one house. Planes of plaster and
+ * tatami take their texture scale from their size (see `plaster`, `mats`).
+ */
+export interface HouseKit {
+  seed: number
+  keep: <T extends { dispose(): void }>(x: T) => T
+  post: Material
+  dark: Material
+  lacquer: Material
+  plaster: Material
+  ceiling: Material
+  boards: Material
+  eave: Material
+  mat: Material
+  heri: Material
+  paper: Material
+  bars: Material
+  fusumaBack: Material
+  pull: Material
+  cord: Material
+  clay: Material
+  celadon: Material
+  tuft: Material
+  speckle: Surface
+  /** A material for contact shade under things; it fades with the daylight like the room's own. */
+  shade: (shape: 'rect' | 'round', strength: number) => MeshBasicMaterial
+  /** A plaster plane of w by h, its texture at the room's scale; faces +z. */
+  plasterPlane: (w: number, h: number) => BufferGeometry
+  /** One tatami, 5 by 2.5, lying on y = 0, long along x, and the two cloth edges along its long sides. */
+  tatami: () => { mat: BufferGeometry, heri: BufferGeometry }
+  /** A shoji panel of width w, standing on the floor and facing +z, as one group (for one that slides). */
+  shojiPanel: (w: number) => Group
+  /** Shoji that stand still, in one set of meshes; each faces +z turned by `ry`, centred at (x, z). */
+  shojiSet: (list: Array<{ x: number, z: number, ry: number, w: number }>, parent: Object3D) => void
+  /** Plain fusuma in one set of meshes; each faces -x turned by `ry`, centred at (x, z), its pull `pull` along it. */
+  fusumaSet: (list: Array<{ x: number, z: number, ry: number, w: number, pull: number }>, parent: Object3D) => void
+  /** The floor cushion's shape. */
+  pad: { body: BufferGeometry, trim: BufferGeometry }
+  /** The room's woods, for things that want their own finish. */
+  woods: { dark: Surface, post: Surface, cedar: Surface }
+}
 
 /** Where trees stand on the table, for one, two or three of them. */
 export function tableSpot (slot: number, count: number): Vector3 {
@@ -56,6 +115,14 @@ export const SHELF: Vector3[] = [1.25, 2.6, 3.95].map(x => new Vector3(x, FLOOR 
 
 export interface Room {
   group: Group
+  /** The places the room makes: the room itself, and the south veranda with the dry garden. */
+  zones: { zashiki: Group, south: Group }
+  doors: SlidingDoor[]
+  kit: HouseKit
+  /** The plot wall round the west garden, for the west to show. */
+  westWall: Group
+  /** Stretch the sun's shadow over the whole house, or keep it to this room (sharper). */
+  setShadowWide (wide: boolean): void
   sun: DirectionalLight
   /** Shared soft-shadow material for things that stand on a surface. */
   blob: Material
@@ -73,7 +140,12 @@ export interface Room {
 interface Look { cast?: boolean, receive?: boolean, ry?: number, rx?: number, rz?: number }
 
 export function buildRoom (seed: number, wind: Wind): Room {
+  // The root holds the light, and what has to be there whichever places are
+  // shown; `g` is the room's contents, `south` the veranda and the garden.
+  const root = new Group()
   const g = new Group()
+  const south = new Group()
+  root.add(g, south)
   const r = makeRng(seed)
   const disposables: Array<{ dispose(): void }> = []
   const keep = <T extends { dispose(): void }>(x: T): T => { disposables.push(x); return x }
@@ -177,45 +249,56 @@ export function buildRoom (seed: number, wind: Wind): Room {
   const stripMat = std(plaster, [0.2, 2.2])
   const H = CEIL - FLOOR
   const shojiH = BEAM - FLOOR
-  const panelW = 2.2
   // Frieze above the lintel on every wall, and full plaster on the back.
   add(walls, new PlaneGeometry(HALF * 2, H), wallMat, 0, FLOOR + H / 2, -HALF)
   const friezeGeo = new PlaneGeometry(HALF * 2, CEIL - BEAM)
   for (const [x, z, ry] of [[-HALF, 0, Math.PI / 2], [HALF, 0, -Math.PI / 2], [0, HALF, Math.PI]] as const) {
     add(walls, friezeGeo, wallMat, x, (CEIL + BEAM) / 2, z, { ry })
   }
+  // The south and west walls, with their doors, can be seen from outside
+  // when the room cannot: what stands in them belongs to the door's group,
+  // which is shown from either side. Each gathers its timber in one batch.
+  const southWall = new Group(); const westWall = new Group(); const northWall = new Group()
+  for (const w of [southWall, westWall, northWall]) { w.userData.info = 'shoji'; root.add(w) }
+  northWall.userData.info = 'fusuma'
   // Short lengths of wall between the corner posts and the first screen.
   const sideGeo = new BoxGeometry(0.2, shojiH, 0.06)
   const endGeo = new BoxGeometry(0.34, shojiH, 0.06)
+  const strips = { south: [] as Part[], west: [] as Part[] }
   for (const s of [-1, 1]) {
-    add(walls, sideGeo, stripMat, -HALF + 0.02, FLOOR + shojiH / 2, s * 4.68, { ry: Math.PI / 2 })
-    add(walls, endGeo, stripMat, s * 4.61, FLOOR + shojiH / 2, HALF - 0.03)
+    strips.south.push({ geo: sideGeo.clone(), m: at(-HALF + 0.02, FLOOR + shojiH / 2, s * 4.68, Math.PI / 2) })
+    strips.west.push({ geo: endGeo.clone(), m: at(s * 4.61, FLOOR + shojiH / 2, HALF - 0.03) })
     add(walls, endGeo, stripMat, HALF - 0.03, FLOOR + shojiH / 2, s * 4.61, { ry: Math.PI / 2 })
   }
+  sideGeo.dispose()
+  for (const [w, list] of [[southWall, strips.south], [westWall, strips.west]] as const) { add(w, merge(list), stripMat).userData.info = 'plaster' }
 
   const frame = batch()
-  // Corner posts, with their arrises planed off.
+  const wallFrame = { south: batch(), west: batch() }
+  // Corner posts, with their arrises planed off. They stand at the corners of
+  // the house, seen from every side, so they are always there.
+  const corners = batch()
   for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
-    frame.box(0.26, H, 0.26, x * (HALF - 0.1), FLOOR + H / 2, z * (HALF - 0.1), { r: 0.022, grain: 'y' })
+    corners.box(0.26, H, 0.26, x * (HALF - 0.1), FLOOR + H / 2, z * (HALF - 0.1), { r: 0.022, grain: 'y' })
   }
   // Jambs where the screens and doors stop.
   for (const s of [-1, 1]) {
-    frame.box(0.1, shojiH, 0.06, -HALF + 0.05, FLOOR + shojiH / 2, s * 4.58, { grain: 'y' })
-    frame.box(0.06, shojiH, 0.1, s * 4.43, FLOOR + shojiH / 2, HALF - 0.05, { grain: 'y' })
+    wallFrame.south.box(0.1, shojiH, 0.06, -HALF + 0.05, FLOOR + shojiH / 2, s * 4.58, { grain: 'y' })
+    wallFrame.west.box(0.06, shojiH, 0.1, s * 4.43, FLOOR + shojiH / 2, HALF - 0.05, { grain: 'y' })
     frame.box(0.1, shojiH, 0.06, HALF - 0.05, FLOOR + shojiH / 2, s * 4.43, { grain: 'y' })
   }
-  for (const [x, z, ry, sill] of [[0, -HALF + 0.08, 0, false], [0, HALF - 0.08, 0, true], [-HALF + 0.08, 0, Math.PI / 2, true], [HALF - 0.08, 0, Math.PI / 2, true]] as const) {
+  for (const [x, z, ry, sill, to] of [[0, -HALF + 0.08, 0, false, frame], [0, HALF - 0.08, 0, true, wallFrame.west], [-HALF + 0.08, 0, Math.PI / 2, true, wallFrame.south], [HALF - 0.08, 0, Math.PI / 2, true, frame]] as const) {
     // The lintel the screens run in, and the track they run on.
-    frame.box(HALF * 2, 0.2, 0.16, x, BEAM + 0.1, z, { ry, r: 0.012, grain: 'x' })
+    to.box(HALF * 2, 0.2, 0.16, x, BEAM + 0.1, z, { ry, r: 0.012, grain: 'x' })
     if (sill) {
-      frame.box(HALF * 2 - 0.3, 0.05, 0.2, x, FLOOR - 0.012, z, { ry, r: 0.006, grain: 'x' })
+      to.box(HALF * 2 - 0.3, 0.05, 0.2, x, FLOOR - 0.012, z, { ry, r: 0.006, grain: 'x' })
     } else {
-      frame.box(HALF * 2 - 0.3, 0.07, 0.03, x, FLOOR + 0.035, -HALF + 0.015, { grain: 'x' })
+      to.box(HALF * 2 - 0.3, 0.07, 0.03, x, FLOOR + 0.035, -HALF + 0.015, { grain: 'x' })
     }
   }
   // A rail above the lintel, standing proud of it, all round the room except over the alcove.
-  for (const [x, z, ry, len] of [[2.14, -HALF + 0.185, 0, 5.3], [0, HALF - 0.185, 0, 9.5], [-HALF + 0.185, 0, Math.PI / 2, 9.5], [HALF - 0.185, 0, Math.PI / 2, 9.5]] as const) {
-    frame.box(len, 0.15, 0.06, x, BEAM + 0.215, z, { ry, r: 0.01, grain: 'x' })
+  for (const [x, z, ry, len, to] of [[2.14, -HALF + 0.185, 0, 5.3, frame], [0, HALF - 0.185, 0, 9.5, wallFrame.west], [-HALF + 0.185, 0, Math.PI / 2, 9.5, wallFrame.south], [HALF - 0.185, 0, Math.PI / 2, 9.5, frame]] as const) {
+    to.box(len, 0.15, 0.06, x, BEAM + 0.215, z, { ry, r: 0.01, grain: 'x' })
   }
   // Ceiling: cedar boards on dark battens, with a rail where it meets the walls.
   for (let i = -4; i <= 4; i++) { frame.box(HALF * 2, 0.07, 0.09, 0, CEIL - 0.035, i * 1.1, { r: 0.008, grain: 'x' }) }
@@ -224,6 +307,9 @@ export function buildRoom (seed: number, wind: Wind): Room {
   }
   const beams = part('beams')
   frame.build(beams, postMat)
+  corners.build(part('beams', root), postMat)
+  wallFrame.south.build(southWall, postMat).userData.info = 'beams'
+  wallFrame.west.build(westWall, postMat).userData.info = 'beams'
   const ceilMat = std(ceilBoards, [5.2, 4.6], { roughness: 0.8 })
   add(beams, new PlaneGeometry(HALF * 2 + 4, HALF * 2 + 1), ceilMat, -1.5, CEIL, 0, { rx: Math.PI / 2, cast: true })
   // Shade where the mats meet the walls.
@@ -239,49 +325,19 @@ export function buildRoom (seed: number, wind: Wind): Room {
   const paperTex = keep(shojiPaperTexture(COLS, ROWS, seed + 10))
   const paperMat = keep(new MeshStandardMaterial({ map: paperTex, emissiveMap: paperTex, emissive: new Color('#ffffff'), emissiveIntensity: 1, roughness: 0.92, side: DoubleSide }))
   paperMats.push(paperMat)
-  const screens = part('shoji')
   const stile = 0.09; const hip = 0.72; const footRail = 0.14; const midRail = 0.07; const headRail = 0.1
-  const latticeW = panelW - stile * 2
   const lattice0 = -shojiH / 2 + footRail + hip + midRail
   const latticeH = shojiH / 2 - headRail - lattice0
-  const paperGeo = keep(new PlaneGeometry(latticeW, latticeH))
-  const shojiFrame = batch()
-  const bars: Matrix4[] = []
+  const paperGeos = new Map<number, PlaneGeometry>()
+  const paperGeo = (w: number) => {
+    let geo = paperGeos.get(w)
+    if (!geo) { geo = keep(new PlaneGeometry(w - stile * 2, latticeH)); paperGeos.set(w, geo) }
+    return geo
+  }
   const BAR = 0.024; const BAR_D = 0.036
   const size = new Matrix4()
-  const shoji = (x: number, z: number, ry: number) => {
-    const pm = at(x, FLOOR + shojiH / 2, z, ry)
-    const local = (lx: number, ly: number, lz: number) => pm.clone().multiply(at(lx, ly, lz))
-    for (const s of [-1, 1]) { shojiFrame.put(woodBox(stile, shojiH, 0.07, { grain: 'y', r: 0.006, off: r() }), local(s * (panelW / 2 - stile / 2), 0, 0)) }
-    shojiFrame.put(woodBox(latticeW, headRail, 0.06, { grain: 'x', off: r() }), local(0, shojiH / 2 - headRail / 2, 0))
-    shojiFrame.put(woodBox(latticeW, footRail, 0.06, { grain: 'x', off: r() }), local(0, -shojiH / 2 + footRail / 2, 0))
-    shojiFrame.put(woodBox(latticeW, midRail, 0.06, { grain: 'x', off: r() }), local(0, lattice0 - midRail / 2, 0))
-    // The board at the foot: two thin planks, set back in the frame.
-    for (const s of [-1, 1]) {
-      shojiFrame.put(woodBox(latticeW / 2 + 0.004, hip + 0.004, 0.016, { grain: 'x', off: r(), u: 0.6 }), local(s * latticeW / 4, -shojiH / 2 + footRail + hip / 2, -0.008))
-    }
-    shojiFrame.put(woodBox(0.032, hip, 0.03, { grain: 'y', off: r() }), local(0, -shojiH / 2 + footRail + hip / 2, 0.004))
-    const p = new Mesh(paperGeo, paperMat)
-    p.applyMatrix4(local(0, lattice0 + latticeH / 2, -0.014))
-    p.receiveShadow = false
-    screens.add(p)
-    for (let i = 1; i < COLS; i++) {
-      bars.push(local(-latticeW / 2 + latticeW * i / COLS, lattice0 + latticeH / 2, 0.005).multiply(size.makeScale(BAR, latticeH, BAR_D)))
-    }
-    for (let j = 1; j < ROWS; j++) {
-      bars.push(local(0, lattice0 + latticeH * j / ROWS, 0.003).multiply(size.makeScale(latticeW, BAR, BAR_D - 0.004)))
-    }
-  }
-  // Left wall: the two middle panels are slid back over their neighbours,
-  // opening the room to the veranda and the garden.
-  shoji(-HALF + 0.04, -3.45, Math.PI / 2)
-  shoji(-HALF + 0.12, -3.05, Math.PI / 2)
-  shoji(-HALF + 0.12, 1.95, Math.PI / 2)
-  shoji(-HALF + 0.04, 3.45, Math.PI / 2)
-  // Front wall, closed.
-  for (let i = 0; i < 4; i++) { shoji(-3.3 + i * panelW, HALF - 0.06, Math.PI) }
-  shojiFrame.build(screens, postMat)
   const barGeo = keep(new BoxGeometry(1, 1, 1))
+  const barMat = std(postWood, [0.08, 0.6], { roughness: 0.7, color: '#d9c9b8' })
   const lath = (parent: Object3D, list: Matrix4[], mat: Material) => {
     const m = keep(new InstancedMesh(barGeo, mat, list.length))
     list.forEach((mx, i) => m.setMatrixAt(i, mx))
@@ -289,41 +345,136 @@ export function buildRoom (seed: number, wind: Wind): Room {
     parent.add(m)
     return m
   }
-  const barMat = std(postWood, [0.08, 0.6], { roughness: 0.7, color: '#d9c9b8' })
-  lath(screens, bars, barMat)
-  // The screens on the sunny side stop the sun, so it enters only where they
-  // are open: an unseen sheet stands in for each closed half of that wall.
-  const unseen = keep(new MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: DoubleSide }))
-  for (const [z0, z1] of [[-5.3, -1.95], [0.85, 5.3]] as const) {
-    const sheet = ghost(add(g, new PlaneGeometry(z1 - z0, shojiH + 0.6), unseen, -HALF - 0.035, FLOOR + shojiH / 2, (z0 + z1) / 2, { ry: Math.PI / 2, cast: true, receive: false }))
-    sheet.renderOrder = -1
+  type Sink = { frame: ReturnType<typeof batch>, parent: Object3D, bars: Matrix4[], papers: Part[] }
+  /** One shoji of width w, placed by `pm` (its centre, facing +z), into a set of batches. */
+  const shojiInto = (sink: Sink, pm: Matrix4, w: number, rng = r) => {
+    const latticeW = w - stile * 2
+    const local = (lx: number, ly: number, lz: number) => pm.clone().multiply(at(lx, ly, lz))
+    for (const s of [-1, 1]) { sink.frame.put(woodBox(stile, shojiH, 0.07, { grain: 'y', r: 0.006, off: rng() }), local(s * (w / 2 - stile / 2), 0, 0)) }
+    sink.frame.put(woodBox(latticeW, headRail, 0.06, { grain: 'x', off: rng() }), local(0, shojiH / 2 - headRail / 2, 0))
+    sink.frame.put(woodBox(latticeW, footRail, 0.06, { grain: 'x', off: rng() }), local(0, -shojiH / 2 + footRail / 2, 0))
+    sink.frame.put(woodBox(latticeW, midRail, 0.06, { grain: 'x', off: rng() }), local(0, lattice0 - midRail / 2, 0))
+    // The board at the foot: two thin planks, set back in the frame.
+    for (const s of [-1, 1]) {
+      sink.frame.put(woodBox(latticeW / 2 + 0.004, hip + 0.004, 0.016, { grain: 'x', off: rng(), u: 0.6 }), local(s * latticeW / 4, -shojiH / 2 + footRail + hip / 2, -0.008))
+    }
+    sink.frame.put(woodBox(0.032, hip, 0.03, { grain: 'y', off: rng() }), local(0, -shojiH / 2 + footRail + hip / 2, 0.004))
+    sink.papers.push({ geo: paperGeo(w).clone(), m: local(0, lattice0 + latticeH / 2, -0.014) })
+    for (let i = 1; i < COLS; i++) {
+      sink.bars.push(local(-latticeW / 2 + latticeW * i / COLS, lattice0 + latticeH / 2, 0.005).multiply(size.makeScale(BAR, latticeH, BAR_D)))
+    }
+    for (let j = 1; j < ROWS; j++) {
+      sink.bars.push(local(0, lattice0 + latticeH * j / ROWS, 0.003).multiply(size.makeScale(latticeW, BAR, BAR_D - 0.004)))
+    }
   }
+  const sinkOf = (parent: Object3D): Sink => ({ frame: batch(), parent, bars: [], papers: [] })
+  const finish = (sink: Sink) => {
+    sink.frame.build(sink.parent, postMat)
+    const paper = new Mesh(merge(sink.papers), paperMat)
+    paper.receiveShadow = false
+    keep(paper.geometry)
+    sink.parent.add(paper)
+    lath(sink.parent, sink.bars, barMat)
+  }
+  /** A panel that slides: its own group, centred on its wall at x = z = 0. */
+  const panelGroup = (ry: number, parent: Object3D, info: string) => {
+    const pg = new Group()
+    pg.rotation.y = ry
+    pg.userData.info = info
+    parent.add(pg)
+    return pg
+  }
+  // A screen of its own, for the other rooms; it faces +z.
+  const shojiPanel = (w: number) => {
+    const pg = new Group()
+    pg.userData.info = 'shoji'
+    const sink = sinkOf(pg)
+    shojiInto(sink, at(0, FLOOR + shojiH / 2, 0), w, makeRng(seed + 11 + Math.round(w * 100)))
+    finish(sink)
+    return pg
+  }
+  // The south wall: the two outer panels stand; the two middle ones are slid
+  // back over them, opening the room to the veranda and the garden. The outer
+  // panels are a little wider here, where the jambs stand further out, so that
+  // the middle ones overlap them when they are shut.
+  const [southPlan, westPlan, fusumaPlan] = ZASHIKI_DOORS as [DoorPlan, DoorPlan, DoorPlan]
+  const southOuter = sinkOf(southWall)
+  const southMoving: Object3D[] = []
+  const SOUTH_OUT = 2.37
+  for (const [z, x, moving] of [[-3.365, -HALF + 0.04, -1], [-3.05, -HALF + 0.12, 0], [1.95, -HALF + 0.12, 1], [3.365, -HALF + 0.04, -1]] as const) {
+    if (moving < 0) { shojiInto(southOuter, at(x, FLOOR + shojiH / 2, z, Math.PI / 2), SOUTH_OUT); continue }
+    const pg = panelGroup(Math.PI / 2, southWall, 'shoji')
+    pg.position.set(x, 0, z)
+    const sink = sinkOf(pg)
+    shojiInto(sink, at(0, FLOOR + shojiH / 2, 0), PANEL)
+    finish(sink)
+    southMoving.push(pg)
+  }
+  finish(southOuter)
+  // The west wall: four shoji, the middle two in the front track.
+  const westOuter = sinkOf(westWall)
+  const westMoving: Object3D[] = []
+  for (let i = 0; i < 4; i++) {
+    const x = -3.3 + i * PANEL
+    if (i === 0 || i === 3) { shojiInto(westOuter, at(x * 0.994, FLOOR + shojiH / 2, HALF - 0.03, Math.PI), PANEL); continue }
+    const pg = panelGroup(Math.PI, westWall, 'shoji')
+    pg.position.set(x, 0, HALF + westPlan.track)
+    const sink = sinkOf(pg)
+    shojiInto(sink, at(0, FLOOR + shojiH / 2, 0), PANEL)
+    finish(sink)
+    westMoving.push(pg)
+  }
+  finish(westOuter)
+  // The screens on the sunny side stop the sun, so it enters only where they
+  // are open: an unseen sheet stands in for each closed half of that wall,
+  // and the sliding ones carry their own. They are drawn only into the sun's
+  // shadow, never to the eye.
+  const unseen = keep(new MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: DoubleSide }))
+  const SHADOW_ONLY = 1
+  const caster = (m: Mesh) => { ghost(m); m.layers.set(SHADOW_ONLY); m.castShadow = true; m.receiveShadow = false; return m }
+  for (const [z0, z1] of [[-5.3, -1.95], [0.85, 5.3]] as const) {
+    caster(add(root, new PlaneGeometry(z1 - z0, shojiH + 0.6), unseen, -HALF - 0.035, FLOOR + shojiH / 2, (z0 + z1) / 2, { ry: Math.PI / 2 }))
+  }
+  for (const pg of southMoving) { caster(add(pg, new PlaneGeometry(PANEL, shojiH), unseen, 0, FLOOR + shojiH / 2, -0.03)) }
+  const doorList: SlidingDoor[] = [
+    new SlidingDoor(southPlan, southWall, southMoving as [Object3D, Object3D]),
+    new SlidingDoor(westPlan, westWall, westMoving as [Object3D, Object3D])
+  ]
 
-  // The veranda: boards, an eave on rafters overhead and two posts.
-  const veranda = part('engawa')
+  // The veranda: boards, an eave on rafters overhead and two posts. It runs
+  // on past the west end of the room, where it turns the corner into the
+  // west veranda (engawa.ts), under the same eave.
+  const veranda = part('engawa', south)
   const boardMat = std(floorBoards, [1, 6.4], { roughness: 0.5, color: '#86694a' })
-  add(veranda, new PlaneGeometry(1.9, 14), boardMat, -HALF - 0.95, FLOOR - 0.02, 0, { rx: -Math.PI / 2 })
+  const VZ0 = -7; const VZ1 = 6.9
+  add(veranda, new PlaneGeometry(1.9, VZ1 - VZ0), boardMat, -HALF - 0.95, FLOOR - 0.02, (VZ0 + VZ1) / 2, { rx: -Math.PI / 2 })
   const eaveGroup = new Group()
   eaveGroup.position.set(-HALF - 1.5, BEAM + 0.42, 0)
   eaveGroup.rotation.set(Math.PI / 2, 0.16, 0)
   veranda.add(eaveGroup)
   const eave = std(darkWood, [1.5, 6], { side: DoubleSide })
-  add(eaveGroup, new PlaneGeometry(3.2, 14), eave, 0, 0, 0, { cast: true, receive: false })
+  // Out past the corner as far as the west eave reaches, so the two meet in a hip.
+  const EZ1 = HALF + 3.1
+  add(eaveGroup, new PlaneGeometry(3.2, EZ1 + 7), eave, 0, (EZ1 - 7) / 2, 0, { cast: true, receive: false })
   const rafters = batch()
   for (let i = 0; i < 28; i++) { rafters.box(2.95, 0.07, 0.1, -0.125, -6.75 + i * 0.5, 0.052, { grain: 'x', r: 0.006 }) }
+  const r2 = makeRng(seed + 80)
+  for (let i = 28; i < 30; i++) { rafters.box(2.95, 0.07, 0.1, -0.125, -6.75 + i * 0.5, 0.052, { grain: 'x', r: 0.006, off: r2() }) }
   rafters.build(eaveGroup, postMat, { receive: false })
   const porch = batch()
   for (const z of [-4.3, 3.1]) { porch.box(0.2, 4.5, 0.2, -HALF - 1.75, FLOOR - 0.02 + 2.25, z, { r: 0.02, grain: 'y' }) }
   porch.box(0.16, 0.2, 14, -HALF - 1.75, FLOOR + 4.56, 0, { r: 0.012, grain: 'z' })
+  // The post at the corner, where the west veranda's beam comes in.
+  porch.box(0.2, 4.5, 0.2, -HALF - 1.75, FLOOR - 0.02 + 2.25, HALF + 1.75, { r: 0.02, grain: 'y', off: r2() })
   porch.build(veranda, postMat)
   // The wall above the lintel also keeps the sun out.
-  ghost(add(g, new PlaneGeometry(HALF * 2 + 0.6, CEIL - BEAM + 0.4), unseen, -HALF - 0.02, (CEIL + BEAM) / 2 + 0.2, 0, { ry: Math.PI / 2, cast: true, receive: false })).renderOrder = -1
+  caster(add(root, new PlaneGeometry(HALF * 2 + 0.6, CEIL - BEAM + 0.4), unseen, -HALF - 0.02, (CEIL + BEAM) / 2 + 0.2, 0, { ry: Math.PI / 2 }))
 
   const garden = buildGarden(seed + 30, -HALF - 1.9, wind)
-  g.add(garden.group)
+  south.add(garden.group)
 
   // A glass wind bell under the eave, with a paper tail to catch the breeze.
-  const bell = part('furin')
+  const bell = part('furin', south)
   bell.position.set(-HALF - 0.9, BEAM + 0.2, -0.5)
   const glass = keep(new MeshPhysicalMaterial({
     color: '#eaf6f8', map: keep(bellPaintTexture(seed + 31)), roughness: 0.05, transmission: 0.6, thickness: 0.02, ior: 1.5, transparent: true, opacity: 0.9, side: DoubleSide, envMapIntensity: 1.6
@@ -341,31 +492,78 @@ export function buildRoom (seed: number, wind: Wind): Room {
 
   // ------------------------------------------------------------ fusuma (right wall)
   // Four painted doors in black lacquer frames, each with a pull let into it.
-  const doors = part('fusuma')
+  // The middle two slide over the outer two, into the living room. Each
+  // carries its own part of the painting, so the picture slides with it; the
+  // living room sees their backs, papered plain.
   const fusMat = keep(new MeshStandardMaterial({ map: keep(fusumaTexture(seed + 40)), roughness: 0.78, normalMap: speckle.normalMap, normalScale: new Vector2(0.18, 0.18) }))
   const pullMat = keep(new MeshStandardMaterial({ color: '#5a4426', roughness: 0.38, metalness: 0.85, roughnessMap: speckle.map }))
-  const pullGeo = lathe([[0.084, 0], [0.083, 0.005], [0.078, 0.008], [0.068, 0.0075], [0.064, 0.004], [0.062, -0.003], [0.06, -0.02], [0.054, -0.026], [0, -0.027]], 40)
-  const fw = panelW - 0.09; const fh = shojiH - 0.1
-  const paintings: Part[] = []; const pulls: Part[] = []
-  const doorFrame = batch()
-  for (let i = 0; i < 4; i++) {
-    const z = 3.3 - i * panelW
-    const px = i % 2 ? 0.85 : -0.85; const py = 1.75 - shojiH / 2
+  const backMat = keep(new MeshStandardMaterial({ color: '#e6dcc4', map: speckle.map, roughness: 0.88, normalMap: speckle.normalMap, normalScale: new Vector2(0.2, 0.2) }))
+  const pullGeo = keep(lathe([[0.084, 0], [0.083, 0.005], [0.078, 0.008], [0.068, 0.0075], [0.064, 0.004], [0.062, -0.003], [0.06, -0.02], [0.054, -0.026], [0, -0.027]], 40))
+  const fh = shojiH - 0.1
+  const faceOf = (fw: number, px: number, py: number) => {
     const face = new Shape()
     face.moveTo(-fw / 2, -fh / 2); face.lineTo(fw / 2, -fh / 2); face.lineTo(fw / 2, fh / 2); face.lineTo(-fw / 2, fh / 2); face.closePath()
     const hole = new Path(); hole.absarc(px, py, 0.0625, 0, Math.PI * 2, true)
     face.holes.push(hole)
-    // The painting runs across all four doors, left to right as the room sees them.
-    const sheet = uvMap(new ShapeGeometry(face, 32), p => [(p.x / fw + 0.5 + i) / 4, p.y / fh + 0.5])
-    paintings.push({ geo: sheet, m: at(HALF - 0.075, FLOOR + shojiH / 2, z, -Math.PI / 2) })
-    pulls.push({ geo: pullGeo.clone(), m: at(HALF - 0.075, FLOOR + 1.75, z + px, 0, 0, Math.PI / 2) })
-    for (const s of [-1, 1]) { doorFrame.box(0.05, shojiH, 0.045, HALF - 0.075, FLOOR + shojiH / 2, z + s * (panelW / 2 - 0.0225), { r: 0.01, grain: 'y' }) }
-    for (const s of [-1, 1]) { doorFrame.box(0.05, 0.05, fw, HALF - 0.075, FLOOR + shojiH / 2 + s * (shojiH / 2 - 0.025), z, { r: 0.01, grain: 'z' }) }
+    return face
   }
-  pullGeo.dispose()
-  add(doors, merge(paintings), fusMat)
-  add(doors, merge(pulls), pullMat)
-  doorFrame.build(doors, lacquer)
+  type FusumaSink = { paint: Part[], back: Part[], pulls: Part[], frame: ReturnType<typeof batch> }
+  const fusSink = (): FusumaSink => ({ paint: [], back: [], pulls: [], frame: batch() })
+  /**
+   * One fusuma of width w, centred at (x, z) in its parent, facing -x (into
+   * the room) with its back to +x. `paint` maps a point of its face into the
+   * painting, or leaves it plain.
+   */
+  const fusumaInto = (k: FusumaSink, x: number, z: number, w: number, px: number, paint: ((p: Vector3) => [number, number]) | null, rng = r, ry = 0) => {
+    const fw = w - 0.09; const py = 1.75 - shojiH / 2
+    const pm = at(x, 0, z, ry)
+    const loc = (lx: number, ly: number, lz: number, a = 0, c = 0) => pm.clone().multiply(at(lx, ly, lz, a, 0, c))
+    const front = uvMap(new ShapeGeometry(faceOf(fw, px, py), 32), paint ?? (p => [p.x / 2.2, p.y / 2.2]))
+    ;(paint ? k.paint : k.back).push({ geo: front, m: loc(-0.01, FLOOR + shojiH / 2, 0, -Math.PI / 2) })
+    k.back.push({ geo: uvMap(new ShapeGeometry(faceOf(fw, -px, py), 32), p => [p.x / 2.2, p.y / 2.2]), m: loc(0.01, FLOOR + shojiH / 2, 0, Math.PI / 2) })
+    k.pulls.push({ geo: pullGeo.clone(), m: loc(-0.01, FLOOR + 1.75, px, 0, Math.PI / 2) })
+    k.pulls.push({ geo: pullGeo.clone(), m: loc(0.01, FLOOR + 1.75, px, 0, -Math.PI / 2) })
+    for (const s of [-1, 1]) { k.frame.put(woodBox(0.05, shojiH, 0.045, { r: 0.01, grain: 'y', off: rng() }), loc(0, FLOOR + shojiH / 2, s * (w / 2 - 0.0225))) }
+    for (const s of [-1, 1]) { k.frame.put(woodBox(0.05, 0.05, fw, { r: 0.01, grain: 'z', off: rng() }), loc(0, FLOOR + shojiH / 2 + s * (shojiH / 2 - 0.025), 0)) }
+  }
+  const fusFinish = (k: FusumaSink, parent: Object3D) => {
+    if (k.paint.length) { add(parent, merge(k.paint), fusMat) }
+    add(parent, merge(k.back), backMat)
+    add(parent, merge(k.pulls), pullMat)
+    k.frame.build(parent, lacquer)
+  }
+  const fusOuter = fusSink()
+  const fusMoving: Object3D[] = []
+  for (let i = 0; i < 4; i++) {
+    const z = 3.3 - i * PANEL
+    const px = i % 2 ? 0.85 : -0.85
+    // The painting runs across all four doors, left to right as the room sees them.
+    const paint = (p: Vector3): [number, number] => [(p.x / (PANEL - 0.09) + 0.5 + i) / 4, p.y / fh + 0.5]
+    if (i === 0 || i === 3) { fusumaInto(fusOuter, HALF - 0.045, z * 0.994, PANEL, px, paint); continue }
+    const pg = panelGroup(0, northWall, 'fusuma')
+    pg.position.set(HALF + fusumaPlan.track, 0, z)
+    const k = fusSink()
+    fusumaInto(k, 0, 0, PANEL, px, paint)
+    fusFinish(k, pg)
+    fusMoving.push(pg)
+  }
+  fusFinish(fusOuter, northWall)
+  // The moving pair: the first in the plan is the one toward -z.
+  doorList.push(new SlidingDoor(fusumaPlan, northWall, [fusMoving[1] as Object3D, fusMoving[0] as Object3D]))
+  /** Plain fusuma for the other rooms, papered both sides, gathered into one set of meshes. Each faces -x turned by `ry`. */
+  const fusumaSet = (list: Array<{ x: number, z: number, ry: number, w: number, pull: number }>, parent: Object3D) => {
+    const k = fusSink()
+    const rng = makeRng(seed + 41)
+    for (const f of list) { fusumaInto(k, f.x, f.z, f.w, f.pull, null, rng, f.ry) }
+    fusFinish(k, parent)
+  }
+  /** Shoji for the other rooms that do not slide, gathered into one set of meshes. Each faces +z turned by `ry`. */
+  const shojiSet = (list: Array<{ x: number, z: number, ry: number, w: number }>, parent: Object3D) => {
+    const sink = sinkOf(parent)
+    const rng = makeRng(seed + 12)
+    for (const f of list) { shojiInto(sink, at(f.x, FLOOR + shojiH / 2, f.z, f.ry), f.w, rng) }
+    finish(sink)
+  }
 
   // ------------------------------------------------------------ alcove (back wall)
   const alcove = part('tokonoma')
@@ -581,7 +779,7 @@ export function buildRoom (seed: number, wind: Wind): Room {
   add(andon, new SphereGeometry(0.022, 12, 10), flame, 0, 0.24, 0, { receive: false }).scale.set(1, 1.9, 1)
   const lantern = new PointLight('#ffb866', 6, 12, 1.8)
   lantern.position.set(lx, FLOOR + 0.7, lz)
-  g.add(lantern)
+  root.add(lantern)
   shade(lx, FLOOR + 0.004, lz, 0.9, 0.9, 0.45)
 
   // ------------------------------------------------------------ table
@@ -721,7 +919,7 @@ export function buildRoom (seed: number, wind: Wind): Room {
   // The sky lights the room softly through paper; the sun itself only
   // comes in through the open screens, and falls across the table.
   const hemi = new HemisphereLight('#fff1d8', '#7a6746', 0.8)
-  g.add(hemi)
+  root.add(hemi)
   const sun = new DirectionalLight('#fff0d8', 3)
   sun.position.set(-9.5, 4.5, -0.9)
   sun.target.position.set(0, 0.4, 0)
@@ -735,10 +933,11 @@ export function buildRoom (seed: number, wind: Wind): Room {
   sun.shadow.bias = -0.0004
   sun.shadow.normalBias = 0.014
   sun.shadow.radius = 4
-  g.add(sun, sun.target)
+  root.add(sun, sun.target)
+  sun.shadow.camera.layers.enable(SHADOW_ONLY)
   const fill = new DirectionalLight('#dfe8ff', 0.5)
   fill.position.set(3, 4, 6)
-  g.add(fill)
+  root.add(fill)
   const sunDir = sun.target.position.clone().sub(sun.position).normalize()
 
   // Bamboo leaves between the sun and the room. They are never drawn, only
@@ -748,8 +947,8 @@ export function buildRoom (seed: number, wind: Wind): Room {
   gobo.position.set(-HALF - 2.4, 3.3, -0.75)
   gobo.lookAt(gobo.position.clone().sub(sunDir))
   gobo.castShadow = true
-  gobo.renderOrder = -1
-  g.add(gobo)
+  gobo.layers.set(SHADOW_ONLY)
+  root.add(gobo)
 
   // Shafts of light in the air of the room.
   const shaftMat = keep(new MeshBasicMaterial({ map: keep(beamTexture()), transparent: true, opacity: 0.1, blending: AdditiveBlending, depthWrite: false, side: DoubleSide, fog: false }))
@@ -787,8 +986,69 @@ export function buildRoom (seed: number, wind: Wind): Room {
 
   const warm = new Color('#ff9a52'); const day = new Color('#fff0d8'); const dusk = new Color('#8fa2c8'); const white = new Color('#ffffff')
 
+  const plasterPlane = (w: number, h: number) => {
+    // The wall material is scaled for a plane 10 wide and the room's full height.
+    const geo = new PlaneGeometry(w, h)
+    const uv = geo.getAttribute('uv')
+    for (let i = 0; i < uv.count; i++) { uv.setXY(i, uv.getX(i) * w / (HALF * 2), uv.getY(i) * h / H) }
+    return geo
+  }
+  const kit: HouseKit = {
+    seed,
+    keep,
+    post: postMat,
+    dark: darkMat,
+    lacquer,
+    plaster: wallMat,
+    ceiling: ceilMat,
+    boards: boardMat,
+    eave,
+    mat: matMat,
+    heri: heriMat,
+    paper: paperMat,
+    bars: barMat,
+    fusumaBack: backMat,
+    pull: pullMat,
+    cord,
+    clay,
+    celadon,
+    tuft: tuftMat,
+    speckle,
+    shade: shadeMat,
+    plasterPlane,
+    tatami: () => {
+      // As the room lays its own: the mat inside its two cloth edges.
+      const mat = new PlaneGeometry(ml, mw - 0.16); mat.rotateX(-Math.PI / 2)
+      const heri = merge([-1, 1].map(s => {
+        const h = new PlaneGeometry(ml, 0.085); h.rotateX(-Math.PI / 2)
+        // The edge's texture runs along it, as the room's does.
+        const uv = h.getAttribute('uv')
+        for (let i = 0; i < uv.count; i++) { const u = uv.getX(i); uv.setXY(i, uv.getY(i), u) }
+        return { geo: h, m: at(0, 0.002, s * (mw / 2 - 0.04)) }
+      }))
+      return { mat, heri }
+    },
+    shojiPanel,
+    shojiSet,
+    fusumaSet,
+    pad,
+    woods: { dark: darkWood, post: postWood, cedar }
+  }
+  const wideShadow = { left: -5.9, right: 9.5, top: 11, bottom: -4.2 }
+  const roomShadow = { left: sc.left, right: sc.right, top: sc.top, bottom: sc.bottom }
+
   return {
-    group: g,
+    group: root,
+    zones: { zashiki: g, south },
+    doors: doorList,
+    kit,
+    westWall: garden.westWall,
+    setShadowWide (wide: boolean) {
+      const k = wide ? wideShadow : roomShadow
+      if (sc.top === k.top) { return }
+      sc.left = k.left; sc.right = k.right; sc.top = k.top; sc.bottom = k.bottom
+      sc.updateProjectionMatrix()
+    },
     sun,
     blob,
     setSun (v: number) {

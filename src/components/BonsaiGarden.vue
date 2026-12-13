@@ -2,7 +2,7 @@
   <div
     ref="frame"
     class="bonsai"
-    :class="{ 'bonsai--fill': page, 'bonsai--full': full, 'bonsai--compact': compact, 'bonsai--narrow': narrow, 'bonsai--walk': s?.walk, 'bonsai--asking': asking, 'bonsai--zen': zen, 'bonsai--edge': nearEdge, 'bonsai--tour': step >= 0, 'bonsai--keys': s?.settings.keys }"
+    :class="{ 'bonsai--fill': page, 'bonsai--full': full, 'bonsai--compact': compact, 'bonsai--narrow': narrow, 'bonsai--walk': s?.walk, 'bonsai--aerial': s?.aerial, 'bonsai--asking': asking, 'bonsai--zen': zen, 'bonsai--edge': nearEdge, 'bonsai--tour': step >= 0, 'bonsai--keys': s?.settings.keys }"
     :lang="lang === 'zh' ? 'zh-Hans' : lang"
     data-testid="bonsai"
     @pointerenter="inside = true"
@@ -365,6 +365,7 @@
           <button class="dock__b" :title="L.ui.shelf" data-testid="bonsai-shelf" @click="lookAt('shelf')"><span>☰</span>{{ L.ui.shelf }}<kbd>S</kbd></button>
           <button class="dock__b" :title="L.ui.garden" @click="lookAt('garden')"><span>🎋</span>{{ L.ui.garden }}<kbd>D</kbd></button>
           <button class="dock__b" :class="{ 'dock__b--on': s.walk }" :title="L.ui.walkTip" data-testid="bonsai-walk" @click="game?.setWalk(!s.walk)"><span>🚶</span>{{ L.ui.walk }}<kbd>V</kbd></button>
+          <button class="dock__b" :class="{ 'dock__b--on': s.aerial }" :title="L.ui.aerialTip" data-testid="bonsai-aerial" @click="aerial()"><span>⛰</span>{{ L.ui.aerial }}<kbd>G</kbd></button>
         </nav>
 
         <nav class="dock tools" :aria-label="L.ui.tools">
@@ -810,8 +811,18 @@ function giveAway (id: number) {
   game?.removeTree(id)
 }
 
+/** Up over the valley, or back down to the table. */
+function aerial () {
+  if (s.value?.aerial) { game?.leaveAerial() } else { menu.value = ''; branchView.value = false; game?.viewAerial() }
+}
+
 function lookAt (v: 'table' | 'shelf' | 'garden') {
   if (s.value?.walk) { game?.setWalk(false) }
+  if (s.value?.aerial) {
+    // Down by the way the camera went up, or straight to the other views.
+    game?.leaveAerial(v === 'table')
+    if (v === 'table') { return }
+  }
   if (v === 'table') { game?.frameAll(true) } else if (v === 'shelf') { game?.viewShelf() } else { game?.viewGarden() }
 }
 
@@ -1057,6 +1068,7 @@ function onKey (e: KeyboardEvent) {
     if (step.value >= 0) { endTour(); return }
     if (asking.value) { askMode(); return }
     if (s.value?.walk) { game?.setWalk(false); return }
+    if (s.value?.aerial) { game?.leaveAerial(); return }
     if (full.value && !nativeFull) { toggleFull(); return }
   }
   // Keys belong to the room only while the pointer is in it or it fills the screen.
@@ -1076,6 +1088,7 @@ function onKey (e: KeyboardEvent) {
     return
   }
   if (k === 'v') { game.setWalk(!s.value.walk); e.preventDefault(); return }
+  if (k === 'g') { aerial(); e.preventDefault(); return }
   if (s.value.walk && walkKey[k]) { press(walkKey[k], true); e.preventDefault(); return }
   const tool = toolKeys.indexOf(k.toUpperCase())
   let used = true
@@ -1470,6 +1483,8 @@ kbd {
 /* Walking about: only the views stay; a line of help and a pad for fingers. */
 .bonsai--walk .bonsai__title, .bonsai--walk .bonsai__notes, .bonsai--walk .strip,
 .bonsai--walk .tools, .bonsai--walk .acts, .bonsai--walk .branch { display: none; }
+.bonsai--aerial .bonsai__title, .bonsai--aerial .bonsai__notes, .bonsai--aerial .strip,
+.bonsai--aerial .tools, .bonsai--aerial .acts, .bonsai--aerial .branch { display: none; }
 .walk__help { position: absolute; top: 14px; left: 12px; max-width: calc(100% - 320px); padding: 6px 10px; font-size: 0.76rem; pointer-events: none; }
 .walk__pad { position: absolute; right: 12px; bottom: 62px; z-index: 3; display: none; grid-template-columns: repeat(3, 46px); grid-template-rows: repeat(2, 46px); gap: 4px; touch-action: none; }
 .pad { background: var(--ink); border: 1px solid var(--line); border-radius: 8px; font-size: 1rem; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); touch-action: none; }

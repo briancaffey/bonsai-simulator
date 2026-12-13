@@ -38,7 +38,9 @@ const en = {
     keys: 'Keys', version: 'Version {v}',
     snap: 'Snap to base', snapOff: 'Off', snapSmall: 'Close', snapWide: 'Wide',
     wholeTree: 'Whole tree', branchPick: 'Click a branch to zoom in on it.', branchCut: 'Click to cut here.', atBase: 'at the base of the branch', thick: '{n} mm thick', falls: '{pct}% of the foliage', tooThick: 'too thick for this tool',
-    walk: 'Walk', walkTip: 'Walk around the room and the garden', walkHelp: 'W A S D or the arrows to walk · drag to look · V to return', walkTouch: 'Hold the pad to walk · drag to look', ask: 'What is this?', askTip: 'Then click anything to read about it (or right-click it)', askOn: 'Click anything to read about it.', tools: 'Tools', meters: 'Tree',
+    walk: 'Walk', walkTip: 'Walk around the room and the garden',
+    // The view from above.
+    aerial: 'Above', aerialTip: 'Rise over the house and its valley (G) · drag to turn · scroll to come closer', walkHelp: 'W A S D or the arrows to walk · drag to look · V to return', walkTouch: 'Hold the pad to walk · drag to look', ask: 'What is this?', askTip: 'Then click anything to read about it (or right-click it)', askOn: 'Click anything to read about it.', tools: 'Tools', meters: 'Tree',
     notes: 'Notes on this tree', zen: 'Zen', zenTip: 'Hide everything and just look (H)', zenBack: 'Show the interface', zenHint: 'Move to the edge of the screen, or press Esc, to bring the interface back.',
     tour: 'Take the tour', tourNext: 'Next', tourBack: 'Back', tourSkip: 'End the tour', tourBegin: 'Begin', tourYes: 'Show me around', tourNo: 'I will find my own way', tourAgain: 'You can take it again from the Guide.',
     code: 'Code', copy: 'Copy', copied: 'Copied', fromCode: 'Grow from a code', codeHint: 'e.g. pine-moyogi-vq7', codeTip: 'A code always grows the same tree. It describes the tree as first grown, not what has been done to it since.', badCode: 'That is not a tree code.',
@@ -245,7 +247,9 @@ const ja: Strings = {
     keys: 'キー', version: '第 {v} 版',
     snap: '付け根に吸着', snapOff: 'なし', snapSmall: '近いとき', snapWide: '広め',
     wholeTree: '樹全体', branchPick: '枝をクリックすると拡大します。', branchCut: 'クリックでここを切ります。', atBase: '枝の付け根', thick: '太さ {n} mm', falls: '葉の {pct}%', tooThick: 'この道具には太すぎます',
-    walk: '歩く', walkTip: '部屋と庭を歩いて回る', walkHelp: 'W A S D か矢印で歩く・ドラッグで見回す・V で戻る', walkTouch: 'パッドを押して歩く・ドラッグで見回す', ask: 'これは何?', askTip: '続けて物をクリックすると説明が出ます(右クリックでも)', askOn: '知りたい物をクリックしてください。', tools: '道具', meters: '樹',
+    walk: '歩く', walkTip: '部屋と庭を歩いて回る',
+    // The view from above.
+    aerial: '空から', aerialTip: '家と谷の上へ昇る (G)・ドラッグで回す・スクロールで近づく', walkHelp: 'W A S D か矢印で歩く・ドラッグで見回す・V で戻る', walkTouch: 'パッドを押して歩く・ドラッグで見回す', ask: 'これは何?', askTip: '続けて物をクリックすると説明が出ます(右クリックでも)', askOn: '知りたい物をクリックしてください。', tools: '道具', meters: '樹',
     notes: 'この樹の覚え書き', zen: '禅', zenTip: '表示をすべて隠して、ただ眺める(H)', zenBack: '表示を戻す', zenHint: '画面の端にポインターを寄せるか、Esc を押すと表示が戻ります。',
     tour: '案内を見る', tourNext: '次へ', tourBack: '戻る', tourSkip: '案内を終える', tourBegin: '始める', tourYes: '案内してください', tourNo: '自分で歩いてみます', tourAgain: '案内は「手引き」からいつでも見られます。',
     code: '符号', copy: '写す', copied: '写しました', fromCode: '符号から育てる', codeHint: '例:pine-moyogi-vq7', codeTip: '同じ符号からは、いつも同じ樹が育ちます。符号が表すのは育てた時の姿で、その後の手入れは含みません。', badCode: '樹の符号ではありません。',
@@ -450,7 +454,9 @@ const zh: Strings = {
     keys: '按键', version: '第 {v} 版',
     snap: '吸附到枝基', snapOff: '关', snapSmall: '靠近时', snapWide: '较宽',
     wholeTree: '整棵树', branchPick: '点击一根枝条放大查看。', branchCut: '点击在这里剪。', atBase: '枝条基部', thick: '粗 {n} 毫米', falls: '叶量的 {pct}%', tooThick: '这把工具剪不动',
-    walk: '走动', walkTip: '在房间和庭院里走走', walkHelp: 'W A S D 或方向键行走 · 拖动环顾 · 按 V 返回', walkTouch: '按住方向键行走 · 拖动环顾', ask: '这是什么?', askTip: '然后点击任何东西查看说明(也可以右键点击)', askOn: '点击想了解的东西。', tools: '工具', meters: '树',
+    walk: '走动', walkTip: '在房间和庭院里走走',
+    // The view from above.
+    aerial: '鸟瞰', aerialTip: '升到房子和山谷上空 (G) · 拖动旋转 · 滚动拉近', walkHelp: 'W A S D 或方向键行走 · 拖动环顾 · 按 V 返回', walkTouch: '按住方向键行走 · 拖动环顾', ask: '这是什么?', askTip: '然后点击任何东西查看说明(也可以右键点击)', askOn: '点击想了解的东西。', tools: '工具', meters: '树',
     notes: '这棵树的记录', zen: '禅', zenTip: '隐藏全部界面,只是静静地看(H)', zenBack: '显示界面', zenHint: '把鼠标移到屏幕边缘,或按 Esc,界面就会回来。',
     tour: '开始导览', tourNext: '下一步', tourBack: '上一步', tourSkip: '结束导览', tourBegin: '开始', tourYes: '带我看看', tourNo: '我自己逛逛', tourAgain: '随时可以从“指南”里重新导览。',
     code: '编码', copy: '复制', copied: '已复制', fromCode: '按编码培育', codeHint: '例如 pine-moyogi-vq7', codeTip: '同一个编码永远长出同一棵树。编码记录的是树最初的样子,不包括之后的修剪。', badCode: '这不是树的编码。',

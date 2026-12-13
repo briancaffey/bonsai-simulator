@@ -957,7 +957,7 @@ export function buildGardenTrees (assets: TreeAssets, plantings: GardenPlanting[
         if (!b.g.visible) { continue }
         const d = camera.position.distanceTo(tmp.set(b.p.x, b.p.y + b.p.h * 0.5, b.p.z))
         // Near enough to see the bark and the single leaves: the whole tree; else the coarse one.
-        const lo = view !== 'out' || d > 12 + b.p.h * 1.2
+        const lo = view !== 'out' || d > 10 + b.p.h * 0.65
         if (lo !== b.isLo) { applyLod(b, lo) }
       }
     },

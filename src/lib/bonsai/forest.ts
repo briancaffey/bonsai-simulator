@@ -134,7 +134,7 @@ function broadShape (seed: number, coarse: boolean): BufferGeometry {
       list.push({ c: v3(Math.cos(a) * 0.3, rand(r, 0.38, 0.45), Math.sin(a) * 0.3), rx: rand(r, 0.15, 0.19), ry: rand(r, 0.12, 0.15) })
     }
   }
-  lobes(p, list, v3(0, 0.58, 0), v3(0.5, 0.36, 0.5), coarse ? 7 : 10, coarse ? 4 : 6, 0.7, seed)
+  lobes(p, list, v3(0, 0.58, 0), v3(0.5, 0.36, 0.5), coarse ? 6 : 8, coarse ? 4 : 5, 0.7, seed)
   return finish(p)
 }
 

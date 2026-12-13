@@ -51,7 +51,7 @@ const NEAR = 660
 /** Where the ground falls away behind the first of the far ridges. */
 const EDGE = 600
 /** The house, and how far from it the wood keeps its finer shapes. */
-const HX = 5; const HZ = 4; const R_FINE = 150
+const HX = 5; const HZ = 4; const R_FINE = 110
 const TAU = Math.PI * 2
 
 // ---------------------------------------------------------------- palettes

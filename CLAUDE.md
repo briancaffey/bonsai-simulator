@@ -28,3 +28,8 @@ briancaffey.github.io.
   repeats, dispose what you create.
 - Conventional Commits. Do not rewrite history.
 - Do not put private network details (addresses, hostnames) in commits or code.
+
+## How we work
+
+Read `PHILOSOPHY.md` before changing anything, and `docs/PLAN.md` for what is
+growing now.

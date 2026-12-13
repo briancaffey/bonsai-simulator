@@ -299,15 +299,19 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
   for (const x of [moss, grit, stone, cane, plaster, hedge]) { keep(x.map); keep(x.normalMap) }
 
   // ------------------------------------------------------------ far distance
+  // A painted backdrop and bare ground, until the valley itself has been
+  // built (land.ts); then everything marked `far` is put away.
   const skyMat = keep(new MeshBasicMaterial({ map: keep(skyTexture(seed + 5)), side: BackSide }))
-  add(new CylinderGeometry(30, 30, 26, 40, 1, true, Math.PI * 0.95, Math.PI * 1.1), skyMat, E + 4, 7, 0)
+  add(new CylinderGeometry(30, 30, 26, 40, 1, true, Math.PI * 0.95, Math.PI * 1.1), skyMat, E + 4, 7, 0).userData.far = true
 
   // ------------------------------------------------------------ ground
   // Bare earth under the bamboo, outside the walls.
   const earth = std(moss, [16, 16], 0.05, { color: '#7d7a5c' })
   // (Beyond the side wall at Z1 is the west garden, on the ground's own level.)
   for (const [x0, x1, z0, z1] of [[WALL_X - 30, WALL_X - 0.45, -22, 22], [WALL_X - 0.45, HOUSE_X + 3, -22, Z0 - 0.45]] as const) {
-    add(new PlaneGeometry(x1 - x0, z1 - z0), earth, (x0 + x1) / 2, BANK, (z0 + z1) / 2).rotation.x = -Math.PI / 2
+    const m = add(new PlaneGeometry(x1 - x0, z1 - z0), earth, (x0 + x1) / 2, BANK, (z0 + z1) / 2)
+    m.rotation.x = -Math.PI / 2
+    m.userData.far = true
   }
 
   // The dry garden. The grit is a texture; the rake lines are drawn in the

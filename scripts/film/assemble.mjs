@@ -5,6 +5,7 @@
 //   npm run film:cut -- --film scripts/film/films/x.mjs
 //   npm run film:cut -- --from film-out/draft --draft  a quick cut from draft frames (half size, 15 fps)
 //   npm run film:cut -- --music path/to/music.wav     lay music under it (or `music` in the film)
+//   npm run film:cut -- --no-music                    without it, as <film>-nomusic.mp4
 //
 // The film is a module: clips in order with in and out points and how each
 // joins the one before, the narrated lines timed within their clips, the
@@ -189,14 +190,14 @@ for (const l of lines) {
   inputs.push(l.file)
   chains.push(`[${inputs.length - 1}]adelay=${Math.round(l.start * 1000)}:all=1`)
 }
-const music = opt('music', '') ? { file: opt('music', '') } : film.music
+const music = flag('no-music') ? null : opt('music', '') ? { file: opt('music', '') } : film.music
 if (music?.file) {
   inputs.push(resolve(root, music.file))
   const mAt = music.at ?? 0
   const mLen = total - mAt
   chains.push(`[${inputs.length - 1}]aresample=48000,aformat=channel_layouts=stereo,atrim=0:${f2(mLen)},volume=${music.gain ?? -14}dB,afade=t=in:d=${music.fadeIn ?? 4},afade=t=out:st=${f2(mLen - (music.fadeOut ?? 5))}:d=${music.fadeOut ?? 5},adelay=${Math.round(mAt * 1000)}:all=1`)
 }
-const mix = join(cache, 'mix.wav')
+const mix = join(cache, flag('no-music') ? 'mix-nomusic.wav' : 'mix.wav')
 const graph = chains.map((ch, i) => `${ch}[a${i}]`).join(';') +
   `;${chains.map((_, i) => `[a${i}]`).join('')}amix=inputs=${chains.length}:normalize=0:duration=longest,atrim=0:${f2(total)},alimiter=limit=0.84:level=false:attack=3:release=80[mix]`
 console.log('sound: mixing')
@@ -302,7 +303,7 @@ const last = `[v${clips.length - 1}]`
 const fadeOut = film.fadeOut ?? 3
 const assPath = assFile.replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "\\'")
 steps.push(`${last}fade=t=in:d=${film.fadeIn ?? 2},fade=t=out:st=${f2(total - fadeOut)}:d=${fadeOut},ass='${assPath}',format=yuv420p[vout]`)
-const mp4 = join(out, `${film.name}.mp4`)
+const mp4 = join(out, `${film.name}${flag('no-music') ? '-nomusic' : ''}.mp4`)
 console.log(`picture: cutting ${clips.length} clips, ${f2(total)} s`)
 ff([...vin, '-i', mix, '-filter_complex', steps.join(';'), '-map', '[vout]', '-map', `${clips.length}:a`,
   '-c:v', 'libx264', '-profile:v', 'high', '-preset', draft ? 'veryfast' : 'slow', '-crf', draft ? '22' : '17', '-pix_fmt', 'yuv420p', '-r', String(fps),

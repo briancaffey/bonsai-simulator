@@ -317,14 +317,7 @@ export function buildHouseShell (seed: number, wind: Wind): HouseShell {
     for (let x = -4.6; x < xw; x += 0.5) {
       beam(timberM, V3(x, uy(span) - 0.05, -H.x1), V3(x, uy(0) - 0.05, -H.x0 - 0.1), 0.07, 0.08, 1, 0.7)
     }
-    // The west veranda: boards, its edge, posts and the beam they carry.
-    boardM.quad(V3(-5, FLOOR - 0.02, 6.9), V3(12.5, FLOOR - 0.02, 6.9), V3(12.5, FLOOR - 0.02, 5), V3(-5, FLOOR - 0.02, 5), 0.25, [0.9, 0.9, 0.7, 0.7])
-    beam(timberM, V3(-6.9, SHELF + 0.27, 6.95), V3(12.5, SHELF + 0.27, 6.95), 0.1, 0.54, 1, 0.6)
-    for (const x of [-6.75, -1.2, 4.3, 9.0, 13.4]) {
-      beam(timberM, V3(x, SHELF, 6.78), V3(x, 3.68, 6.78), 0.2, 0.2, 1, 0.9)
-      stoneM.box(at(x, SHELF + 0.08, 6.78), 0.42, 0.22, 0.42, 0.6, 0.8, false)
-    }
-    beam(timberM, V3(-6.75, 3.76, 6.78), V3(xw, 3.76, 6.78), 0.16, 0.2, 1, 0.85)
+    // The west veranda itself (boards, posts, the beam under this roof) is built with the walkable veranda, not here.
   }
 
   // ------------------------------------------------------------ walls

@@ -1,7 +1,8 @@
-// The shape of the land round the house: a small level shelf at the head of
-// a wooded valley in the hills north of Kyoto. Ground rises steeply behind
-// the house (north, +x) and to the east (-z), and falls away in front (south
-// and west) to a stream, old rice terraces and further ridges. Everything
+// The shape of the land round the house: a level shelf in the round head of
+// a gentle valley in the hills north of Kyoto. Wooded hills rise at 15 to 25
+// degrees behind the house (north, +x) and to the east (-z); the valley's
+// broad floor of meadow, old rice terraces and the stream runs away to the
+// south-west, between lower sides, to further ridges. Everything
 // here is plain numbers, so the trees, the house and the camera can all ask
 // how high the ground is at a point without touching the scene.
 

@@ -348,3 +348,82 @@ test('a tree is picked up on foot, set down in the alcove, sent to the garden be
   })
   expect(errors).toEqual([])
 })
+
+type Pond = {
+  debug: {
+    stand(x: number, z: number, yaw: number, pitch?: number, kneel?: boolean): void
+    eye(): { x: number, y: number, z: number }
+    house(): { shown: string[], underfoot: string | null, doors: Record<string, number> }
+    koi(): { fish: Array<{ x: number, z: number, mode: string }>, food: number } | null
+    feedAt(): { x: number, z: number } | null
+  }
+}
+
+test('on foot from the veranda to the pond, the koi come to food, the bridge holds, and the wicket gate opens', async ({ page }) => {
+  test.skip(!!process.env.CI, 'needs a real graphics card')
+  test.setTimeout(150_000)
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.goto('./?notour')
+  const webgl = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl2'))
+  test.skip(!webgl, 'no WebGL here')
+  await expect(page.getByTestId('bonsai-water')).toBeVisible({ timeout: 90_000 })
+  const view = page.viewportSize() ?? { width: 1280, height: 720 }
+  const stand = (x: number, z: number, yaw: number, pitch: number) =>
+    page.evaluate(([x, z, yaw, pitch]) => (window as unknown as { __bonsai: Pond }).__bonsai.debug.stand(x, z, yaw, pitch), [x, z, yaw, pitch] as const)
+  const house = () => page.evaluate(() => (window as unknown as { __bonsai: Pond }).__bonsai.debug.house())
+  const eye = () => page.evaluate(() => (window as unknown as { __bonsai: Pond }).__bonsai.debug.eye())
+
+  await test.step('down from the shoe stone and across the moss to the water, which stops the feet', async () => {
+    // On the shoe stone, facing the garden and the beach beyond it.
+    await stand(0, 7.5, Math.PI + 0.12, -0.4)
+    await page.mouse.move(view.width / 2, view.height / 2)
+    await expect.poll(async () => (await house()).shown).toContain('west')
+    const from = await eye()
+    const ground: string[] = []
+    await page.keyboard.down('w')
+    for (let i = 0; i < 14; i++) {
+      await page.waitForTimeout(250)
+      ground.push((await house()).underfoot ?? '')
+    }
+    await page.keyboard.up('w')
+    const to = await eye()
+    // Out into the garden, over moss, stones or the beach, and never into the pond.
+    expect(to.z - from.z).toBeGreaterThan(2)
+    expect(ground).not.toContain('water')
+    expect(ground.some(g => g === 'moss' || g === 'stone' || g === 'gravel')).toBe(true)
+  })
+
+  await test.step('at the edge, E scatters food on the water and the fish come to it', async () => {
+    await stand(-0.4, 10.2, Math.PI - 0.5, -0.75)
+    await page.mouse.move(view.width / 2, view.height / 2)
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __bonsai: Pond }).__bonsai.debug.feedAt())).not.toBeNull()
+    await expect(page.getByTestId('bonsai-line').last()).toContainText(/koi/)
+    const at = await page.evaluate(() => (window as unknown as { __bonsai: Pond }).__bonsai.debug.feedAt()) as { x: number, z: number }
+    await page.keyboard.press('e')
+    await expect.poll(async () => (await page.evaluate(() => (window as unknown as { __bonsai: Pond }).__bonsai.debug.koi()))?.food ?? 0).toBeGreaterThan(0)
+    // Within a while some of them are there, and they eat.
+    await expect.poll(async () => {
+      const k = await page.evaluate(() => (window as unknown as { __bonsai: Pond }).__bonsai.debug.koi())
+      return k ? k.fish.filter(f => Math.hypot(f.x - at.x, f.z - at.z) < 1.5).length : 0
+    }, { timeout: 30_000 }).toBeGreaterThan(0)
+  })
+
+  await test.step('the bridge is stood on, above the water', async () => {
+    await stand(2.95, 13.5, Math.PI, -0.3)
+    await expect.poll(async () => (await house()).underfoot).toBe('stone')
+    const water = await eye()
+    await stand(0.8, 8.6, Math.PI, -0.3)
+    await expect.poll(async () => (await house()).underfoot).toBe('stone')
+    // The slabs stand a little proud of the stepping stones.
+    expect(water.y).toBeGreaterThan((await eye()).y)
+  })
+
+  await test.step('the wicket gate to the dry garden opens with E', async () => {
+    await stand(-3.4, 7.5, Math.PI / 2 + 0.1, -0.1)
+    await page.mouse.move(view.width / 2, view.height / 2)
+    await page.keyboard.press('e')
+    await expect.poll(async () => (await house()).doors.shiorido).toBe(1)
+  })
+  expect(errors).toEqual([])
+})

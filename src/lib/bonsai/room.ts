@@ -132,6 +132,8 @@ export interface Room {
   setWallPhoto (picture: Texture | null): void
   setBasketGlow (on: boolean): void
   setSeason (season: Season): void
+  /** A tree is shown in the alcove: the flowers make way for it, so one thing is shown with the scroll. */
+  setAlcoveTree (on: boolean): void
   /** Advance what moves. Returns true on the frame the deer scarer in the garden knocks. */
   update (time: number, dt: number): boolean
   dispose (): void
@@ -1093,6 +1095,7 @@ export function buildRoom (seed: number, wind: Wind): Room {
       // What stands in the alcove vase follows the year.
       dress(season)
     },
+    setAlcoveTree (on: boolean) { flowers.visible = !on; alcove.userData.info = on ? 'kazari' : 'tokonoma' },
     update (time: number, dt: number) {
       const a = dustGeo.getAttribute('position')
       for (let i = 0; i < dustN; i++) {

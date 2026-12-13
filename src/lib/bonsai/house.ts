@@ -15,6 +15,7 @@ import { buildChanoma, type Chanoma } from './chanoma'
 import { buildEngawa, type Engawa } from './engawa'
 import { LINKS, DOORS, zoneAt, walled, type ZoneId } from './plan'
 import type { SlidingDoor } from './doors'
+import { buildBench, type Bench } from './bench'
 
 type Rect = [number, number, number, number]
 const FULL: Rect = [-1, -1, 1, 1]
@@ -24,6 +25,8 @@ export class House {
   private groups: Record<ZoneId, Group | null>
   private chanoma: Chanoma | null = null
   private engawa: Engawa | null = null
+  /** The bench for trees in the dry garden: small, so it is built with the garden. */
+  private bench: Bench
   private sun = 1
   /** The doors that exist so far. */
   doors: SlidingDoor[]
@@ -38,6 +41,8 @@ export class House {
     this.room = room
     this.groups = { zashiki: room.zones.zashiki, south: room.zones.south, chanoma: null, west: null }
     this.doors = [...room.doors]
+    this.bench = buildBench(room.kit)
+    room.zones.south.add(this.bench.group)
   }
 
   get built () { return !!this.chanoma }
@@ -65,7 +70,7 @@ export class House {
 
   setSun (v: number) {
     this.sun = v
-    this.chanoma?.setSun(v); this.engawa?.setSun(v)
+    this.chanoma?.setSun(v); this.engawa?.setSun(v); this.bench.setSun(v)
   }
 
   /** Show what can be seen from the camera, move the doors, and stir what moves. */

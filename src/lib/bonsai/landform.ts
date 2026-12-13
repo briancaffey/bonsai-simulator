@@ -102,7 +102,7 @@ function bedAt (s: number): number {
 
 /** The rise of the valley side at a distance from the stream. */
 function side (d: number): number {
-  const v = 0.1 * d + 0.0034 * d * d
+  const v = 0.08 * d + 0.0022 * d * d
   return 150 * Math.tanh(v / 150)
 }
 
@@ -199,8 +199,8 @@ export function cover (x: number, z: number, h: number): { cedar: number, broad:
   // The valley floor below the house, down to the south-west, is open: old
   // fields gone to meadow, with a few trees along the water.
   const floor = (1 - smooth(34, 62, st.d)) * smooth(-14, -44, x) * (0.75 + 0.35 * noise3(x / 60, 2.2, z / 60, SEED + 4))
-  // Clearings: the shelf and the ground round it, the terraces and the floor, a strip along the lane, the stream bed.
-  const clear = Math.max(1 - smooth(16, 34, out), smooth(0.2, 0.5, tm), smooth(0.45, 0.7, floor), 1 - smooth(2.5, 5.5, ln.d), 1 - smooth(3, 5, st.d))
+  // Clearings: the shelf and the ground round it, the terraces and the floor; the lane and the stream only as wide as they are, the wood closing over them.
+  const clear = Math.max(1 - smooth(16, 34, out), smooth(0.2, 0.5, tm), smooth(0.45, 0.7, floor), 1 - smooth(1.2, 2.4, ln.d), 1 - smooth(1.6, 3.2, st.d))
   // Round the house the trees stand apart, in grass; the forest closes in further off.
   const wood = (1 - clear) * lerp(0.2, 1, smooth(34, 80, out))
   // Planted cedar in parcels with straight edges, broadleaf along the stream,

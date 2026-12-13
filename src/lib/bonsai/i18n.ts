@@ -45,7 +45,9 @@ const en = {
     notes: 'Notes on this tree', zen: 'Zen', zenTip: 'Hide everything and just look (H)', zenBack: 'Show the interface', zenHint: 'Move to the edge of the screen, or press Esc, to bring the interface back.',
     tour: 'Take the tour', tourNext: 'Next', tourBack: 'Back', tourSkip: 'End the tour', tourBegin: 'Begin', tourYes: 'Show me around', tourNo: 'I will find my own way', tourAgain: 'You can take it again from the Guide.',
     code: 'Code', copy: 'Copy', copied: 'Copied', fromCode: 'Grow from a code', codeHint: 'e.g. pine-moyogi-vq7', codeTip: 'A code always grows the same tree. It describes the tree as first grown, not what has been done to it since.', badCode: 'That is not a tree code.',
-    startOver: 'Start the garden afresh', startOverSure: 'Give every tree away and start again?', startOverTip: 'Replaces the whole collection with the nine trees the garden begins with.'
+    startOver: 'Start the garden afresh', startOverSure: 'Give every tree away and start again?', startOverTip: 'Replaces the whole collection with the nine trees the garden begins with.',
+    // The house: sliding doors on foot.
+    doorHelp: 'E or a click to slide a screen open or shut'
   },
   keys: [
     ['1 – 9', 'Look at a tree'], ['A  S  D', 'Table, shelf, garden'], ['Q W E R T Y', 'Shears, cutter, saw, tweezers, wire, knife'],
@@ -256,7 +258,9 @@ const ja: Strings = {
     notes: 'この樹の覚え書き', zen: '禅', zenTip: '表示をすべて隠して、ただ眺める(H)', zenBack: '表示を戻す', zenHint: '画面の端にポインターを寄せるか、Esc を押すと表示が戻ります。',
     tour: '案内を見る', tourNext: '次へ', tourBack: '戻る', tourSkip: '案内を終える', tourBegin: '始める', tourYes: '案内してください', tourNo: '自分で歩いてみます', tourAgain: '案内は「手引き」からいつでも見られます。',
     code: '符号', copy: '写す', copied: '写しました', fromCode: '符号から育てる', codeHint: '例:pine-moyogi-vq7', codeTip: '同じ符号からは、いつも同じ樹が育ちます。符号が表すのは育てた時の姿で、その後の手入れは含みません。', badCode: '樹の符号ではありません。',
-    startOver: '庭を最初からやり直す', startOverSure: 'すべての樹を手放して、やり直しますか?', startOverTip: '所蔵をすべて、庭の最初の九本に入れ替えます。'
+    startOver: '庭を最初からやり直す', startOverSure: 'すべての樹を手放して、やり直しますか?', startOverTip: '所蔵をすべて、庭の最初の九本に入れ替えます。',
+    // The house: sliding doors on foot.
+    doorHelp: 'E かクリックで障子・襖を開け閉め'
   },
   keys: [
     ['1 – 9', '樹を見る'], ['A  S  D', '卓・棚・庭'], ['Q W E R T Y', '鋏・又枝切り・鋸・ピンセット・針金・神刀'],
@@ -465,7 +469,9 @@ const zh: Strings = {
     notes: '这棵树的记录', zen: '禅', zenTip: '隐藏全部界面,只是静静地看(H)', zenBack: '显示界面', zenHint: '把鼠标移到屏幕边缘,或按 Esc,界面就会回来。',
     tour: '开始导览', tourNext: '下一步', tourBack: '上一步', tourSkip: '结束导览', tourBegin: '开始', tourYes: '带我看看', tourNo: '我自己逛逛', tourAgain: '随时可以从“指南”里重新导览。',
     code: '编码', copy: '复制', copied: '已复制', fromCode: '按编码培育', codeHint: '例如 pine-moyogi-vq7', codeTip: '同一个编码永远长出同一棵树。编码记录的是树最初的样子,不包括之后的修剪。', badCode: '这不是树的编码。',
-    startOver: '重新开始整个庭院', startOverSure: '把所有的树送走,重新开始?', startOverTip: '把全部收藏换成庭院最初的九棵树。'
+    startOver: '重新开始整个庭院', startOverSure: '把所有的树送走,重新开始?', startOverTip: '把全部收藏换成庭院最初的九棵树。',
+    // The house: sliding doors on foot.
+    doorHelp: '按 E 或点击推拉门窗'
   },
   keys: [
     ['1 – 9', '查看某棵树'], ['A  S  D', '桌面、架子、庭院'], ['Q W E R T Y', '剪刀、凹口剪、锯、镊子、铝线、神枝刀'],

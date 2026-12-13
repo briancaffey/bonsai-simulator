@@ -46,7 +46,7 @@ const NEAR = 270
 /** Inside this distance of the house the trees stand one by one; beyond it the wood is a canopy. */
 const HX = 5; const HZ = 4; const R_IN = 96
 /** How high the canopy stands over the ground: cedar, broadleaf. */
-const CROWN_CEDAR = 62; const CROWN_BROAD = 42
+const CROWN_CEDAR = 50; const CROWN_BROAD = 38
 const TAU = Math.PI * 2
 
 // ---------------------------------------------------------------- palettes
@@ -62,10 +62,10 @@ const SEASON_GROUND: Record<Season, GroundColours> = {
 /** The canopy's colours by season: cedar, cedar's second, broadleaf, its second, a light crown, an accent (cherry, red, bronze), the share of accents, how bare, snow. */
 interface CanopyColours { cedar: string, cedar2: string, broad: string, broad2: string, light: string, accent: string, share: number, bare: number, snow: number }
 const SEASON_CANOPY: Record<Season, CanopyColours> = {
-  spring: { cedar: '#202d28', cedar2: '#1a2722', broad: '#748346', broad2: '#5f7040', light: '#97a35e', accent: '#e0cbcd', share: 0.12, bare: 0, snow: 0 },
-  summer: { cedar: '#1b2823', cedar2: '#16221e', broad: '#4b5b31', broad2: '#3f4f2b', light: '#69773e', accent: '#6e6233', share: 0.06, bare: 0, snow: 0 },
-  autumn: { cedar: '#1d2924', cedar2: '#18241f', broad: '#6a6234', broad2: '#56562f', light: '#a07a34', accent: '#a2421f', share: 0.3, bare: 0.1, snow: 0 },
-  winter: { cedar: '#252b25', cedar2: '#1f2621', broad: '#5e544b', broad2: '#51493f', light: '#6c625a', accent: '#5a4d44', share: 0.1, bare: 1, snow: 1 }
+  spring: { cedar: '#2b3b32', cedar2: '#24342c', broad: '#748346', broad2: '#5f7040', light: '#97a35e', accent: '#cdb3b5', share: 0.07, bare: 0, snow: 0 },
+  summer: { cedar: '#273830', cedar2: '#203028', broad: '#4b5b31', broad2: '#3f4f2b', light: '#69773e', accent: '#6e6233', share: 0.06, bare: 0, snow: 0 },
+  autumn: { cedar: '#28372f', cedar2: '#213028', broad: '#6a6234', broad2: '#56562f', light: '#a07a34', accent: '#a2421f', share: 0.3, bare: 0.1, snow: 0 },
+  winter: { cedar: '#2e352d', cedar2: '#283028', broad: '#5e544b', broad2: '#51493f', light: '#6c625a', accent: '#5a4d44', share: 0.1, bare: 1, snow: 1 }
 }
 
 /** A tileable grey noise for the ground: grass and leaf litter at the scale of a step. */
@@ -176,7 +176,7 @@ function standingTrees (seed: number): Planting[] {
   pass(5.4, 0.16, (x, z, h, c) => {
     if (r() > c.cedar * 1.1) { return }
     const hin = h > 30 && r() < 0.35
-    out.push({ kind: hin ? 'hinoki' : 'sugi', x, y: h - 0.5, z, h: hin ? rand(r, 46, 60) : rand(r, 56, 74), yaw: rand(r, 0, TAU) })
+    out.push({ kind: hin ? 'hinoki' : 'sugi', x, y: h - 0.5, z, h: hin ? rand(r, 42, 54) : rand(r, 50, 64), yaw: rand(r, 0, TAU) })
   })
   pass(9.5, 0.42, (x, z, h, c) => {
     if (r() > c.broad * 1.15) { return }
@@ -185,7 +185,7 @@ function standingTrees (seed: number): Planting[] {
     const kind: Kind = h > 26 && k < 0.2
       ? 'akamatsu'
       : st < 24 && k < 0.34 ? 'momiji' : k < 0.12 ? 'yamazakura' : k < 0.22 ? 'keyaki' : 'konara'
-    const size: Record<Kind, [number, number]> = { akamatsu: [34, 48], momiji: [18, 28], yamazakura: [30, 42], keyaki: [42, 54], konara: [34, 46], kaki: [14, 18], sugi: [56, 74], hinoki: [46, 60] }
+    const size: Record<Kind, [number, number]> = { akamatsu: [32, 44], momiji: [18, 26], yamazakura: [28, 38], keyaki: [38, 50], konara: [32, 42], kaki: [14, 18], sugi: [50, 64], hinoki: [42, 54] }
     const [lo, hi] = size[kind]
     out.push({ kind, x, y: h - 0.4, z, h: rand(r, lo, hi), yaw: rand(r, 0, TAU), lean: [rand(r, -0.05, 0.05), rand(r, -0.05, 0.05)] })
   })
@@ -328,17 +328,17 @@ export function buildLand (seed: number, wind: Wind, sunDir: Vector3): Land {
     uInner: { value: new Vector3(HX, HZ, R_IN) }
   }
   const canopyMaterial = (far: boolean) => {
-    const m = keep(new MeshLambertMaterial({ vertexColors: far }))
+    const m = keep(new MeshLambertMaterial({ vertexColors: far, ...(far ? {} : { side: DoubleSide }) }))
     m.defines = far ? { LAND_FAR: '' } : {}
     m.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, canopyU)
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute vec3 aCov;\nvarying vec3 vCov;\nvarying vec3 vCW;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCov = aCov;\nvCW = (modelMatrix * vec4(position, 1.0)).xyz;')
+        .replace('#include <common>', '#include <common>\nattribute vec3 aCov;\nvarying vec3 vCov;\nvarying vec3 vCW;\nvarying float vCanopyUp;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCov = aCov;\nvCW = (modelMatrix * vec4(position, 1.0)).xyz;\nvCanopyUp = normal.y;')
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', [
           '#include <common>',
-          'varying vec3 vCov; varying vec3 vCW;',
+          'varying vec3 vCov; varying vec3 vCW; varying float vCanopyUp;',
           'uniform vec3 uCedar; uniform vec3 uCedar2; uniform vec3 uBroad; uniform vec3 uBroad2; uniform vec3 uLight; uniform vec3 uAccent;',
           'uniform float uShare; uniform float uBare; uniform float uSnow; uniform vec3 uInner;',
           'vec3 canopyN;'
@@ -360,18 +360,24 @@ export function buildLand (seed: number, wind: Wind, sunDir: Vector3): Land {
           '  float cone = clamp(1.0 - qc, 0.0, 1.0);',
           '  vec2 outC = -cc.xy / max(cc.z, 0.001);',
           '  vec3 nC = normalize(vec3(outC.x * 1.4 * step(qc, 1.0), 1.0, outC.y * 1.4 * step(qc, 1.0)));',
-          '  vec3 colC = mix(uCedar, uCedar2, cc.w) * (0.55 + 0.6 * cone) * (0.85 + 0.15 * sin(qc * 18.0)) * (0.8 + 0.4 * leaf);',
+          '  vec3 colC = mix(uCedar, uCedar2, cc.w) * (0.35 + 0.85 * cone * cone) * (0.75 + 0.5 * leaf);',
           // Broadleaf: round crowns made of lobes, lighter and more varied.
-          '  float qb = cb.z / 0.66;',
+          // Two sizes of crown laid over each other: where the smaller stands higher it is the one seen.
+          '  float f2s; vec4 cs = cellW(p / 6.5 + 13.0, f2s);',
+          '  float qb = cb.z / 0.72 + (leaf - 0.5) * 0.25;',
           '  float dome = sqrt(max(1.0 - qb * qb, 0.0));',
-          '  vec2 outB = -cb.xy / 0.66;',
+          '  float qs = cs.z / 0.7 + (leaf - 0.5) * 0.25;',
+          '  float domeS = sqrt(max(1.0 - qs * qs, 0.0)) * 0.85;',
+          '  vec2 outB = -cb.xy / 0.72 * 1.5;',
+          '  if (domeS > dome) { dome = domeS; outB = -cs.xy / 0.7 * 1.5; cb.w = cs.w; qb = qs; f2b = f2s; cb.z = cs.z; }',
           '  float ql = cl.z / 0.6; float lobe = sqrt(max(1.0 - ql * ql, 0.0)); vec2 outL = -cl.xy / 0.6;',
-          '  vec3 nB = normalize(vec3(outB.x * 0.9 + outL.x * 0.5, dome * 0.8 + lobe * 0.4 + 0.25, outB.y * 0.9 + outL.y * 0.5));',
-          '  float gap = smoothstep(0.0, 0.14, f2b - cb.z);',
+          '  vec3 nB = normalize(vec3(outB.x + outL.x * 0.4, dome * 0.9 + lobe * 0.3 + 0.15, outB.y + outL.y * 0.4));',
+          '  float gap = smoothstep(0.0, 0.3, f2b - cb.z + (leaf - 0.5) * 0.25);',
           '  vec3 colB = mix(uBroad, uBroad2, cb.w);',
           '  float pick = fract(cb.w * 7.13);',
-          '  colB = pick < 0.08 ? uLight : (pick < 0.08 + uShare ? uAccent : colB);',
-          '  colB *= (0.5 + 0.5 * gap) * (0.62 + 0.38 * dome) * (0.8 + 0.2 * lobe) * (0.78 + 0.44 * leaf);',
+          '  colB = mix(colB, uLight, smoothstep(0.08, 0.0, pick) * 0.8);',
+          '  colB = mix(colB, uAccent, step(0.08, pick) * step(pick, 0.08 + uShare) * smoothstep(1.05, 0.6, qb));',
+          '  colB *= (0.55 + 0.45 * gap) * (0.5 + 0.5 * dome) * (0.85 + 0.15 * lobe) * (0.72 + 0.56 * leaf);',
           '  vec3 c = mix(colB, colC, cedarK);',
           '  canopyN = normalize(mix(nB, nC, cedarK));',
           // Snow on the cedar tiers.
@@ -391,6 +397,13 @@ export function buildLand (seed: number, wind: Wind, sunDir: Vector3): Land {
           // Bare broadleaves in winter: a haze of twigs over the ground.',
           '  if ((1.0 - cedarK) * uBare > 0.0 && leaf * 0.6 + lsN(p * 4.3) * 0.4 < 0.62 * uBare * (1.0 - cedarK)) discard;',
           '  diffuseColor.rgb = c;',
+          // Where the wood ends at a clearing its edge is a wall of leaves in shade, not a crown seen from above.
+          '  float edge = 1.0 - smoothstep(0.35, 0.55, vCanopyUp);',
+          '  vec3 side = mix(mix(uBroad, uBroad2, 0.5), mix(uCedar, uCedar2, 0.5), cedarK) * (0.4 + 0.45 * lsN(vec2(p.x * 0.7 + p.y * 0.7, vCW.y * 0.45)) + 0.15 * leaf);',
+          '  diffuseColor.rgb = mix(diffuseColor.rgb, side, edge);',
+          // Seen from below, it is the dark underside of the crowns.
+          '  if (!gl_FrontFacing) { diffuseColor.rgb = side * 0.45; }',
+          '  canopyN = normalize(mix(canopyN, vec3(0.0, 0.6, 0.0), edge));',
           '  #endif',
           '}'
         ].join('\n'))
@@ -412,7 +425,8 @@ export function buildLand (seed: number, wind: Wind, sunDir: Vector3): Land {
   const canopyCov = new Float32Array(nv * 3)
   const crownAt = (cedar: number, broad: number) => {
     const wood = cedar + broad
-    return (cedar * CROWN_CEDAR + broad * CROWN_BROAD) / Math.max(wood, 0.001) * smooth(0.25, 0.6, wood)
+    // Full height wherever the canopy is drawn (wood over a half); the drop to the ground happens where it is not.
+    return (cedar * CROWN_CEDAR + broad * CROWN_BROAD) / Math.max(wood, 0.001) * smooth(0.3, 0.5, wood)
   }
   for (let k = 0; k < nv; k++) {
     const ce = cov[k * 6] as number; const br = cov[k * 6 + 1] as number
@@ -670,15 +684,13 @@ export function buildLand (seed: number, wind: Wind, sunDir: Vector3): Land {
   stream.renderOrder = 2
   g.add(stream)
 
-  // Stones in and along the bed, and a few stepping stones inside the walls.
+  // Stones in and along the bed, and the stepping stones from the gate to the entrance.
   const stoneGeo = keep(lump(1, 0.2, seed + 33))
   const stoneMat = keep(new MeshLambertMaterial({ color: '#8f8c84' }))
   stoneMat.onBeforeCompile = (shader) => { shade.apply(shader) }
   const steps: Array<[number, number, number]> = [
     // From the gate to the entrance.
-    [22.6, -2.4, 0.75], [21.3, -2.9, 0.7], [20.0, -2.3, 0.75], [18.7, -2.8, 0.7],
-    // From the west veranda toward where the pond will be, not in a straight line.
-    [1.8, 7.9, 0.7], [2.9, 9.0, 0.6], [2.2, 10.3, 0.7], [3.4, 11.4, 0.55]
+    [22.6, -2.4, 0.75], [21.3, -2.9, 0.7], [20.0, -2.3, 0.75], [18.7, -2.8, 0.7]
   ]
   const nStones = 260
   const stones = new InstancedMesh(stoneGeo, stoneMat, nStones + steps.length)
@@ -775,7 +787,7 @@ export function buildLand (seed: number, wind: Wind, sunDir: Vector3): Land {
     const top = i >= 0 && j >= 0 && i < CN && j < CN ? tops[j * CN + i] as number : -1e9
     const h = heightAt(x, z)
     const c = cover(x, z, h)
-    return Math.max(h + 8, top + 6, h + crownAt(c.cedar, c.broad) + 10)
+    return Math.max(h + 8, top + 10, c.cedar + c.broad > 0.15 ? h + CROWN_CEDAR + 30 : -1e9)
   }
   const house: HouseShell = buildHouseShell(seed + 70, wind, shade)
   g.add(house.group)

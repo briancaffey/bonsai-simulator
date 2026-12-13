@@ -15,7 +15,8 @@ import { buildWood, type Wood } from './treeMesh'
 import { dropTexture } from './textures'
 import { newSeed } from './code'
 import * as roomParts from './room'
-import * as gardenParts from './garden'
+import { House } from './house'
+import { clear as standable, floorAt, type Surface } from './plan'
 import { buildRoom, tableSpot, FLOOR, TABLE, BASKET, CAN_REST, SHELF, MAX_TABLE, TOOL_ROLL, type Room } from './room'
 import { Body, type World } from './physics'
 import { BonsaiAudio } from './audio'
@@ -152,20 +153,9 @@ const KNEEL = 1.95
 /** Walking pace, in units a second, standing and on the knees. */
 const PACE = 2.6
 const KNEEL_PACE = 1.1
-/** The gap in the screens that leads out to the veranda. */
-const DOOR = { z0: -1.95, z1: 0.85 }
-/** Furniture a walker cannot pass through, as rectangles on the floor. */
-const SOLIDS = [
-  { x0: -TABLE.hx, x1: TABLE.hx, z0: -TABLE.hz, z1: TABLE.hz },
-  { x0: 0.45, x1: 4.75, z0: -4.95, z1: -2.55 },
-  { x0: -3.85, x1: -0.55, z0: -5, z1: -4.1 },
-  { x0: -0.35, x1: 0.25, z0: -4.45, z1: -3.85 }
-]
-/** The ground outside: where the garden wall stands, where the step down is, and what is in the way. */
-const GROUNDS: { wallX: number, stepX: number, z0: number, z1: number, y: number, solids: Array<{ x: number, z: number, r: number }> } = {
-  wallX: -10.6, stepX: -6.9, z0: -6, z1: 5, y: -1.35, solids: [],
-  ...((gardenParts as unknown as { GARDEN_BOUNDS?: object }).GARDEN_BOUNDS ?? {})
-}
+/** Distance covered by one step, standing and on the knees. */
+const STRIDE = 1.3
+const KNEEL_STRIDE = 0.55
 const UP = new Vector3(0, 1, 0)
 /**
  * The garden a newcomer walks into: nine trees, each a different species,
@@ -188,7 +178,16 @@ const ROOM = { x0: -3.6, x1: 4.3, y0: -0.4, y1: 3.0, z0: -4.3, z1: 3.3 }
 /** The open screens on the garden side: from inside, the land is drawn only when these are in view. */
 const OPENING = new Box(new Vector3(-5.6, -1.4, -2.1), new Vector3(-4.8, 4.4, 1.0))
 /** From above, the camera circles this point and keeps clear of the roof. */
-const AERIAL = { target: new Vector3(4, 1, 4), roof: new Box(new Vector3(-9.5, -2, -8.5), new Vector3(20.5, 12.5, 10)) }
+/**
+ * The view from above: the house it is framed on, how far beyond the house it
+ * looks (a share of the distance), so the house sits low in the frame with
+ * the valley opening past it, where the flight ends, and the roof to keep out of.
+ */
+const AERIAL = {
+  house: new Vector3(5, -2, 3), ahead: 0.6, drop: 0,
+  end: new Vector3(230, 175, 62),
+  roof: new Box(new Vector3(-9.5, -2, -8.5), new Vector3(20.5, 12.5, 10))
+}
 
 export class BonsaiGame {
   readonly state: GameState
@@ -201,6 +200,11 @@ export class BonsaiGame {
   private assets = new TreeAssets()
   private thumbs: Thumbnailer
   private room: Room
+  /** The house's places: which are drawn, and the doors between them. */
+  private house: House
+  /** What is underfoot, on foot; null at the table. */
+  underfoot: Surface | null = null
+  private stepGone = 0
   private trees: Specimen[] = []
   private nextId = 1
   private nextEvent = 1
@@ -261,11 +265,12 @@ export class BonsaiGame {
   /** The way up out of the room and back: a curve the camera follows, with where it looks. */
   private flight: { t: number, pts: Vector3[], from: Vector3, to: Vector3, up: boolean } | null = null
   private frustum = new Frustum()
-  private aerialTarget = AERIAL.target.clone()
+  private aerialTarget = AERIAL.house.clone()
   /** For filming and checks: let the camera go where it is put. */
   private freeCam = false
   /** How the land is being seen, and the glass in the room that would have it drawn twice. */
   private landView: 'room' | 'out' | 'aerial' | '' = ''
+  private farHidden = false
   private glass: Array<{ mat: { transmission: number }, was: number }> = []
   /** The lens at the table, for the shape of the frame. */
   private lens = 36
@@ -329,6 +334,7 @@ export class BonsaiGame {
     c.addEventListener('start', this.onOrbit)
 
     this.room = buildRoom(7, this.assets.uniforms)
+    this.house = new House(this.room)
     this.can = new WateringCan(CAN_REST, dropTexture())
     this.thumbs = new Thumbnailer(renderer, this.assets)
     this.scene.add(this.room.group, this.kit.hand, this.kit.roll, this.kit.sawdust, this.marker, this.can.group, this.can.spray)
@@ -352,6 +358,11 @@ export class BonsaiGame {
     if (!saved) { this.present(false) }
     this.last = performance.now()
     this.raf = requestAnimationFrame(this.frame)
+    // The rest of the house is built once the room is up, when the page is idle.
+    window.setTimeout(() => {
+      const go = () => { if (!this.disposed) { this.house.build() } }
+      if ('requestIdleCallback' in window) { window.requestIdleCallback(go, { timeout: 4000 }) } else { go() }
+    }, 2500)
     // The valley round the house is built once the room is on screen.
     window.setTimeout(() => { void this.buildLand() }, 700)
   }
@@ -662,10 +673,10 @@ export class BonsaiGame {
     this.hover = null; this.showHover()
     this.kit.hold(false)
     const from = this.camera.position.clone()
-    const end = new Vector3(-120, 105, -64)
-    // Out over the veranda first, then up and away over the garden wall.
-    this.aerialTarget.copy(AERIAL.target)
-    this.flight = { t: 0, up: true, from: this.controls.target.clone(), to: AERIAL.target.clone(), pts: [from, new Vector3(-7.2, 1.6, -0.4), new Vector3(-34, 26, -14), end] }
+    const end = AERIAL.end.clone()
+    // Out low under the eaves over the dry garden first, then up and round behind the house.
+    this.aerialTarget.copy(AERIAL.house)
+    this.flight = { t: 0, up: true, from: this.controls.target.clone(), to: this.aerialAim(end), pts: [from, new Vector3(-34, -14, -2), new Vector3(-70, 160, -50), end] }
     this.controls.enabled = false
     this.controls.autoRotate = false
     this.setAerialLook(true)
@@ -677,7 +688,7 @@ export class BonsaiGame {
     if (!this.state.aerial) { return }
     if (fly) {
       const back = this.tableView()
-      this.flight = { t: 0, up: false, from: this.controls.target.clone(), to: back.target, pts: [this.camera.position.clone(), new Vector3(-40, 22, -16), new Vector3(-7.2, 1.6, -0.4), back.pos] }
+      this.flight = { t: 0, up: false, from: this.controls.target.clone(), to: back.target, pts: [this.camera.position.clone(), new Vector3(-70, 140, -40), new Vector3(-34, -14, -2), back.pos] }
       this.controls.enabled = false
       this.controls.autoRotate = false
       return
@@ -704,9 +715,10 @@ export class BonsaiGame {
   private setAerialLook (on: boolean) {
     const c = this.controls
     c.minDistance = on ? 28 : 0.9
-    c.maxDistance = on ? 260 : 6.6
-    c.minPolarAngle = on ? 0.1 * Math.PI : 0.1 * Math.PI
-    c.maxPolarAngle = on ? 0.46 * Math.PI : 0.56 * Math.PI
+    c.maxDistance = on ? 520 : 6.6
+    // Oblique from above, never straight down: the land is seen as a place.
+    c.minPolarAngle = on ? 0.2 * Math.PI : 0.1 * Math.PI
+    c.maxPolarAngle = on ? 0.45 * Math.PI : 0.56 * Math.PI
     c.enablePan = !on
     c.autoRotateSpeed = on ? 0.18 : 0.25
     c.zoomSpeed = on ? 1 : 0.7
@@ -754,6 +766,7 @@ export class BonsaiGame {
   // ------------------------------------------------------------ public controls
 
   setSun (v: number) {
+    this.house.setSun(clamp(v))
     this.state.sun = clamp(v)
     this.room.setSun(this.state.sun)
     this.assets.uniforms.uSun.value = this.state.sun
@@ -1198,6 +1211,21 @@ export class BonsaiGame {
     pieces: () => this.pieces.length,
     eye: () => ({ x: this.camera.position.x, y: this.camera.position.y, z: this.camera.position.z }),
     info: () => ({ ...this.renderer.info.render, pixelRatio: this.pixelRatio, shadowEvery: this.shadowEvery }),
+    /** Where the eye is in the house, what is drawn, and what is underfoot. */
+    house: () => ({ here: this.house.here, shown: this.house.shown, underfoot: this.underfoot, built: this.house.built, doors: Object.fromEntries(this.house.doors.map(d => [d.plan.id, Math.round(d.open * 100) / 100])) }),
+    /** Slide a door at once, for checks and pictures. */
+    door: (id: string, open: number) => { this.house.build(); this.house.door(id)?.set(open, true) },
+    /** Stand on foot at a point, facing `yaw` (0 is toward -z), kneeling or not. */
+    stand: (x: number, z: number, yaw: number, pitch = -0.1, kneel = false) => {
+      this.house.build()
+      if (!this.state.walk) { this.setWalk(true) }
+      const f = this.feet
+      f.x = x; f.z = z; f.yaw = yaw; f.pitch = pitch; f.vx = f.vz = 0
+      f.y = floorAt(x, z)?.y ?? f.y
+      this.state.kneel = kneel
+      f.eye = kneel ? KNEEL : EYE
+      this.pushState()
+    },
     cutRandom: (minOrder = 1) => {
       const spec = this.spec(this.state.focus)
       if (!spec) { return false }
@@ -1242,7 +1270,7 @@ export class BonsaiGame {
       this.flight = null
       this.controls.enabled = true
       this.controls.autoRotate = false
-      const t = this.aerialTarget.set(...(target ?? [AERIAL.target.x, AERIAL.target.y, AERIAL.target.z]))
+      const t = this.aerialTarget.set(...(target ?? [AERIAL.house.x, AERIAL.house.y, AERIAL.house.z]))
       this.camera.position.set(t.x + dist * Math.sin(polar) * Math.sin(az), t.y + dist * Math.cos(polar), t.z + dist * Math.sin(polar) * Math.cos(az))
       this.stepAerial()
     },
@@ -1307,7 +1335,9 @@ export class BonsaiGame {
     for (const o of hidden) { o.visible = false }
     const old = this.env
     this.scene.environmentIntensity = 0.25
-    this.env = this.pmrem.fromScene(this.scene, 0.035, 0.1, 60, { size: 128, position: new Vector3(0, 1.5, 0.4) })
+    let env: WebGLRenderTarget | null = null
+    this.house.asAtTable(() => { env = this.pmrem.fromScene(this.scene, 0.035, 0.1, 60, { size: 128, position: new Vector3(0, 1.5, 0.4) }) })
+    this.env = env as unknown as WebGLRenderTarget
     hidden.forEach((o, i) => { o.visible = was[i] as boolean })
     this.scene.environment = this.env.texture
     this.scene.environmentIntensity = 0.95
@@ -1747,7 +1777,17 @@ export class BonsaiGame {
       this.ask(ev)
       return
     }
-    if (this.looking) { this.looking = null; return }
+    if (this.looking) {
+      this.looking = null
+      // A click, not a drag, on a screen slides it.
+      if (d && Math.hypot(ev.clientX - d.x, ev.clientY - d.y) < 8) {
+        this.setPointer(ev)
+        this.caster.setFromCamera(this.pointer, this.camera)
+        const door = this.house.pick(this.caster, this.camera.position)
+        if (door) { this.slideDoor(door.plan.id) }
+      }
+      return
+    }
     if (this.bending) {
       const b = this.bending
       this.bending = null
@@ -1881,17 +1921,19 @@ export class BonsaiGame {
       const p = this.camera.position
       const f = this.feet
       f.x = clamp(p.x, -4.3, 4.3); f.z = clamp(p.z, -4.3, 4.3)
-      if (!this.clear(f.x, f.z)) { f.x = 0.2; f.z = 2.9 }
+      if (!this.clear(f.x, f.z, FLOOR)) { f.x = 0.2; f.z = 2.9 }
       const d = this.camera.getWorldDirection(new Vector3())
       f.yaw = Math.atan2(-d.x, -d.z); f.pitch = clamp(Math.asin(clamp(d.y, -1, 1)), -0.6, 0.4)
       f.fwd = f.side = 0; f.vx = f.vz = 0
       // Up from the table one starts on the knees, at the height the table was being looked at from,
       // and the eye eases from where the camera was.
-      f.y = f.x < GROUNDS.stepX ? GROUNDS.y : FLOOR
+      f.y = floorAt(f.x, f.z)?.y ?? FLOOR
+      this.stepGone = 0
       this.state.kneel = true
       f.eye = clamp(p.y - f.y, KNEEL * 0.8, EYE * 1.2)
     } else {
       this.state.kneel = false
+      this.underfoot = null
       this.frameAll(false)
     }
     this.pushState()
@@ -1907,17 +1949,32 @@ export class BonsaiGame {
   /** Which way the walker is being told to go: -1, 0 or 1 on each axis. */
   setMove (fwd: number, side: number) { this.feet.fwd = fwd; this.feet.side = side }
 
-  /** Whether a person can stand at a point on the floor. */
-  private clear (x: number, z: number): boolean {
-    const m = 0.32
-    const g = GROUNDS
-    const inRoom = Math.abs(x) < 4.72 && Math.abs(z) < 4.72
-    const inDoor = x <= -4.72 && x > -5.3 && z > DOOR.z0 + m && z < DOOR.z1 - m
-    const outside = x <= -5.3 && x > g.wallX + m + 0.9 && z > g.z0 && z < g.z1
-    if (!inRoom && !inDoor && !outside) { return false }
-    for (const b of SOLIDS) { if (x > b.x0 - m && x < b.x1 + m && z > b.z0 - m && z < b.z1 + m) { return false } }
-    for (const c of g.solids) { if (Math.hypot(x - c.x, z - c.z) < c.r + m) { return false } }
+  /** Whether a person standing on a floor at height `from` can stand at a point: the plan of the house says. */
+  private clear (x: number, z: number, from: number): boolean {
+    return standable(x, z, from, this.house.open)
+  }
+
+  /** Slide the door the walker is facing, if one is near enough. Returns whether one moved. */
+  useDoor (): boolean {
+    if (!this.state.walk) { return false }
+    const f = this.feet
+    const d = this.house.facing(f.x, f.z, f.yaw)
+    if (!d) { return false }
+    this.slideDoor(d.plan.id)
     return true
+  }
+
+  /** Slide a door open or shut, by its id; `open` says which, or it goes the other way. */
+  slideDoor (id: string, open?: boolean) {
+    const d = this.house.door(id)
+    if (!d) { return }
+    // The rooms beyond are built before they can be seen.
+    this.house.build()
+    const opening = open ?? d.goal < 0.5
+    if (opening === d.goal > 0.5 && !d.moving) { return }
+    d.set(opening ? 1 : 0)
+    this.audio.start()
+    this.audio.screen(d.plan.kind, opening)
   }
 
   private stepWalk (dt: number) {
@@ -1934,14 +1991,30 @@ export class BonsaiGame {
     f.vx += (wx - f.vx) * k; f.vz += (wz - f.vz) * k
     if (Math.abs(f.vx) < 1e-3 && !wx) { f.vx = 0 }
     if (Math.abs(f.vz) < 1e-3 && !wz) { f.vz = 0 }
+    const under = floorAt(f.x, f.z)
+    const from = under?.y ?? f.y
     if (f.vx || f.vz) {
       const dx = f.vx * dt; const dz = f.vz * dt
       // Slide along whatever is in the way.
-      if (this.clear(f.x + dx, f.z)) { f.x += dx } else { f.vx = 0 }
-      if (this.clear(f.x, f.z + dz)) { f.z += dz } else { f.vz = 0 }
+      if (this.clear(f.x + dx, f.z, from)) { f.x += dx } else { f.vx = 0 }
+      if (this.clear(f.x, f.z + dz, from)) { f.z += dz } else { f.vz = 0 }
+      // A footstep each stride, of whatever is underfoot.
+      const pace = Math.hypot(f.vx, f.vz)
+      this.stepGone += pace * dt
+      const stride = kneel ? KNEEL_STRIDE : STRIDE
+      if (this.stepGone >= stride) {
+        this.stepGone -= stride
+        const at = floorAt(f.x, f.z)
+        if (at) { this.audio.footstep(at.surface, kneel, pace / (kneel ? KNEEL_PACE : PACE)) }
+      }
+    } else {
+      // Standing still, the next step starts afresh.
+      this.stepGone = Math.min(this.stepGone, (kneel ? KNEEL_STRIDE : STRIDE) * 0.6)
     }
-    // The room and the veranda are raised; the garden is a step down.
-    const ground = f.x < GROUNDS.stepX ? GROUNDS.y : FLOOR
+    // The rooms and the verandas are raised; the gardens are a step down.
+    const here = floorAt(f.x, f.z)
+    this.underfoot = here?.surface ?? null
+    const ground = here?.y ?? f.y
     f.y += (ground - f.y) * (1 - Math.exp(-dt * 10))
     // Kneeling and getting up take a little over half a second.
     f.eye += ((kneel ? KNEEL : EYE) - f.eye) * (1 - Math.exp(-dt * 4.5))
@@ -2314,30 +2387,53 @@ export class BonsaiGame {
   }
 
   /** Circle over the house, never below the ground nor into the roof. */
+  /** Where to look from a point above: past the house, away from the eye, so the house sits low with the land beyond it. */
+  private aerialAim (eye: Vector3) {
+    const c = this.aerialTarget
+    const away = new Vector3(c.x - eye.x, 0, c.z - eye.z)
+    const flat = away.length()
+    away.normalize()
+    const dist = eye.distanceTo(c)
+    const aim = c.clone().addScaledVector(away, Math.min(flat * 0.9, dist * AERIAL.ahead))
+    aim.y -= AERIAL.drop * Math.min(1, dist / 150)
+    return aim
+  }
+
   private stepAerial () {
+    // The eye circles the house; it looks a little past it, so the composition holds all the way round.
     this.controls.target.copy(this.aerialTarget)
     this.controls.update()
     const p = this.camera.position
     const low = this.land ? this.land.clearance(p.x, p.z) : 6
     if (p.y < low && !this.freeCam) { p.y = low }
     if (AERIAL.roof.containsPoint(p) && !this.freeCam) { p.y = AERIAL.roof.max.y }
-    this.camera.lookAt(this.controls.target)
+    this.camera.lookAt(this.freeCam ? this.controls.target : this.aerialAim(p))
   }
 
   /** From inside the room the land is seen only through the open screens. */
   private cullLand () {
     const land = this.land
     if (!land) { return }
-    const p = this.camera.position
-    const inside = !this.state.aerial && !this.flight && Math.abs(p.x) < 4.95 && Math.abs(p.z) < 4.95 && p.y < 5.2
-    const view = this.state.aerial || this.flight ? 'aerial' : inside ? 'room' : 'out'
+    // Stand-ins for the land in the rooms' own distance give way to it, once each is built.
+    if (!this.farHidden && this.house.built) {
+      this.farHidden = true
+      this.room.group.traverse((o) => { if (o.userData.far) { o.visible = false } })
+    }
+    const aloft = this.state.aerial || this.flight
+    const shown = this.house.shown
+    const indoors = !aloft && (this.house.here === 'zashiki' || this.house.here === 'chanoma')
+    // Indoors with nothing outside in view, no land; in the bonsai room seeing only the dry garden, only the south of it.
+    if (indoors && !shown.includes('south') && !shown.includes('west')) { land.group.visible = false; return }
+    const inside = indoors && this.house.here === 'zashiki' && !shown.includes('west') && !shown.includes('chanoma')
+    const view = aloft ? 'aerial' : inside ? 'room' : 'out'
     if (view !== this.landView) {
       this.landView = view
       land.setView(view)
       // Outside, the whole valley would be drawn a second time for the wind bell's glass: let it be plain glass there.
       for (const g of this.glass) { g.mat.transmission = view === 'room' ? g.was : 0 }
     }
-    if (!inside) { land.group.visible = true; return }
+    land.group.visible = true
+    if (!inside) { return }
     this.camera.updateMatrixWorld()
     this.frustum.setFromProjectionMatrix(new Matrix4().multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse))
     land.group.visible = this.frustum.intersectsBox(OPENING)
@@ -2360,7 +2456,6 @@ export class BonsaiGame {
     this.stepPieces(dt)
     if (this.room.update(this.clock, dt)) { this.audio.thock() }
     this.moveCamera(dt)
-    if (this.land) { this.cullLand(); if (this.land.group.visible) { this.land.update(this.clock, dt, this.camera) } }
     const h = this.hover
     if (h && h.kind === 'cut') {
       if (!this.empty && !this.showing) { this.kit.place(h.point, h.spec.dirToWorld(h.node.dir.clone()), this.camera, h.radius) }
@@ -2406,6 +2501,10 @@ export class BonsaiGame {
       // From the eye it goes straight to work, or home if there is nothing for it to do.
       if (show.t >= T) { this.showing = null; this.showHover() }
     }
+    this.house.update(this.camera, this.clock, dt)
+    // From above the whole house is seen at once.
+    if (this.state.aerial) { this.house.showOutside() }
+    if (this.land) { this.cullLand(); if (this.land.group.visible) { this.land.update(this.clock, dt, this.camera) } }
     this.thumbs.step()
     this.renderer.shadowMap.needsUpdate = this.frameNo % this.shadowEvery === 0
     this.renderer.render(this.scene, this.camera)

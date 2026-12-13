@@ -471,7 +471,7 @@ function farGeometry (family: 'column' | 'umbrella' | 'dome', seed: number): Buf
       pos.push(x, Math.max(0.3, y), z)
       n.set(v.x / rx, v.y / ry, v.z / rx).normalize()
       o.set(x - mid.x, (y - mid.y) * 1.3, z - mid.z).normalize()
-      n.lerp(o, 0.45).normalize()
+      n.lerp(o, 0.7).normalize()
       nor.push(n.x, n.y, n.z)
       const shade = light * (0.32 + 0.68 * smooth(-0.85, 0.75, v.y))
       col.push(shade, shade, shade)
@@ -504,16 +504,19 @@ function farGeometry (family: 'column' | 'umbrella' | 'dome', seed: number): Buf
   } else {
     // Broadleaf: one crown of several overlapping lobes, irregular, as wide as it is tall.
     ring([[-0.05, 0.028, 0.22], [0.36, 0.016, 0.28]], 3)
-    const mid = new Vector3(0, 0.6, 0)
-    lobe(new Vector3(0, 0.6, 0), 0.2, 0.18, mid, 0.85)
-    const n = 7
+    // A dark core, and lobes of foliage over its outside, more of them on top.
+    const mid = new Vector3(0, 0.62, 0)
+    lobe(mid.clone(), 0.24, 0.17, mid, 0.55)
+    const n = 9
     for (let i = 0; i < n; i++) {
-      const a = i / n * TAU + rand(r, -0.35, 0.35)
-      const d = rand(r, 0.13, 0.22)
-      const y = rand(r, 0.5, 0.78)
-      lobe(new Vector3(Math.cos(a) * d, y, Math.sin(a) * d), rand(r, 0.1, 0.15), rand(r, 0.08, 0.12), mid, lerp(0.8, 1.05, (y - 0.5) / 0.28))
+      const up = 1 - 1.5 * (i + 0.5) / n
+      const ring_ = Math.sqrt(Math.max(0, 1 - up * up))
+      const a = i * 2.39996 + rand(r, -0.3, 0.3)
+      const c = new Vector3(Math.cos(a) * ring_ * 0.25, 0.62 + Math.max(-0.5, up) * 0.2, Math.sin(a) * ring_ * 0.25).multiplyScalar(1).add(new Vector3(0, 0, 0))
+      c.x *= rand(r, 0.8, 1.1); c.z *= rand(r, 0.8, 1.1)
+      const s = rand(r, 0.11, 0.15)
+      lobe(c, s, s * 0.8, mid, lerp(0.7, 1.08, (up + 0.5) / 1.5))
     }
-    lobe(new Vector3(rand(r, -0.05, 0.05), 0.84, rand(r, -0.05, 0.05)), 0.12, 0.09, mid, 1.08)
   }
   const geo = new BufferGeometry()
   geo.setAttribute('position', new Float32BufferAttribute(pos, 3))
@@ -704,8 +707,9 @@ export function buildBigTrees (seed: number, wind: Wind, shade: LandShade, nearA
       .replace('#include <color_fragment>', [
         '#include <color_fragment>',
         'float fine = fn(vLeaf) * 0.6 + fn(vLeaf * 2.7 + 3.1) * 0.4;',
+        'float spray = fn(vLeaf * 0.33 + 9.0);',
         // Sprays of leaves: light tips, dark holes between them.
-        'diffuseColor.rgb *= 0.72 + 0.5 * fine;',
+        'diffuseColor.rgb *= (0.68 + 0.55 * fine) * (0.62 + 0.6 * smoothstep(0.25, 0.75, spray));',
         // A bare crown is a haze of twigs over the ground: most of it gone, the rest grey-brown.
         'if (vBare > 0.01 && fn(vLeaf * 1.9 + 5.0) * 0.7 + fine * 0.3 < 0.3 + 0.48 * vBare) discard;',
         // Snow lying on the tops of the evergreen tiers.

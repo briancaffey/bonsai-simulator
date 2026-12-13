@@ -15,6 +15,7 @@ import {
 import { makeRng, lerp, smooth, hash3 } from './rng'
 import { woodSurface, plasterSurface } from './textures'
 import { heightAt, PLOT, GATE, SHELF } from './landform'
+import { WEST_WALL } from './garden'
 import type { Season } from './species'
 import type { Wind } from './garden'
 import type { LandShade } from './landShade'
@@ -312,13 +313,7 @@ export function buildHouseShell (seed: number, wind: Wind, shade: LandShade): Ho
     beam(copperM, V3(H.x0, hy(0) + 0.05, -H.x0), V3(H.x1, hy(span) + 0.05, -H.x1), 0.12, 0.08, 0.4, 0.9)
     beam(copperM, V3(H.x0 - 0.02, hy(0) - 0.05, -7), V3(H.x0 - 0.02, hy(0) - 0.05, -H.x0 + 0.02), 0.06, 0.14, 0.4, 0.8)
     beam(copperM, V3(H.x0, hy(0) - 0.05, -H.x0 + 0.02), V3(xw, hy(0) - 0.05, -H.x0 + 0.02), 0.06, 0.14, 0.4, 0.8)
-    // Its underside and rafters along the west.
-    const uy = (run: number) => hy(run) - 0.09
-    soffitM.quad(V3(xw, uy(0), -H.x0), V3(H.x0 + 0.02, uy(0), -H.x0), V3(H.x1, uy(span), -H.x1), V3(xw, uy(span), -H.x1), 1, [1, 1, 0.6, 0.6])
-    for (let x = -4.6; x < xw; x += 0.5) {
-      beam(timberM, V3(x, uy(span) - 0.05, -H.x1), V3(x, uy(0) - 0.05, -H.x0 - 0.1), 0.07, 0.08, 1, 0.7)
-    }
-    // The west veranda itself (boards, posts, the beam under this roof) is built with the walkable veranda, not here.
+    // The west veranda itself (boards, posts, the eave's underside and rafters under this roof) is built with the walkable veranda (engawa.ts), not here.
   }
 
   // ------------------------------------------------------------ walls
@@ -362,17 +357,19 @@ export function buildHouseShell (seed: number, wind: Wind, shade: LandShade): Ho
     for (let z = 1.6; z < 3.4; z += 0.14) { beam(timberM, V3(17.64, 1.9, z), V3(17.64, 3.0, z), 0.04, 0.04, 1, 1.1) }
     boardM.quad(V3(17.58, 1.85, 3.45), V3(17.58, 1.85, 1.55), V3(17.58, 3.05, 1.55), V3(17.58, 3.05, 3.45), 1, [0.3, 0.3, 0.3, 0.3])
   }
-  // West, from the kitchen back to the bonsai room: shutters drawn over the living room, the kitchen's back door.
-  wall(-5, 5.06, 17.5, 5.06, FLOOR, 1.7, TOP, [10, 17.5, 20, 22.5], true)
+  // West: over the veranda only the frieze above the lintels, its back covered; the kitchen's wall in full, with its back door.
+  wall(-5.06, 5.06, 12.5, 5.06, 3.62, 3.62, TOP, [0, 10, 17.56])
+  wall(12.5, 5.06, 17.5, 5.06, SHELF, 1.7, TOP, [0, 5])
+  // The north end of the west veranda closed by a wall, plastered on both faces.
+  wall(12.5, 5.06, 12.5, 6.95, SHELF, 1.2, 4.2, [0, 1.89])
+  wall(12.56, 6.95, 12.56, 5.06, SHELF, 1.2, 4.2, [0])
   {
-    // Rain shutters, closed, along the living room.
-    for (let x = 5.05; x < 12.45; x += 0.92) { beam(timberM, V3(x + 0.46, FLOOR, 5.13), V3(x + 0.46, 3.55, 5.13), 0.88, 0.04, 1, 0.5) }
     // The back door.
     boardM.quad(V3(14.4, SHELF, 5.12), V3(15.6, SHELF, 5.12), V3(15.6, 2.9, 5.12), V3(14.4, 2.9, 5.12), 0.6, [0.45, 0.45, 0.5, 0.5])
     stoneM.box(at(15, SHELF + 0.1, 5.7), 1.0, 0.25, 0.7, 0.6, 0.9, false)
   }
   // South, above the copper roof: the room's wall up to the eaves.
-  wall(-5.06, -5.06, -5.06, 5.06, 3.7, 3.7, TOP, [0, 5, 10.12])
+  wall(-5.06, -5.06, -5.06, 5.06, 3.62, 3.62, TOP, [0, 5, 10.12])
 
   // ------------------------------------------------------------ the plot wall
   // A tsuiji-bei like the dry garden's: fieldstone footing, a plastered body
@@ -404,10 +401,12 @@ export function buildHouseShell (seed: number, wind: Wind, shade: LandShade): Ho
     beam(ridgeM, a.clone().setY(yTop + 0.58), b.clone().setY(yTop + 0.58), 0.26, 0.18, 0.6, 0.95)
     for (let t = 1.7; t < len - 0.5; t += 3.4) { beam(timberM, a.clone().addScaledVector(dir, t).addScaledVector(out, 0.27).setY(yb + 0.5), a.clone().addScaledVector(dir, t).addScaledVector(out, 0.27).setY(yTop), 0.1, 0.06, 1, 0.8) }
   }
-  const WX0 = -13.75; const WZ1 = PLOT.z1; const WX1 = PLOT.x1; const WZ0 = -9.45
-  plotWall(WX0, 9.1, WX0, WZ1)
-  plotWall(WX0, WZ1, WX1, WZ1)
-  plotWall(WX1, WZ1, WX1, GATE.z + 2.0)
+  const WX1 = PLOT.x1; const WZ0 = -9.45
+  /** Where the north approach's wall meets the west garden's. */
+  const NZ = 4.6
+  // The west garden's walls are the garden's own (garden.ts); these close the north approach and run along the east.
+  plotWall(WX1, NZ, WX1, GATE.z + 2.0)
+  plotWall(WX1, NZ, WEST_WALL.x1, NZ)
   plotWall(WX1, GATE.z - 2.0, WX1, WZ0)
   plotWall(WX1, WZ0, -4.9, WZ0)
 

@@ -463,6 +463,85 @@ export class BonsaiAudio {
     this.strike(t + 0.6, [[128, 3, 0.7], [236, 5, 0.4], [610, 6, 0.14]], 0.7, { tone: 1600, thud: 240 })
   }
 
+  /**
+   * A sliding screen run along its track: wood on wood, a soft long hiss
+   * that swells and fades, the paper drumming faintly, and a small knock as
+   * it comes to rest. Fusuma are heavier: lower, longer, a duller knock.
+   */
+  screen (kind: 'shoji' | 'fusuma', opening: boolean) {
+    if (!this.ctx) { return }
+    const t = this.now()
+    const heavy = kind === 'fusuma'
+    const dur = (heavy ? 0.95 : 0.75) * (0.92 + Math.random() * 0.16)
+    const f = (heavy ? 420 : 640) * (opening ? 1 : 0.92) * (0.94 + Math.random() * 0.12)
+    this.noiseVoice(t, dur, { type: 'bandpass', f, f1: f * 1.25, q: 0.9, gain: heavy ? 0.075 : 0.06, env: this.curve('swell', 0.85, 0.7), lp: 2400 })
+    // The grain of the runner over the sill: a rougher, quieter layer above.
+    this.noiseVoice(t + 0.04, dur * 0.8, { type: 'bandpass', f: f * 3.4, q: 1.6, gain: 0.014, env: this.curve('swell', 0.7, 1.2), lp: 5200 })
+    // The paper, or the board, answering.
+    this.noiseVoice(t + 0.02, dur * 0.9, { type: 'lowpass', f: heavy ? 180 : 260, q: 0.7, gain: heavy ? 0.06 : 0.035, env: this.curve('swell', 0.9, 0.8) })
+    const r = 0.94 + Math.random() * 0.12
+    this.strike(t + dur * 0.97, heavy ? [[190 * r, 5, 0.6], [430 * r, 7, 0.3], [980 * r, 6, 0.1]] : [[300 * r, 6, 0.5], [760 * r, 8, 0.3], [1700 * r, 7, 0.12]], heavy ? 0.22 : 0.15, { tone: 1800, thud: 220 })
+  }
+
+  /**
+   * One footstep, by what is underfoot: on tatami a soft brushed pad, on
+   * boards a low knock that now and then creaks, on gravel a crunch, on
+   * stone a dry tap, on earth and moss almost nothing. `soft` is for moving
+   * on the knees; `pace` (0..1) is how quickly the walker is going. No two
+   * steps are quite the same.
+   */
+  footstep (surface: 'tatami' | 'boards' | 'earth' | 'gravel' | 'stone' | 'moss', soft: boolean, pace = 1) {
+    if (!this.ctx) { return }
+    const t = this.now()
+    const v = (soft ? 0.45 : 1) * (0.55 + 0.45 * Math.min(1, pace)) * (0.85 + Math.random() * 0.3)
+    const r = () => 0.92 + Math.random() * 0.16
+    switch (surface) {
+      case 'tatami': {
+        // Socks on woven rush: a brush of noise, low and short, over a muffled weight.
+        const f = 1100 * r()
+        this.noiseVoice(t, 0.13 * r(), { type: 'bandpass', f, f1: f * 0.6, q: 0.8, gain: 0.05 * v, env: this.curve('swell', 0.45, 1.2), lp: 3400 })
+        this.strike(t + 0.012, [[95 * r(), 2, 0.7], [180 * r(), 3, 0.25]], 0.16 * v, { tone: 500, thud: 140 })
+        break
+      }
+      case 'boards': {
+        // A heel on a board over a hollow: a low knock, the board ringing a little.
+        const f = 150 * r()
+        this.strike(t, [[f, 5, 0.6], [f * 2.3, 7, 0.28], [f * 5.1, 8, 0.08]], 0.2 * v, { tone: 1500, thud: 210 })
+        this.noiseVoice(t, 0.07, { type: 'bandpass', f: 700 * r(), q: 0.9, gain: 0.018 * v, env: this.curve('hit', 0.1, 2.5) })
+        if (Math.random() < 0.13) {
+          // The board gives a little against its nail: a short rising creak.
+          const c = 520 * r(); const d = 0.16 + Math.random() * 0.12
+          this.noiseVoice(t + 0.05, d, { type: 'bandpass', f: c, f1: c * (1.15 + Math.random() * 0.2), q: 22, gain: 0.055 * v, env: this.curve('swell', 0.6, 1.4) })
+          this.noiseVoice(t + 0.05, d, { type: 'bandpass', f: c * 2.02, f1: c * 2.4, q: 26, gain: 0.025 * v, env: this.curve('swell', 0.6, 1.4) })
+        }
+        break
+      }
+      case 'gravel': {
+        // Stones shifting under the sole: a quick scatter of small grains over a soft crunch.
+        this.noiseVoice(t, 0.16 * r(), { type: 'bandpass', f: 1500 * r(), f1: 900, q: 0.7, gain: 0.05 * v, env: this.curve('swell', 0.35, 1.3), lp: 6000 })
+        const n = 7 + Math.floor(Math.random() * 6)
+        for (let i = 0; i < n; i++) {
+          const f0 = 2200 + Math.random() * 3800
+          this.noiseVoice(t + Math.random() * 0.14, 0.012 + Math.random() * 0.015, { type: 'bandpass', f: f0, q: 3, gain: 0.03 * v * (0.4 + Math.random() * 0.6), env: this.curve('hit', 0.15, 3) })
+        }
+        break
+      }
+      case 'stone': {
+        // A dry tap of a wooden sole on granite.
+        const f = 1250 * r()
+        this.strike(t, [[f, 9, 0.5], [f * 2.4, 10, 0.3], [f * 4.1, 8, 0.1]], 0.06 * v, { tone: 3800, thud: 170 })
+        this.noiseVoice(t, 0.04, { type: 'bandpass', f: 2600, q: 1.2, gain: 0.012 * v, env: this.curve('hit', 0.1, 3) })
+        break
+      }
+      case 'earth':
+      case 'moss': {
+        // Almost nothing: a soft weight on something that gives.
+        this.noiseVoice(t, 0.12, { type: 'lowpass', f: surface === 'moss' ? 260 : 380, q: 0.6, gain: (surface === 'moss' ? 0.025 : 0.04) * v, env: this.curve('swell', 0.4, 1.4) })
+        break
+      }
+    }
+  }
+
   /** A glass wind bell, far off: the clapper ticks the rim and the glass sings, its partials beating a little. */
   chime (when?: number) {
     if (!this.ctx) { return }

@@ -1,0 +1,217 @@
+// The house as places (zones): the bonsai room, the south veranda with the
+// dry garden, the living room, the west veranda with the west garden. Each
+// frame the place the eye is in is drawn, and whatever can be seen from it
+// through an open door or open air, place by place: an opening's outline on
+// the screen is clipped to the outline it was seen through, and where
+// nothing is left nothing more is drawn. A closed screen shows its paper,
+// lit from behind, and nothing beyond it.
+//
+// The living room and the west veranda are built a little after the page
+// opens, in idle time, or at once if they are needed sooner.
+
+import { Box3, Group, Matrix4, Vector3, Vector4, type Camera, type Object3D, type Raycaster } from 'three'
+import { FLOOR, BEAM, type Room } from './room'
+import { buildChanoma, type Chanoma } from './chanoma'
+import { buildEngawa, type Engawa } from './engawa'
+import { LINKS, DOORS, zoneAt, walled, type ZoneId } from './plan'
+import type { SlidingDoor } from './doors'
+
+type Rect = [number, number, number, number]
+const FULL: Rect = [-1, -1, 1, 1]
+
+export class House {
+  private room: Room
+  private groups: Record<ZoneId, Group | null>
+  private chanoma: Chanoma | null = null
+  private engawa: Engawa | null = null
+  private sun = 1
+  /** The doors that exist so far. */
+  doors: SlidingDoor[]
+  /** Where the eye is. */
+  here: ZoneId = 'zashiki'
+  /** What was drawn last frame, for checks. */
+  shown: ZoneId[] = []
+  private m = new Matrix4()
+  private box = new Box3()
+
+  constructor (room: Room) {
+    this.room = room
+    this.groups = { zashiki: room.zones.zashiki, south: room.zones.south, chanoma: null, west: null }
+    this.doors = [...room.doors]
+  }
+
+  get built () { return !!this.chanoma }
+
+  /** Build the living room and the west veranda, if they are not built yet. */
+  build () {
+    if (this.chanoma) { return }
+    const kit = this.room.kit
+    const root = this.room.group
+    const c = this.chanoma = buildChanoma(kit)
+    const e = this.engawa = buildEngawa(kit)
+    const west = new Group()
+    west.add(e.group, this.room.westWall)
+    this.groups.chanoma = c.group
+    this.groups.west = west
+    root.add(c.group, west)
+    for (const d of c.doors) { root.add(d.group); this.doors.push(d) }
+    c.setSun(this.sun); e.setSun(this.sun)
+  }
+
+  door (id: string) { return this.doors.find(d => d.plan.id === id) }
+
+  /** How far open a door is; one not yet built is as its plan starts it. */
+  open = (id: string) => this.door(id)?.open ?? DOORS.find(d => d.id === id)?.start ?? 0
+
+  setSun (v: number) {
+    this.sun = v
+    this.chanoma?.setSun(v); this.engawa?.setSun(v)
+  }
+
+  /** Show what can be seen from the camera, move the doors, and stir what moves. */
+  update (camera: Camera, time: number, dt: number) {
+    for (const d of this.doors) { d.update(dt) }
+    const p = camera.position
+    this.here = zoneAt(p.x, p.z, this.here)
+    if (!this.chanoma && this.here !== 'zashiki' && this.here !== 'south') { this.build() }
+    const seen = this.visible(camera)
+    for (const [id, grp] of Object.entries(this.groups) as Array<[ZoneId, Group | null]>) {
+      if (grp) { grp.visible = seen.has(id) }
+    }
+    for (const d of this.doors) { d.group.visible = seen.has(d.plan.zones[0]) || seen.has(d.plan.zones[1]) }
+    this.shown = [...seen]
+    // Away from the bonsai room the sun's shadow is spread over the whole house.
+    this.room.setShadowWide(this.here === 'chanoma' || this.here === 'west')
+    if (this.chanoma && seen.has('chanoma')) { this.chanoma.update(time, dt) }
+  }
+
+  /** From above: the verandas and gardens, the doors seen from outside; the rooms under the roof are not drawn. */
+  showOutside () {
+    for (const [id, grp] of Object.entries(this.groups) as Array<[ZoneId, Group | null]>) { if (grp) { grp.visible = id === 'south' || id === 'west' } }
+    for (const d of this.doors) { d.group.visible = true }
+    this.shown = ['south', 'west']
+  }
+
+  /** Draw as from the table: the room and the south garden only, for photographing the room's light. */
+  asAtTable (fn: () => void) {
+    const was = new Map<Object3D, boolean>()
+    const set = (o: Object3D | null, v: boolean) => { if (o) { was.set(o, o.visible); o.visible = v } }
+    for (const [id, grp] of Object.entries(this.groups) as Array<[ZoneId, Group | null]>) { set(grp, id === 'zashiki' || id === 'south') }
+    for (const d of this.doors) { set(d.group, d.plan.zones.includes('zashiki')) }
+    fn()
+    for (const [o, v] of was) { o.visible = v }
+  }
+
+  /** The door under a ray, if it is near enough and nothing stands between. */
+  pick (ray: Raycaster, from: Vector3, reach = 5): SlidingDoor | null {
+    const groups = this.doors.map(d => d.group).filter(gp => gp.visible)
+    for (const hit of ray.intersectObjects(groups, true)) {
+      if (hit.distance > reach) { break }
+      let shown = true; let id: string | null = null
+      for (let o: Object3D | null = hit.object; o; o = o.parent) {
+        if (!o.visible) { shown = false; break }
+        if (!id && typeof o.userData.door === 'string') { id = o.userData.door }
+      }
+      if (!shown || !id) { continue }
+      // Not through a wall: the door's own wall is not counted.
+      const d = this.door(id) as SlidingDoor
+      const c = d.plan
+      const near = c.axis === 'x' ? new Vector3(hit.point.x, 0, c.line - Math.sign(c.line - from.z) * 0.05) : new Vector3(c.line - Math.sign(c.line - from.x) * 0.05, 0, hit.point.z)
+      if (walled(from.x, from.z, near.x, near.z)) { continue }
+      return d
+    }
+    return null
+  }
+
+  /** The door the walker is facing and near enough to slide, if any. */
+  facing (x: number, z: number, yaw: number, reach = 2.6): SlidingDoor | null {
+    const fx = -Math.sin(yaw); const fz = -Math.cos(yaw)
+    let best: SlidingDoor | null = null; let bestD = reach
+    for (const d of this.doors) {
+      const c = d.plan
+      // The nearest point of the door's stretch of wall.
+      const along = Math.max(c.span[0], Math.min(c.span[1], c.axis === 'x' ? x : z))
+      const px = c.axis === 'x' ? along : c.line; const pz = c.axis === 'x' ? c.line : along
+      const dx = px - x; const dz = pz - z; const dist = Math.hypot(dx, dz)
+      if (dist > bestD) { continue }
+      if (dist > 0.4 && (dx * fx + dz * fz) / dist < 0.45) { continue }
+      if (walled(x, z, px - Math.sign(dx) * 0.05, pz - Math.sign(dz) * 0.05)) { continue }
+      best = d; bestD = dist
+    }
+    return best
+  }
+
+  private visible (camera: Camera): Set<ZoneId> {
+    camera.updateMatrixWorld()
+    this.m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+    const seen = new Map<ZoneId, Rect>([[this.here, FULL]])
+    const queue: Array<{ id: ZoneId, rect: Rect, depth: number }> = [{ id: this.here, rect: FULL, depth: 0 }]
+    while (queue.length) {
+      const { id, rect, depth } = queue.shift() as { id: ZoneId, rect: Rect, depth: number }
+      if (depth >= 3) { continue }
+      for (const l of LINKS) {
+        if (l.a !== id && l.b !== id) { continue }
+        const next = l.a === id ? l.b : l.a
+        if (!this.groups[next]) { continue }
+        let box: Box3 | null
+        if (l.door) {
+          const d = this.door(l.door)
+          box = d ? d.portal(this.box, FLOOR - 0.05, BEAM + 0.05) : null
+        } else {
+          const b = l.box as readonly number[]
+          box = this.box.set(new Vector3(b[0], b[2], b[4]), new Vector3(b[1], b[3], b[5]))
+        }
+        if (!box) { continue }
+        const r = this.project(box)
+        if (!r) { continue }
+        const cut: Rect = [Math.max(r[0], rect[0]), Math.max(r[1], rect[1]), Math.min(r[2], rect[2]), Math.min(r[3], rect[3])]
+        if (cut[0] >= cut[2] || cut[1] >= cut[3]) { continue }
+        const had = seen.get(next)
+        if (had) {
+          // Seen another way too: widen what it is seen through, but do not go round again.
+          seen.set(next, [Math.min(had[0], cut[0]), Math.min(had[1], cut[1]), Math.max(had[2], cut[2]), Math.max(had[3], cut[3])])
+          continue
+        }
+        seen.set(next, cut)
+        queue.push({ id: next, rect: cut, depth: depth + 1 })
+      }
+    }
+    return new Set(seen.keys())
+  }
+
+  /**
+   * A box's outline on the screen, clipped to it, or null if none of it is
+   * in front. The part of the box behind the eye is cut off where the box's
+   * edges cross the plane just in front of it, so an opening beside the
+   * walker counts only as far as it reaches into view.
+   */
+  private project (b: Box3): Rect | null {
+    const NEAR = 0.05
+    const c = this.corners
+    for (let i = 0; i < 8; i++) {
+      (c[i] as Vector4).set(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z, 1).applyMatrix4(this.m)
+    }
+    let x0 = Infinity; let y0 = Infinity; let x1 = -Infinity; let y1 = -Infinity
+    const take = (x: number, y: number, w: number) => {
+      x /= w; y /= w
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y)
+    }
+    for (let i = 0; i < 8; i++) {
+      const p = c[i] as Vector4
+      if (p.w > NEAR) { take(p.x, p.y, p.w) }
+      // Each edge from this corner (to the corner one bit up) that crosses the near plane.
+      for (const bit of [1, 2, 4]) {
+        if (i & bit) { continue }
+        const q = c[i | bit] as Vector4
+        if ((p.w > NEAR) === (q.w > NEAR)) { continue }
+        const t = (NEAR - p.w) / (q.w - p.w)
+        take(p.x + (q.x - p.x) * t, p.y + (q.y - p.y) * t, NEAR)
+      }
+    }
+    if (x0 === Infinity) { return null }
+    if (x1 < -1 || x0 > 1 || y1 < -1 || y0 > 1) { return null }
+    return [Math.max(-1, x0), Math.max(-1, y0), Math.min(1, x1), Math.min(1, y1)]
+  }
+
+  private corners = Array.from({ length: 8 }, () => new Vector4())
+}

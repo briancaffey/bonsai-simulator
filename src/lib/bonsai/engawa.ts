@@ -24,8 +24,6 @@ import type { Floor } from './plan'
 const GY = GARDEN_BOUNDS.y
 const BOARDS = FLOOR - 0.02
 const SHOE = { x: 0, z: 7.5, r: 0.44, top: -1.06 }
-/** Stepping stones from the shoe stone out into the garden: x, z, size. */
-const STONES: ReadonlyArray<readonly [number, number, number]> = [[0.75, 8.55, 0.38], [0.35, 9.6, 0.34], [1.05, 10.55, 0.36], [0.55, 11.6, 0.33]]
 /** The porch posts of the west veranda, along its outer edge. */
 const POSTS = [1.4, 7.0, 12.3]
 
@@ -44,11 +42,10 @@ export const ENGAWA = {
   ] as Array<[number, number, number, number]>
 }
 
+/** The pebbles under the eave and the shoe stone; the garden beyond is the pond garden's. */
 export const ENGAWA_FLOORS: Floor[] = [
-  { x0: WEST_WALL.x0, x1: WEST_WALL.x1, z0: ENGAWA.z1, z1: WEST_WALL.z1, y: GY, surface: 'earth', rank: 0 },
   { x0: -6.9, x1: ENGAWA.x1, z0: ENGAWA.z1, z1: ENGAWA.z1 + 0.46, y: GY, surface: 'gravel', rank: 1 },
-  { x0: SHOE.x, x1: SHOE.x, z0: SHOE.z, z1: SHOE.z, r: SHOE.r + 0.1, y: SHOE.top, surface: 'stone', rank: 2 },
-  ...STONES.map(([x, z, s]) => ({ x0: x, x1: x, z0: z, z1: z, r: s, y: GY, surface: 'stone' as const, rank: 2 }))
+  { x0: SHOE.x, x1: SHOE.x, z0: SHOE.z, z1: SHOE.z, r: SHOE.r + 0.1, y: SHOE.top, surface: 'stone', rank: 2 }
 ]
 
 export const ENGAWA_SOLIDS = POSTS.map(x => ({ x, z: 6.75, r: 0.12 }))
@@ -148,7 +145,7 @@ export function buildEngawa (kit: HouseKit): Engawa {
   lip.build(veranda, kit.dark)
 
   // ------------------------------------------------------------ the ground
-  const ground = part('niwa')
+  const ground = part('amaochi')
   const grit = gritSurface(kit.seed + 302)
   for (const s of [grit]) { keep(s.map); keep(s.normalMap) }
   const tile = (s: typeof grit, rep: [number, number]) => {
@@ -156,14 +153,10 @@ export function buildEngawa (kit: HouseKit): Engawa {
     map.repeat.set(rep[0], rep[1]); nm.repeat.set(rep[0], rep[1])
     return { map, normalMap: nm }
   }
-  const GX0 = WEST_WALL.x0; const GX1 = WEST_WALL.x1; const GZ1 = WEST_WALL.z1
-  // Bare earth, raked level, waiting for the pond garden.
-  const earth = outdoor({ ...tile(grit, [16, 8]), color: '#9a8466', roughness: 1, normalScale: new Vector2(0.9, 0.9) }, 0.08)
-  add(ground, new PlaneGeometry(GX1 - GX0, GZ1 - VZ1), earth, (GX0 + GX1) / 2, GY + 0.004, (VZ1 + GZ1) / 2, { rx: -Math.PI / 2, receive: false })
   // Under the eave, where the rain comes off the roof: dark river pebbles, as along the south.
   const drain = outdoor({ ...tile(grit, [0.2, 9]), color: '#74777a', roughness: 0.75, normalScale: new Vector2(2.2, 2.2) }, 0.1)
   add(ground, new PlaneGeometry(0.46, VX1 + 6.9), drain, (VX1 - 6.9) / 2, GY + 0.03, VZ1 + 0.23, { rx: -Math.PI / 2, receive: false }).rotation.z = Math.PI / 2
-  // Kerb stones along it, and the shoe stone and the stepping stones.
+  // Kerb stones along it, and the shoe stone.
   const stoneMat = outdoor({ color: '#c9c9c0', roughness: 0.8, map: kit.speckle.map, normalMap: kit.speckle.normalMap, normalScale: new Vector2(1.4, 1.4) }, 0.1)
   const pebble = keep(lump(2, 0.16, kit.seed + 303))
   const m4 = new Matrix4(); const q = new Quaternion(); const p = new Vector3(); const sc = new Vector3()
@@ -180,13 +173,6 @@ export function buildEngawa (kit: HouseKit): Engawa {
   const shoe = add(part('kutsunugi'), flatStone(kit.seed + 304, 0.3), stoneMat, SHOE.x, SHOE.top - 0.3 * 0.62, SHOE.z, { receive: false })
   shoe.scale.set(SHOE.r * 1.25, 1, SHOE.r)
   shoe.rotation.y = 0.2
-  const steps = part('tobiishi')
-  const stepGeo = keep(flatStone(kit.seed + 305, 0.16))
-  for (const [x, z, s] of STONES) {
-    const m = new Mesh(stepGeo, stoneMat)
-    m.position.set(x, GY - 0.02, z); m.scale.set(s * 1.1, 1, s); m.rotation.y = rand(r, 0, 3)
-    steps.add(m)
-  }
 
   // A pair of garden sandals on the shoe stone, stepped out of and left a little apart.
   const geta = part('geta')

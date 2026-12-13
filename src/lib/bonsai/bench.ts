@@ -26,6 +26,16 @@ const UP = new Vector3(0, 1, 0)
  */
 export const BENCH = { x0: -12.05, x1: -7.25, z0: 7.12, z1: 8.0, top: GY + 1.5, slots: [-8.55, -9.9, -11.25] }
 
+/**
+ * The two benches along the north wall of the west garden, in the sun: each
+ * runs along z from `z0` to `z1`, its planks from `x0` to `x1`, and takes
+ * four trees at `slots` (z), facing south into the garden.
+ */
+export const WEST_BENCHES = [
+  { x0: 17.55, x1: 18.43, z0: 8.75, z1: 13.95, top: GY + 1.5, slots: [9.45, 10.8, 12.15, 13.4] },
+  { x0: 17.55, x1: 18.43, z0: 14.45, z1: 19.45, top: GY + 1.5, slots: [15.1, 16.4, 17.7, 18.95] }
+]
+
 export interface Bench {
   group: Group
   setSun (v: number): void
@@ -92,6 +102,109 @@ function broom (seed: number): { straw: BufferGeometry, handle: BufferGeometry }
   return { straw: merge(parts), handle: merge(handle) }
 }
 
+/**
+ * The timber of one bench and the flat stones under its posts, laid along
+ * local x and centred on the origin, `L` long and `D` deep with its top at
+ * `top`; `m` places it.
+ */
+function frame (r: () => number, L: number, D: number, top: number, m: Matrix4): { timber: Part[], stones: Part[] } {
+  const plank = 0.07
+  const timber: Part[] = []
+  const place = (geo: BufferGeometry, local: Matrix4) => ({ geo, m: local.premultiply(m) })
+  // Two planks with a finger's gap between them, a little out of true.
+  const pw = (D - 0.05) / 2
+  for (const s of [-1, 1]) {
+    timber.push(place(woodBox(L, plank, pw, { r: 0.012, seg: 2, grain: 'x', off: r() }), at(rand(r, -0.03, 0.03), top - plank / 2, s * (pw / 2 + 0.025), rand(r, -0.006, 0.006))))
+  }
+  // Three frames: two posts, a bearer under the planks, a rail low down.
+  const foot = GY + 0.09
+  const postH = top - plank - foot
+  const xs = [0.06, 0.5, 0.94].map(f => (0.5 - f) * L)
+  for (const x of xs) {
+    for (const s of [-1, 1]) {
+      timber.push(place(woodBox(0.1, postH, 0.1, { r: 0.01, grain: 'y', off: r() }), at(x + rand(r, -0.01, 0.01), foot + postH / 2, s * (D / 2 - 0.1))))
+    }
+    timber.push(place(woodBox(0.1, 0.09, D + 0.1, { r: 0.01, grain: 'z', off: r() }), at(x, top - plank - 0.045, 0)))
+    timber.push(place(woodBox(0.07, 0.07, D - 0.1, { r: 0.008, grain: 'z', off: r() }), at(x, foot + 0.32, 0)))
+  }
+  // A long rail down each side, low, to stop the frames racking.
+  for (const s of [-1, 1]) {
+    timber.push(place(woodBox(L * 0.9, 0.07, 0.05, { r: 0.008, grain: 'x', off: r() }), at(0, foot + 0.5, s * (D / 2 - 0.1) + s * 0.07)))
+  }
+  // Each post stands on a flat stone.
+  const pebble = lump(2, 0.18, 401)
+  const stones: Part[] = []
+  for (const x of xs) {
+    for (const s of [-1, 1]) {
+      const local = at(x, GY + 0.02, s * (D / 2 - 0.1), rand(r, 0, 3))
+      local.scale(new Vector3(rand(r, 0.15, 0.19), 0.08, rand(r, 0.14, 0.18)))
+      stones.push(place(pebble.clone(), local))
+    }
+  }
+  pebble.dispose()
+  return { timber, stones }
+}
+
+/** Cedar left out for years goes silver-grey, and its grain stands up; the flat stones under the posts. */
+function benchMaterials (kit: HouseKit, outdoor: (o: ConstructorParameters<typeof MeshStandardMaterial>[0], sky: number) => MeshStandardMaterial) {
+  return {
+    wood: outdoor({ map: kit.woods.cedar.map, normalMap: kit.woods.cedar.normalMap, normalScale: new Vector2(1.3, 1.3), color: '#a8a296', roughness: 0.92 }, 0.07),
+    stone: outdoor({ color: '#bdb9ae', roughness: 0.85, map: kit.speckle.map, normalMap: kit.speckle.normalMap, normalScale: new Vector2(1.4, 1.4) }, 0.1)
+  }
+}
+
+/** Materials that stand in the open take a little light from the sky, as the garden's do. */
+function outdoors (kit: HouseKit) {
+  const lit: MeshStandardMaterial[] = []
+  const outdoor = (o: ConstructorParameters<typeof MeshStandardMaterial>[0], sky: number) => {
+    const m = kit.keep(new MeshStandardMaterial({ emissive: new Color('#ffffff'), ...o }))
+    if (m.map) { m.emissiveMap = m.map }
+    m.userData.sky = sky
+    lit.push(m)
+    return m
+  }
+  const setSun = (v: number) => { for (const m of lit) { m.emissiveIntensity = (m.userData.sky as number) * (0.03 + 0.97 * v) } }
+  return { outdoor, setSun }
+}
+
+/** A patch of ground darker where the planks keep the rain off it. */
+function rainShade (kit: HouseKit, x: number, z: number, w: number, d: number, yaw: number) {
+  const shade = new Mesh(kit.keep(kit.plasterPlane(1, 1)), kit.shade('rect', 0.42))
+  shade.raycast = () => {}
+  shade.rotation.set(-Math.PI / 2, 0, yaw)
+  shade.position.set(x, GY + 0.006, z)
+  shade.scale.set(w + 0.3, d + 0.4, 1)
+  shade.renderOrder = 1
+  return shade
+}
+
+/**
+ * The benches along the sunny north wall of the west garden (`WEST_BENCHES`):
+ * the same planks and posts as the one in the dry garden, in one mesh for
+ * the wood and one for the stones.
+ */
+export function buildWestBenches (kit: HouseKit): Bench {
+  const g = new Group()
+  g.userData.info = 'tana'
+  const r = makeRng(kit.seed + 410)
+  const { outdoor, setSun } = outdoors(kit)
+  const { wood, stone } = benchMaterials(kit, outdoor)
+  const timber: Part[] = []; const stones: Part[] = []
+  for (const b of WEST_BENCHES) {
+    // Along z, the trees facing south: the bench's own x runs along the world's -z.
+    const L = b.z1 - b.z0; const D = b.x1 - b.x0
+    const f = frame(r, L, D, b.top, at((b.x0 + b.x1) / 2, 0, (b.z0 + b.z1) / 2, Math.PI / 2))
+    timber.push(...f.timber); stones.push(...f.stones)
+    g.add(rainShade(kit, (b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2, L, D, Math.PI / 2))
+  }
+  for (const [parts, mat] of [[timber, wood], [stones, stone]] as const) {
+    const m = new Mesh(kit.keep(merge(parts)), mat)
+    m.castShadow = false; m.receiveShadow = true
+    g.add(m)
+  }
+  return { group: g, setSun }
+}
+
 export function buildBench (kit: HouseKit): Bench {
   const g = new Group()
   g.userData.info = 'tana'
@@ -104,70 +217,15 @@ export function buildBench (kit: HouseKit): Bench {
     g.add(m)
     return m
   }
-  // Materials that stand in the open take a little light from the sky, as the garden's do.
-  const lit: MeshStandardMaterial[] = []
-  const outdoor = (o: ConstructorParameters<typeof MeshStandardMaterial>[0], sky: number) => {
-    const m = keep(new MeshStandardMaterial({ emissive: new Color('#ffffff'), ...o }))
-    if (m.map) { m.emissiveMap = m.map }
-    m.userData.sky = sky
-    lit.push(m)
-    return m
-  }
-
-  // ------------------------------------------------------------ the bench
-  // Cedar left out for years goes silver-grey, and its grain stands up.
-  const wood = outdoor({ map: kit.woods.cedar.map, normalMap: kit.woods.cedar.normalMap, normalScale: new Vector2(1.3, 1.3), color: '#a8a296', roughness: 0.92 }, 0.07)
+  const { outdoor, setSun } = outdoors(kit)
+  const { wood, stone } = benchMaterials(kit, outdoor)
   const B = BENCH
-  const len = B.x0 - B.x1
-  const L = Math.abs(len); const XM = (B.x0 + B.x1) / 2; const ZM = (B.z0 + B.z1) / 2
+  const L = Math.abs(B.x0 - B.x1); const XM = (B.x0 + B.x1) / 2; const ZM = (B.z0 + B.z1) / 2
   const D = B.z1 - B.z0
-  const plank = 0.07
-  const timber: Part[] = []
-  // Two planks with a finger's gap between them, a little out of true.
-  const pw = (D - 0.05) / 2
-  for (const s of [-1, 1]) {
-    timber.push({ geo: woodBox(L, plank, pw, { r: 0.012, seg: 2, grain: 'x', off: r() }), m: at(XM + rand(r, -0.03, 0.03), B.top - plank / 2, ZM + s * (pw / 2 + 0.025), rand(r, -0.006, 0.006)) })
-  }
-  // Three frames: two posts, a bearer under the planks, a rail low down.
-  const foot = GY + 0.09
-  const postH = B.top - plank - foot
-  for (const f of [0.06, 0.5, 0.94]) {
-    const x = B.x1 + (B.x0 - B.x1) * f
-    for (const s of [-1, 1]) {
-      const z = ZM + s * (D / 2 - 0.1)
-      timber.push({ geo: woodBox(0.1, postH, 0.1, { r: 0.01, grain: 'y', off: r() }), m: at(x + rand(r, -0.01, 0.01), foot + postH / 2, z) })
-    }
-    timber.push({ geo: woodBox(0.1, 0.09, D + 0.1, { r: 0.01, grain: 'z', off: r() }), m: at(x, B.top - plank - 0.045, ZM) })
-    timber.push({ geo: woodBox(0.07, 0.07, D - 0.1, { r: 0.008, grain: 'z', off: r() }), m: at(x, foot + 0.32, ZM) })
-  }
-  // A long rail down each side, low, to stop the frames racking.
-  for (const s of [-1, 1]) {
-    timber.push({ geo: woodBox(L * 0.9, 0.07, 0.05, { r: 0.008, grain: 'x', off: r() }), m: at(XM, foot + 0.5, ZM + s * (D / 2 - 0.1) + s * 0.07) })
-  }
-  add(merge(timber), wood)
-
-  // Each post stands on a flat stone.
-  const stone = outdoor({ color: '#bdb9ae', roughness: 0.85, map: kit.speckle.map, normalMap: kit.speckle.normalMap, normalScale: new Vector2(1.4, 1.4) }, 0.1)
-  const pebble = lump(2, 0.18, kit.seed + 401)
-  const stones: Part[] = []
-  for (const f of [0.06, 0.5, 0.94]) {
-    const x = B.x1 + (B.x0 - B.x1) * f
-    for (const s of [-1, 1]) {
-      const m = at(x, GY + 0.02, ZM + s * (D / 2 - 0.1), rand(r, 0, 3))
-      m.scale(new Vector3(rand(r, 0.15, 0.19), 0.08, rand(r, 0.14, 0.18)))
-      stones.push({ geo: pebble.clone(), m })
-    }
-  }
-  pebble.dispose()
-  add(merge(stones), stone)
-  // The gravel is darker where the bench keeps the rain off it.
-  const shade = new Mesh(keep(kit.plasterPlane(1, 1)), kit.shade('rect', 0.42))
-  shade.raycast = () => {}
-  shade.rotation.x = -Math.PI / 2
-  shade.position.set(XM, GY + 0.006, ZM)
-  shade.scale.set(L + 0.3, D + 0.4, 1)
-  shade.renderOrder = 1
-  g.add(shade)
+  const f = frame(r, L, D, B.top, at(XM, 0, ZM))
+  add(merge(f.timber), wood)
+  add(merge(f.stones), stone)
+  g.add(rainShade(kit, XM, ZM, L, D, 0))
 
   // ------------------------------------------------------------ what was left here
   // Cotton gloves, taken off together and dropped on the end of the planks.
@@ -196,10 +254,5 @@ export function buildBench (kit: HouseKit): Bench {
   }
   g.add(brush)
 
-  return {
-    group: g,
-    setSun (v: number) {
-      for (const m of lit) { m.emissiveIntensity = (m.userData.sky as number) * (0.03 + 0.97 * v) }
-    }
-  }
+  return { group: g, setSun }
 }

@@ -6,18 +6,19 @@
 //
 // The table and the shelf are the spots that existed before the house was
 // walked: the table's three move up together when a tree leaves it (see
-// `tableSpot`), the shelf's six are fixed. The entrance and the pond garden
-// are not built yet; when they are, their spots are added here.
+// `tableSpot`), the shelf's six are fixed. The entrance is not built yet;
+// when it is, its spot is added here.
 //
 // Scale: a unit is 40 cm. -x is south, +x north, +z west, -z east.
 
 import { Vector3 } from 'three'
 import { FLOOR, SHELF, MAX_TABLE, tableSpot } from './room'
 import { BOARD } from './chanoma'
-import { BENCH } from './bench'
+import { BENCH, WEST_BENCHES } from './bench'
+import { POND_STONE } from './pond'
 import type { ZoneId } from './doors'
 
-export type PlaceId = 'table' | 'shelf' | 'toko' | 'jiita' | 'south' | 'west' | 'bench'
+export type PlaceId = 'table' | 'shelf' | 'toko' | 'jiita' | 'south' | 'west' | 'bench' | 'tana' | 'pond'
 /** Under a roof, under the eave of the veranda (sun but no rain), or in the open. */
 export type Sky = 'indoors' | 'eave' | 'open'
 /** What a pot is set down on, for the sound it makes. */
@@ -73,11 +74,15 @@ export const SPOTS: Spot[] = [
   // The west veranda, between its posts, facing the west garden.
   ...[4.2, 9.7].map((x, i) => spot('west', i, new Vector3(x, BOARDS, 6.3), 0, 'west', EAVE, 'wood', 0.8)),
   // The bench against the west wall of the dry garden, in the open: where bonsai really live.
-  ...BENCH.slots.map((x, i) => spot('bench', i, new Vector3(x, BENCH.top, (BENCH.z0 + BENCH.z1) / 2), Math.PI, 'south', OPEN, 'wood', 0.8))
+  ...BENCH.slots.map((x, i) => spot('bench', i, new Vector3(x, BENCH.top, (BENCH.z0 + BENCH.z1) / 2), Math.PI, 'south', OPEN, 'wood', 0.8)),
+  // The two benches along the north wall of the west garden, in the sun, facing south into the garden.
+  ...WEST_BENCHES.flatMap((b, j) => b.slots.map((z, i) => spot('tana', j * b.slots.length + i, new Vector3((b.x0 + b.x1) / 2, b.top, z), -Math.PI / 2, 'west', OPEN, 'wood', 0.62))),
+  // A flat stone at the pond's edge: one tree shown against the water, facing the house.
+  spot('pond', 0, new Vector3(POND_STONE.x, POND_STONE.top, POND_STONE.z), Math.PI, 'west', OPEN, 'stone', 0.78)
 ]
 
 /** The places in the order they are offered, nearest the work first. */
-export const PLACES: PlaceId[] = ['table', 'shelf', 'toko', 'jiita', 'south', 'west', 'bench']
+export const PLACES: PlaceId[] = ['table', 'shelf', 'toko', 'jiita', 'south', 'west', 'bench', 'tana', 'pond']
 
 const byId = new Map(SPOTS.map(s => [s.id, s]))
 export const spotById = (id: string): Spot | undefined => byId.get(id)
@@ -99,5 +104,5 @@ export const VIEW_BOX: Record<ZoneId, { x0: number, x1: number, y0: number, y1: 
   zashiki: { x0: -4.5, x1: 4.6, y0: FLOOR + 0.25, y1: 4.6, z0: -4.5, z1: 4.6 },
   chanoma: { x0: 5.4, x1: 12.1, y0: FLOOR + 0.25, y1: 4.4, z0: -4.6, z1: 4.6 },
   south: { x0: -12.8, x1: -5.3, y0: -1.0, y1: 4.4, z0: -8.8, z1: 7.0 },
-  west: { x0: -4.6, x1: 18.4, y0: -1.0, y1: 4.4, z0: 5.3, z1: 19.4 }
+  west: { x0: -4.6, x1: 18.6, y0: -1.0, y1: 4.4, z0: 5.3, z1: 19.6 }
 }

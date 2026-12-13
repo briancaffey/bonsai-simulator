@@ -18,7 +18,8 @@ import * as roomParts from './room'
 import { House } from './house'
 import { clear as standable, floorAt, zoneAt, walled, SOLID_GAP, type Surface } from './plan'
 import { SPOTS, PLACES, VIEW_BOX, spotAt, spotsOf, parseSpot, type PlaceId, type Spot } from './spots'
-import { BENCH } from './bench'
+import { BENCH, WEST_BENCHES } from './bench'
+import { pondSdf, WATER_Y } from './pond'
 import { buildRoom, tableSpot, FLOOR, TABLE, BASKET, CAN_REST, SHELF, MAX_TABLE, TOOL_ROLL, type Room } from './room'
 import { Body, type World } from './physics'
 import { BonsaiAudio } from './audio'
@@ -80,6 +81,8 @@ export type HoverInfo =
   // On foot: a tree within reach to pick up, a spot to set the one carried down on (or one too small for it), or just carrying.
   | { kind: 'lift' | 'carry', species: SpeciesId }
   | { kind: 'set' | 'big', place: PlaceId }
+  // On foot at the pond's edge, nothing in the hands: E or a click scatters a pinch of food.
+  | { kind: 'feed' }
 
 export interface GameState {
   day: number
@@ -173,6 +176,9 @@ const CARRY_PACE = 0.7
 const SET_DOWN = 0.55
 // Scratch for the hands, reused every frame.
 const RING_M = new Matrix4(); const RING_C = new Color(); const HOLD = new Vector3()
+/** The pond's surface, for aiming food at it; and how near its edge the walker must stand to feed the fish. */
+const WATER = new Plane(new Vector3(0, 1, 0), -WATER_Y)
+const FEED_EDGE = 2.4
 /**
  * The garden a newcomer walks into: nine trees, each a different species,
  * each chosen by eye from its seed. Three stand on the table, left to right,
@@ -270,6 +276,8 @@ export class BonsaiGame {
   private carry: { spec: Specimen, pos: Vector3, turn: number, phase: number } | null = null
   /** What the walker is aiming at: a tree to pick up, or a spot to set the carried one down on. */
   private aimAt: Aim = null
+  /** Where a pinch of food would land, on foot at the pond's edge with empty hands. */
+  private feedAt: Vector3 | null = null
   /** Quiet rings on the empty spots, shown only while a tree is carried. */
   private rings: InstancedMesh
   /** The spot of the tree the camera circles, when it stands away from the bonsai room's table and shelf. */
@@ -1045,7 +1053,7 @@ export class BonsaiGame {
     if (on === this.active) { return }
     this.active = on
     if (on && !this.disposed) { this.last = performance.now(); this.raf = requestAnimationFrame(this.frame) }
-    if (!on) { this.audio.setWater(0); void this.save() }
+    if (!on) { this.audio.setWater(0); this.audio.setTrickle(0); void this.save() }
   }
 
   resize () {
@@ -1265,6 +1273,10 @@ export class BonsaiGame {
     spots: () => SPOTS.map(sp => ({ id: sp.id, zone: sp.zone, tree: this.trees.find(t => t !== this.carry?.spec && t.where === sp.place && t.slot === sp.slot)?.id ?? -1 })),
     /** The tree in the hands, or -1. */
     carrying: () => this.carry?.spec.id ?? -1,
+    /** The koi: where each is and what it is doing, and how much food is afloat. */
+    koi: () => this.house.garden ? { fish: this.house.garden.koi.where(), food: this.house.garden.koi.floating() } : null,
+    /** Where a pinch of food would land now, on foot. */
+    feedAt: () => this.feedAt ? { x: this.feedAt.x, z: this.feedAt.z } : null,
     /** What the walker is aiming at. */
     aim: () => this.aimAt ? (this.aimAt.kind === 'lift' ? { kind: 'lift', id: this.aimAt.spec.id } : { kind: this.aimAt.kind, spot: this.aimAt.spot.id }) : null,
     /** Where a spot is on the screen. */
@@ -1316,7 +1328,10 @@ export class BonsaiGame {
     if (work.length) {
       const p = (work[0] as Specimen).group.position
       w.floor = floorAt(p.x, p.z)?.y ?? FLOOR
-      if ((work[0] as Specimen).where === 'bench') { w.boxes.push({ x: (BENCH.x0 + BENCH.x1) / 2, z: (BENCH.z0 + BENCH.z1) / 2, hx: (BENCH.x1 - BENCH.x0) / 2, hz: (BENCH.z1 - BENCH.z0) / 2, top: BENCH.top }) }
+      // The planks of the bench it stands on catch what falls.
+      for (const b of [BENCH, ...WEST_BENCHES]) {
+        if (p.x > b.x0 - 0.1 && p.x < b.x1 + 0.1 && p.z > b.z0 - 0.1 && p.z < b.z1 + 0.1) { w.boxes.push({ x: (b.x0 + b.x1) / 2, z: (b.z0 + b.z1) / 2, hx: (b.x1 - b.x0) / 2, hz: (b.z1 - b.z0) / 2, top: b.top }) }
+      }
     }
     for (const t of [...table, ...work]) {
       const p = t.group.position
@@ -1341,6 +1356,7 @@ export class BonsaiGame {
     s.season = seasonOf(s.day)
     for (const t of this.trees) { t.setSeason(s.season) }
     this.room.setSeason(s.season)
+    this.house.setSeason(s.season)
   }
 
   /** Photograph the room from the table, to light and reflect in everything on it. */
@@ -1622,7 +1638,7 @@ export class BonsaiGame {
           ? { kind: 'tool', tool: h.tool, down: h.tool === this.state.settings.tool && !this.empty }
           : h.kind === 'tree' ? { kind: 'tree', species: h.spec.speciesId } : { kind: h.kind }
     // On foot, what the hands would do comes first.
-    const next = this.state.walk && (this.aimAt || this.carry) ? this.aimInfo() : plain
+    const next = this.state.walk && (this.aimAt || this.carry) ? this.aimInfo() : this.state.walk && this.feedAt ? { kind: 'feed' as const } : plain
     const same = JSON.stringify(prev) === JSON.stringify(next)
     const spec = h && 'spec' in h ? h.spec : null
     if (spec && h && h.kind !== 'shelf' && spec.id !== this.state.focus) { this.state.focus = spec.id; this.state.hover = next; this.pushState(); return }
@@ -2020,6 +2036,9 @@ export class BonsaiGame {
     if (aim?.kind === 'lift') { this.lift(aim.spec); return true }
     if (aim?.kind === 'set') { this.setDown(aim.spot); return true }
     if (aim?.kind === 'big') { this.log('tooBig', { place: aim.spot.place }); return true }
+    // At the pond's edge: a pinch of food for the koi.
+    const food = this.feedPoint(byPointer)
+    if (food && this.house.garden?.feed(food.x, food.z)) { return true }
     // Nothing for the hands: the door in front, if there is one.
     if (byPointer) {
       this.caster.setFromCamera(this.pointer, this.camera)
@@ -2095,6 +2114,29 @@ export class BonsaiGame {
       if (sp.place !== 'table' && this.spotFree(sp, this.carry?.spec)) { out.push({ spot: sp, at: sp.at }) }
     }
     return out
+  }
+
+  /**
+   * Where a pinch of food would land: the water where the pointer (or the
+   * eye) meets it, within reach, with the walker at the pond's edge and
+   * nothing in the hands; failing that, the water a little way ahead.
+   */
+  private feedPoint (byPointer: boolean): Vector3 | null {
+    if (!this.state.walk || this.carry || !this.house.garden || !this.house.shown.includes('west')) { return null }
+    const f = this.feet
+    if (pondSdf(f.x, f.z) > FEED_EDGE) { return null }
+    const near = (p: Vector3) => Math.hypot(p.x - f.x, p.z - f.z) <= REACH && pondSdf(p.x, p.z) < -0.25
+    for (const r of byPointer ? [true] : this.pointerInside ? [true, false] : [false]) {
+      this.aimRay(r)
+      const hit = this.ray.intersectPlane(WATER, new Vector3())
+      if (hit && near(hit)) { return hit }
+    }
+    if (byPointer) { return null }
+    for (const d of [1.4, 1.9, 2.5]) {
+      const p = new Vector3(f.x - Math.sin(f.yaw) * d, WATER_Y, f.z - Math.cos(f.yaw) * d)
+      if (near(p)) { return p }
+    }
+    return null
   }
 
   /** The ray from the eye along the pointer, or straight ahead. */
@@ -2192,7 +2234,9 @@ export class BonsaiGame {
     this.aimAt = this.looking || this.down ? null : this.findAim(false)
     const same = was === this.aimAt || (!!was && !!this.aimAt && was.kind === this.aimAt.kind &&
       (was.kind === 'lift' ? was.spec === (this.aimAt as { spec: Specimen }).spec : was.spot === (this.aimAt as { spot: Spot }).spot))
-    if (!same) { this.showHover() }
+    const fed = !!this.feedAt
+    this.feedAt = this.aimAt || this.looking || this.down ? null : this.feedPoint(false)
+    if (!same || fed !== !!this.feedAt) { this.showHover() }
     this.drawRings()
     this.holdTree(dt)
   }
@@ -2247,6 +2291,17 @@ export class BonsaiGame {
     t.group.updateMatrixWorld(true)
   }
 
+  /** The pond, heard: the trickle by where it falls, and a fish rising or food landing, softer the farther off. */
+  private pondSounds () {
+    const gd = this.house.garden
+    if (!gd) { return }
+    const seen = this.house.shown.includes('west')
+    const ear = this.camera.position
+    const far = (x: number, z: number) => 1 / (1 + Math.max(0, Math.hypot(x - ear.x, z - ear.z) - 1.5) * 0.35)
+    this.audio.setTrickle(seen ? far(gd.trickle.x, gd.trickle.z) : 0)
+    for (const s of gd.sounds()) { if (seen) { this.audio.plop(s.amount * far(s.x, s.z)) } }
+  }
+
   /** Slide a door open or shut, by its id; `open` says which, or it goes the other way. */
   slideDoor (id: string, open?: boolean) {
     const d = this.house.door(id)
@@ -2257,7 +2312,7 @@ export class BonsaiGame {
     if (opening === d.goal > 0.5 && !d.moving) { return }
     d.set(opening ? 1 : 0)
     this.audio.start()
-    this.audio.screen(d.plan.kind, opening)
+    if (d.plan.kind === 'gate') { this.audio.gate(opening) } else { this.audio.screen(d.plan.kind, opening) }
   }
 
   private stepWalk (dt: number) {
@@ -2288,7 +2343,7 @@ export class BonsaiGame {
       if (this.stepGone >= stride) {
         this.stepGone -= stride
         const at = floorAt(f.x, f.z)
-        if (at) { this.audio.footstep(at.surface, kneel, pace / (kneel ? KNEEL_PACE : PACE)) }
+        if (at && at.surface !== 'water') { this.audio.footstep(at.surface, kneel, pace / (kneel ? KNEEL_PACE : PACE)) }
       }
     } else {
       // Standing still, the next step starts afresh.
@@ -2736,6 +2791,7 @@ export class BonsaiGame {
       if (show.t >= T) { this.showing = null; this.showHover() }
     }
     this.house.update(this.camera, this.clock, dt)
+    this.pondSounds()
     this.stepHands(dt)
     // A tree is drawn only when the part of the house it stands in is; the one in the hands always is.
     for (const t of this.trees) { t.group.visible = t === this.carry?.spec || this.house.shown.includes(this.spotOf(t).zone) }

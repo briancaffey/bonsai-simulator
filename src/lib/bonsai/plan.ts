@@ -12,16 +12,20 @@ import { GARDEN_BOUNDS, GARDEN_FLOORS } from './garden'
 import { CHANOMA, CHANOMA_DOORS, CHANOMA_SOLIDS } from './chanoma'
 import { ENGAWA, ENGAWA_FLOORS, ENGAWA_SOLIDS } from './engawa'
 import { gapOf, type DoorPlan, type ZoneId } from './doors'
-import { BENCH } from './bench'
+import { BENCH, WEST_BENCHES } from './bench'
+import { GATE, POND_FLOORS, POND_SOLIDS } from './pond'
+import { POTTING } from './potting'
 
 export type { ZoneId } from './doors'
-export type Surface = 'tatami' | 'boards' | 'earth' | 'gravel' | 'stone' | 'moss'
+/** What is underfoot; water is never stood on (`clear` refuses it), only bridged. */
+export type Surface = 'tatami' | 'boards' | 'earth' | 'gravel' | 'stone' | 'moss' | 'water'
 
 type XZ = readonly [number, number]
 
 export interface Floor {
-  /** A rectangle, or a circle when `r` is given (centre x0, z0). */
+  /** A rectangle, or a circle when `r` is given (centre x0, z0); `shape`, if given, says which points of the rectangle are in it. */
   x0: number, x1: number, z0: number, z1: number, r?: number
+  shape?: (x: number, z: number) => boolean
   y: number
   surface: Surface
   /** Where two floors overlap, the higher rank is the one stood on. */
@@ -51,7 +55,7 @@ const BOARDS = FLOOR - 0.02
 const rect = (x0: number, x1: number, z0: number, z1: number, y: number, surface: Surface, rank = 0): Floor => ({ x0, x1, z0, z1, y, surface, rank })
 const g = GARDEN_BOUNDS
 
-export const DOORS: DoorPlan[] = [...ZASHIKI_DOORS, ...CHANOMA_DOORS]
+export const DOORS: DoorPlan[] = [...ZASHIKI_DOORS, ...CHANOMA_DOORS, GATE]
 
 export const FLOORS: Floor[] = [
   // Inside.
@@ -65,8 +69,9 @@ export const FLOORS: Floor[] = [
   rect(g.stepX - 0.01, -5, g.z0 - 1, -7, g.y, 'gravel'),
   rect(g.stepX - 0.01, -5, ENGAWA.z1, g.z1 + 1, g.y, 'gravel'),
   ...GARDEN_FLOORS.map(f => ({ x0: f.x, x1: f.x, z0: f.z, z1: f.z, r: f.r, y: g.y, surface: f.surface, rank: 2 })),
-  // The west garden, for now bare ground.
-  ...ENGAWA_FLOORS
+  // The west veranda's foot, and the west garden: moss, stones, the pond and its bridge.
+  ...ENGAWA_FLOORS,
+  ...POND_FLOORS
 ]
 
 const W = (ax: number, az: number, bx: number, bz: number): Wall => ({ a: [ax, az], b: [bx, bz] })
@@ -101,8 +106,13 @@ export const SOLIDS: Solid[] = [
   ...g.solids,
   ...CHANOMA_SOLIDS,
   ...ENGAWA_SOLIDS,
-  // The bench for trees against the dry garden's west wall.
-  { x0: BENCH.x0, x1: BENCH.x1, z0: BENCH.z0, z1: BENCH.z1 }
+  // The bench for trees against the dry garden's west wall, and the two along the north wall of the west garden.
+  { x0: BENCH.x0, x1: BENCH.x1, z0: BENCH.z0, z1: BENCH.z1 },
+  ...WEST_BENCHES.map(b => ({ x0: b.x0, x1: b.x1, z0: b.z0, z1: b.z1 })),
+  // The potting bench, and the front posts of its roof.
+  { x0: POTTING.x0, x1: POTTING.x1, z0: POTTING.z0, z1: POTTING.z1 },
+  { x: POTTING.x0 - 0.75, z: POTTING.z0 - 0.18, r: 0.08 }, { x: POTTING.x0 - 0.75, z: POTTING.z1 + 0.2, r: 0.08 },
+  ...POND_SOLIDS
 ]
 
 export const ZONES: Zone[] = [
@@ -124,7 +134,7 @@ export const LINKS: Link[] = [
 export function floorAt (x: number, z: number): Floor | null {
   let best: Floor | null = null
   for (const f of FLOORS) {
-    const inside = f.r !== undefined ? (x - f.x0) ** 2 + (z - f.z0) ** 2 < f.r * f.r : x >= f.x0 && x <= f.x1 && z >= f.z0 && z <= f.z1
+    const inside = f.r !== undefined ? (x - f.x0) ** 2 + (z - f.z0) ** 2 < f.r * f.r : x >= f.x0 && x <= f.x1 && z >= f.z0 && z <= f.z1 && (!f.shape || f.shape(x, z))
     if (inside && (!best || f.rank > best.rank)) { best = f }
   }
   return best
@@ -155,7 +165,7 @@ function doorWalls (d: DoorPlan, open: number): Wall[] {
  */
 export function clear (x: number, z: number, from: number, doors: DoorState): boolean {
   const f = floorAt(x, z)
-  if (!f || Math.abs(f.y - from) > STEP) { return false }
+  if (!f || f.surface === 'water' || Math.abs(f.y - from) > STEP) { return false }
   const w2 = WALL_GAP * WALL_GAP
   for (const w of WALLS) { if (segDist2(x, z, w.a[0], w.a[1], w.b[0], w.b[1]) < w2) { return false } }
   for (const d of DOORS) {

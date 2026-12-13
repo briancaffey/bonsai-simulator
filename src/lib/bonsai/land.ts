@@ -289,6 +289,8 @@ export function buildLand (seed: number, wind: Wind): Land {
       .replace('#include <common>', '#include <common>\nvarying vec2 vGround;\nvarying float vLie;\nuniform float uLie;')
       .replace('#include <map_fragment>', [
         // Grass at the scale of a step, and patches the size of a field: paler where it was cut, darker where not.
+        // The dry garden has its own ground (garden.ts); this one must not show through its gravel.
+        'if (vGround.x > -13.6 && vGround.x < -4.95 && vGround.y > -9.3 && vGround.y < 8.3) discard;',
         'float gd = texture2D(map, vGround / 7.0).r;',
         'float patchN = lsN(vGround / 23.0) * 0.65 + lsN(vGround / 7.3 + 4.1) * 0.35;',
         'float mown = smoothstep(0.42, 0.58, patchN);',
@@ -783,7 +785,7 @@ export function buildLand (seed: number, wind: Wind): Land {
     // Aerial perspective: the distance goes the colour of the sky near the horizon, a little bluer.
     fog.color.copy(skyU.uHorizon.value).lerp(skyU.uZenith.value, 0.22).multiplyScalar(0.96)
     if (w) { fog.color.lerp(skyU.uGreyCol.value, Math.max(grey, w.haze * 0.6)) }
-    fog.density = 0.0011 * (1 + (w ? w.haze * 2 + w.mist * 3 + w.rain * 2 + w.snow * 3 : 0))
+    fog.density = 0.0011 * (1 + (w ? w.haze * 1.2 + w.mist * 2 + w.rain * 1.2 + w.snow * 1.2 : 0))
     ridgeU.uAir.value.copy(fog.color)
     ridgeU.uMist.value.copy(skyU.uHorizon.value).lerp(new Color('#ffffff'), 0.15)
     ridgeU.uLit.value.set('#ffb070').multiplyScalar(0.12 * a * (1 - b) * (1 - grey))
@@ -804,7 +806,9 @@ export function buildLand (seed: number, wind: Wind): Land {
     skyU.uNight.value = s.night
     skyU.uMoon.value.copy(s.moonDir)
     skyU.uMoonLit.value = s.moonAlt > -1 ? (0.3 + 0.7 * s.moonFull) * smooth(0.4, 1, s.night + 0.3) * (1 - s.look.grey) : 0
-    setLight(s.light + (moon ? 0.03 * s.moonFull * (1 - s.look.grey) : 0), moon ? s.moonDir : s.sunDir, s.look, s.wet)
+    // After rain, mist rises from the wet valley.
+    const look = { ...s.look, mist: Math.max(s.look.mist, s.wet * (1 - s.look.rain) * 0.6) }
+    setLight(s.light + (moon ? 0.03 * s.moonFull * (1 - s.look.grey) : 0), moon ? s.moonDir : s.sunDir, look, s.wet)
     if (Math.abs(s.snow - lieNow.snow) > 0.004 || season !== lieNow.season) {
       lieNow.snow = s.snow; lieNow.season = season
       groundU.uLie.value = s.snow

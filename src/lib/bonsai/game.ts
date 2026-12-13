@@ -29,6 +29,7 @@ import { disposePotSurfaces } from './pot'
 import { Thumbnailer } from './thumbs'
 import type { Land } from './land'
 import { Weather, type WeatherChoice, type SkyNow } from './sky'
+import { buildPrecip, OUTSIDE, type Precip } from './precip'
 import {
   stepCare, runSchedule, pour, feed, waterUse, lightScore, sunAt, outlook, newCare, defaultSchedule, seasonOf,
   SEASON_DAYS, YEAR_DAYS, DRY_AT, type Schedule, type Outlook
@@ -313,6 +314,10 @@ export class BonsaiGame {
   private sky!: SkyNow
   private skyTimer = 0
   private envLight = -1
+  /** What the weather has already been said to have done, so each is said once a spell. */
+  private told = { rain: false, snow: false, parched: -99 }
+  /** Rain and snow falling round the eye, the eave's drips and the rings on water. */
+  private precip: Precip = buildPrecip(91)
   /** The spot of the tree the camera circles, when it stands away from the bonsai room's table and shelf. */
   private viewSpot: Spot | null = null
 
@@ -388,6 +393,7 @@ export class BonsaiGame {
     this.rings.renderOrder = 2
     this.rings.raycast = () => {}
     this.scene.add(this.rings)
+    this.scene.add(this.precip.group)
 
     const el = renderer.domElement
     el.addEventListener('pointermove', this.onMove)
@@ -963,6 +969,10 @@ export class BonsaiGame {
     u.uSun.value = sky.light * (0.25 + 0.75 * sky.direct)
     u.uBreeze.value = 0.6 + look.wind * 1.4
     this.land?.setSky(sky)
+    this.room.setRain(look.rain)
+    OUTSIDE.uWet.value = sky.wet
+    OUTSIDE.uSnow.value = sky.snow
+    OUTSIDE.uSnowSky.value.setRGB(0.17, 0.18, 0.2).multiplyScalar(lerp(0.03, 1, sky.light))
     // What the trees get from the day: less under a grey sky.
     s.sun = 0.75 * (1 - 0.35 * look.grey - 0.1 * look.mist)
     // The room has changed: photograph it again for the reflections, shortly.
@@ -1304,6 +1314,7 @@ export class BonsaiGame {
     this.audio.dispose()
     this.room.dispose()
     this.land?.dispose()
+    this.precip.dispose()
     this.thumbs.dispose()
     this.assets.dispose()
     disposePotSurfaces()
@@ -1555,6 +1566,13 @@ export class BonsaiGame {
   private workable (t: Specimen) {
     if (t === this.carry?.spec || t.moving) { return false }
     return t.where === 'table' || (this.away(t) && this.camTree === t.id && !this.state.walk)
+  }
+
+  /** How much faster than usual a pot outside dries today: hard sun in summer, under a clear sky. */
+  private heat (season: Season) {
+    const look = this.sky.look
+    const k = season === 'summer' ? 1 : season === 'spring' ? 0.4 : season === 'autumn' ? 0.25 : 0
+    return 1 + 0.45 * k * (1 - look.grey) * (1 - 0.5 * look.cloud) * (1 - look.rain)
   }
 
   private applySeason () {
@@ -2737,9 +2755,31 @@ export class BonsaiGame {
       this.dirty = true
     }
 
+    // The weather on the trees outside: rain waters those in the open, hard sun dries all outside faster.
+    const look = this.sky.look
+    const heatOut = this.heat(season)
+    let rainedOn: PlaceId | null = null; let snowedOn: PlaceId | null = null
+    for (const t of this.trees) {
+      const sky = this.spotOf(t).exposure.sky
+      if (sky === 'open' && t !== this.carry?.spec) {
+        if (look.rain > 0.2 && days > 0) {
+          t.care.moisture = Math.max(t.care.moisture, Math.min(0.9, t.care.moisture + look.rain * 3 * days))
+          t.care.lastWater = s.day
+          rainedOn ??= t.where
+        }
+        if (look.snow > 0.3) { snowedOn ??= t.where }
+      }
+    }
+    if (rainedOn && !this.told.rain) { this.told.rain = true; this.log('rained', { place: rainedOn }) }
+    if (look.rain < 0.05) { this.told.rain = false }
+    if (snowedOn && !this.told.snow) { this.told.snow = true; this.log('snowed', { place: snowedOn }) }
+    if (look.snow < 0.05) { this.told.snow = false }
+    if (heatOut > 1.25 && s.day - this.told.parched > 12 && this.trees.some(t => this.spotOf(t).exposure.sky !== 'indoors')) { this.told.parched = s.day; this.log('parched') }
+
     for (const t of this.trees) {
       // Where it stands decides how much of the sun reaches it and how fast its soil dries.
-      const g = stepCare(t.care, t.species, { sun: s.sun, season, fill: t.fill, exposure: this.spotOf(t).exposure }, days)
+      const exposure = this.spotOf(t).exposure
+      const g = stepCare(t.care, t.species, { sun: s.sun, season, fill: t.fill, exposure, heat: exposure.sky === 'indoors' ? 1 : heatOut }, days)
       t.pending = Math.min(t.pending + days, 8)
       t.pot.setMoisture(t.care.moisture)
       if (s.day !== before) { t.pot.setCakes(t.care.cakes) }
@@ -2841,7 +2881,7 @@ export class BonsaiGame {
     const season = s.season
     s.trees = this.trees.map((t): TreeInfo => {
       const exposure = this.spotOf(t).exposure
-      const use = waterUse(t.species, { sun: s.sun, season, fill: t.fill, exposure })
+      const use = waterUse(t.species, { sun: s.sun, season, fill: t.fill, exposure, heat: exposure.sky === 'indoors' ? 1 : this.heat(season) })
       return {
         id: t.id, species: t.speciesId, style: t.styleId, where: t.where, slot: t.slot,
         moisture: t.care.moisture, nutrients: t.care.nutrients, cakes: t.care.cakes, health: t.care.health, soggy: t.care.soggy,
@@ -3033,6 +3073,8 @@ export class BonsaiGame {
     // A tree is drawn only when the part of the house it stands in is; the one in the hands always is. From above none are.
     for (const t of this.trees) { t.group.visible = !this.state.aerial && (t === this.carry?.spec || this.house.shown.includes(this.spotOf(t).zone)) }
     if (this.land) { this.cullLand(); if (this.land.group.visible) { this.land.update(this.clock, dt, this.camera) } }
+    const look = this.sky.look
+    this.precip.update(this.camera, { rain: look.rain, snow: look.snow, wind: look.wind, light: this.sky.light, time: this.clock }, this.sky.wet)
     this.thumbs.step()
     this.renderer.shadowMap.needsUpdate = this.frameNo % this.shadowEvery === 0
     this.renderer.render(this.scene, this.camera)

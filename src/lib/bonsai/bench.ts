@@ -8,6 +8,7 @@
 // Made of the house's own wood and stone (`HouseKit`), a handful of draw
 // calls in all. Nothing here casts a shadow, as in the rest of the garden.
 
+import { weathered } from './precip'
 import {
   Group, Mesh, Shape, ExtrudeGeometry, CylinderGeometry, TorusGeometry, MeshStandardMaterial, Color, Vector2, Vector3, Matrix4, Quaternion,
   type BufferGeometry, type Material
@@ -195,6 +196,8 @@ export function buildBench (kit: HouseKit): Bench {
     brush.add(m)
   }
   g.add(brush)
+  // Out in the open: it gets wet and takes snow (precip.ts).
+  for (const m of lit) { weathered(m) }
 
   return {
     group: g,

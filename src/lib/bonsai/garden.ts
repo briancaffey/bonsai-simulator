@@ -12,6 +12,7 @@ import {
 import { makeRng, rand, lerp, smooth, noise3 } from './rng'
 import { lump, smoothNormals } from './pot'
 import type { Season } from './species'
+import { weathered, addRainWater } from './precip'
 import { skyTexture, mossSurface, gritSurface, stoneSurface, bambooSurface, bambooLeafTexture, earthWallSurface, hedgeSurface, dropTexture, type Surface } from './textures'
 
 export interface Garden {
@@ -20,6 +21,8 @@ export interface Garden {
   westWall: Group
   setSun (v: number): void
   setSeason (season: Season): void
+  /** Rain falling, 0..1: the petals and leaves in the air stop, and so do the fireflies. */
+  setRain (rain: number): void
   /** Advance what moves. Returns true on the frame the deer scarer knocks. */
   update (time: number, dt: number): boolean
   dispose (): void
@@ -807,6 +810,11 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
   let season: Season = 'spring'
   let sunNow = 1
 
+  // Everything out here gets wet in the rain and takes snow on what faces up.
+  for (const m of lit) { weathered(m) }
+  addRainWater(BASIN.x + DX, GY + mossAt(BASIN.x, BASIN.z) * 0.5 + 0.42, BASIN.z, 0.33)
+  let raining = 0
+
   for (const o of [g, westWall]) {
     o.traverse((c) => { c.castShadow = false; c.receiveShadow = false })
     o.updateMatrixWorld(true)
@@ -826,6 +834,7 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
       season = next
       blooms.visible = next === 'spring'
     },
+    setRain (rain: number) { raining = rain },
     update (time: number, dt: number) {
       // The deer scarer: nine seconds filling, then over and back.
       const ph = (time % 11) / 11
@@ -842,8 +851,9 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
       stream.scale.x = stream.scale.z = 1 + 0.25 * Math.sin(time * 23)
       drip.visible = ph < 0.8
       // The air.
-      const firefly = season === 'summer' && sunNow < 0.35
-      const falling = season !== 'summer'
+      // Snow is the sky's now (precip.ts); in rain nothing drifts.
+      const firefly = season === 'summer' && sunNow < 0.35 && raining < 0.1
+      const falling = (season === 'spring' || season === 'autumn') && raining < 0.1
       drift.visible = falling || firefly
       if (drift.visible) {
         driftMat.color.set(firefly ? '#d8ff7a' : season === 'spring' ? '#ffb4c8' : season === 'autumn' ? '#e8862a' : '#ffffff')

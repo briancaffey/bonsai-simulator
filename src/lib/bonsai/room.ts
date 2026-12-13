@@ -137,6 +137,8 @@ export interface Room {
   setWallPhoto (picture: Texture | null): void
   setBasketGlow (on: boolean): void
   setSeason (season: Season): void
+  /** Rain falling in the garden, 0..1. */
+  setRain (rain: number): void
   /** A tree is shown in the alcove: the flowers make way for it, so one thing is shown with the scroll. */
   setAlcoveTree (on: boolean): void
   /** Advance what moves. Returns true on the frame the deer scarer in the garden knocks. */
@@ -1105,10 +1107,10 @@ export function buildRoom (seed: number, wind: Wind): Room {
     sun.intensity = byMoon ? 0.5 * beam : lerp(0.05, 3.3, v) * beam
     if (byMoon) { sun.color.copy(moonCol) } else { sun.color.copy(warm).lerp(day, Math.min(1, v * 1.4)) }
     // Under a grey sky the light comes from all of it.
-    hemi.intensity = lerp(0.22, 1.1, v) * (1 + 0.35 * (1 - beam) * v)
+    hemi.intensity = lerp(0.22, 1.1, v) * (1 + 0.12 * (1 - beam) * v)
     // After dark the table keeps a soft warm light to work by, as from a lamp behind the kneeler.
     const dark = 1 - Math.min(1, v / 0.32)
-    fill.intensity = lerp(0.1, 0.6, v) * (1 + 0.6 * (1 - beam) * v) + dark * 0.75
+    fill.intensity = lerp(0.1, 0.6, v) * (1 + 0.3 * (1 - beam) * v) + dark * 0.75
     fill.color.copy(coolFill).lerp(warmFill, dark)
     lantern.intensity = lerp(20, 2.5, v)
     lanternPaper.emissiveIntensity = lerp(2.6, 0.7, v)
@@ -1167,6 +1169,7 @@ export function buildRoom (seed: number, wind: Wind): Room {
       picture.visible = !!pic
     },
     setBasketGlow (on: boolean) { glow.opacity = on ? 0.8 : 0 },
+    setRain (rain: number) { garden.setRain(rain) },
     setSeason (season: Season) {
       garden.setSeason(season)
       // What stands in the alcove vase follows the year.

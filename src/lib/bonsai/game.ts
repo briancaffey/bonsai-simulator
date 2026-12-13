@@ -30,6 +30,7 @@ import { Thumbnailer } from './thumbs'
 import type { Land } from './land'
 import { Weather, type WeatherChoice, type SkyNow } from './sky'
 import { buildPrecip, OUTSIDE, type Precip } from './precip'
+import { buildTreeSnow, type TreeSnow } from './treeSnow'
 import {
   stepCare, runSchedule, pour, feed, waterUse, lightScore, sunAt, outlook, newCare, defaultSchedule, seasonOf,
   SEASON_DAYS, YEAR_DAYS, DRY_AT, type Schedule, type Outlook
@@ -318,6 +319,8 @@ export class BonsaiGame {
   private told = { rain: false, snow: false, parched: -99 }
   /** Rain and snow falling round the eye, the eave's drips and the rings on water. */
   private precip: Precip = buildPrecip(91)
+  /** Snow lying on the trees that stand out in it. */
+  private treeSnow: TreeSnow = buildTreeSnow()
   /** The spot of the tree the camera circles, when it stands away from the bonsai room's table and shelf. */
   private viewSpot: Spot | null = null
 
@@ -394,6 +397,7 @@ export class BonsaiGame {
     this.rings.raycast = () => {}
     this.scene.add(this.rings)
     this.scene.add(this.precip.group)
+    this.scene.add(this.treeSnow.group)
 
     const el = renderer.domElement
     el.addEventListener('pointermove', this.onMove)
@@ -955,6 +959,13 @@ export class BonsaiGame {
     if (this.skyTimer > 0.2) { this.skyTimer = 0; this.applySky() }
   }
 
+  /** Snow on the trees outside, built while it falls and melting with the snow on the ground. */
+  private stepTreeSnow (dt: number) {
+    const sky = this.sky
+    this.treeSnow.update(dt, { falling: sky.look.snow, lying: sky.snow, sunDir: sky.sunDir, direct: sky.direct, light: sky.light },
+      this.trees, t => t !== this.carry?.spec && this.spotOf(t).exposure.sky === 'open', this.camera.position, this.spec(this.state.focus) ?? null)
+  }
+
   /** Light everything from the sky as it is now. */
   private applySky () {
     const s = this.state
@@ -1315,6 +1326,7 @@ export class BonsaiGame {
     this.room.dispose()
     this.land?.dispose()
     this.precip.dispose()
+    this.treeSnow.dispose()
     this.thumbs.dispose()
     this.assets.dispose()
     disposePotSurfaces()
@@ -1491,6 +1503,27 @@ export class BonsaiGame {
       this.pushState()
       const k = this.sky
       return { target: this.weather.target, sunAlt: k.sunAlt, light: k.light, direct: k.direct, snow: k.snow, wet: k.wet, look: { ...k.look } }
+    },
+    /** Look at a tree from its own side: how far, how far down from overhead, and how far round from straight on. */
+    lookAt: (id: number, dist: number, polar = 1.2, round = 0, up = 0) => {
+      const spec = this.spec(id)
+      if (!spec) { return null }
+      if (this.state.walk) { this.setWalk(false) }
+      const sp = this.spotOf(spec)
+      const t = spec.mid(new Vector3()); t.y += up
+      const az = sp.face + round
+      this.goTo(t, new Vector3(t.x + dist * Math.sin(polar) * Math.sin(az), t.y + dist * Math.cos(polar), t.z + dist * Math.sin(polar) * Math.cos(az)), sp.zone === 'zashiki' ? null : sp, false)
+      this.camTree = id
+      this.state.focus = id
+      return { x: this.camera.position.x, y: this.camera.position.y, z: this.camera.position.z }
+    },
+    /** Snow on one tree: set its load at once if given, else read it. Shake it with `shake`. */
+    treeSnow: (id: number, amount?: number, shake?: boolean) => {
+      const spec = this.spec(id)
+      if (!spec) { return null }
+      if (typeof amount === 'number') { this.treeSnow.set(spec, amount) }
+      if (shake) { this.treeSnow.shake(spec) }
+      return this.treeSnow.info(spec)
     },
     orbit: (speed: number) => { this.camGoal = null; this.controls.autoRotate = speed !== 0; this.controls.autoRotateSpeed = speed },
     /** Jump straight to a view from above: angle round, angle down from overhead, distance. */
@@ -2295,6 +2328,8 @@ export class BonsaiGame {
   private lift (t: Specimen) {
     if (t.moving || this.carry) { return }
     this.carry = { spec: t, pos: t.group.position.clone(), turn: t.group.rotation.y, phase: 0 }
+    // Lifting it shakes its snow off.
+    this.treeSnow.shake(t)
     this.aimAt = null
     this.state.carrying = t.id
     this.state.focus = t.id
@@ -2586,6 +2621,8 @@ export class BonsaiGame {
     if (!res) { return }
     this.audio.snip(clamp((h.radius - 0.004) / 0.03))
     this.kit.cut()
+    // Cutting a branch brings down the snow on and around it.
+    this.treeSnow.shake(spec, h.point.lengthSq() > 0 ? h.point : undefined)
     const piece = this.spawnPiece(spec, res.piece)
     spec.rebuild(this.state.settings.guide)
     spec.cuts++
@@ -3017,6 +3054,7 @@ export class BonsaiGame {
     this.stepSky(dt)
     let moving = false
     for (const t of this.trees) { if (t.update(dt)) { moving = true } }
+    this.stepTreeSnow(dt)
     if (this.worldDirty && !moving) { this.rebuildWorld() }
     this.stepPieces(dt)
     if (this.room.update(this.clock, dt)) { this.audio.thock() }

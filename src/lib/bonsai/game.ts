@@ -959,6 +959,11 @@ export class BonsaiGame {
     if (this.skyTimer > 0.2) { this.skyTimer = 0; this.applySky() }
   }
 
+  /** Whether the screens to the garden stand open, any of them. */
+  private screensOpen () {
+    return this.house.doors.some(d => d.open > 0.3 && (d.plan.id === 'south' || d.plan.id === 'west'))
+  }
+
   /** Snow on the trees outside, built while it falls and melting with the snow on the ground. */
   private stepTreeSnow (dt: number) {
     const sky = this.sky
@@ -982,6 +987,9 @@ export class BonsaiGame {
     this.land?.setSky(sky)
     this.room.setRain(look.rain)
     OUTSIDE.uWet.value = sky.wet
+    // What is heard outside: from the room it comes through the screens, duller; from above, far off.
+    const out = this.state.aerial ? 0.5 : (this.state.walk && this.house.here !== 'zashiki' && this.house.here !== 'chanoma') ? 0 : this.screensOpen() ? 0.45 : 0.85
+    this.audio.setWorld({ season: s.season, hour: s.hour, rain: look.rain, snow: look.snow, wind: look.wind, inside: out })
     OUTSIDE.uSnow.value = sky.snow
     OUTSIDE.uSnowSky.value.setRGB(0.17, 0.18, 0.2).multiplyScalar(lerp(0.03, 1, sky.light))
     // What the trees get from the day: less under a grey sky.

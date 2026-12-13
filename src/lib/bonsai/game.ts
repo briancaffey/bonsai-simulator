@@ -184,8 +184,11 @@ const OPENING = new Box(new Vector3(-5.6, -1.4, -2.1), new Vector3(-4.8, 4.4, 1.
  * the valley opening past it, where the flight ends, and the roof to keep out of.
  */
 const AERIAL = {
-  house: new Vector3(5, -2, 3), ahead: 0.6, drop: 0,
-  end: new Vector3(230, 175, 62),
+  house: new Vector3(5, -2, 3),
+  /** The lens from above, and how far below the middle of the picture the house sits (a share of half the lens). */
+  fov: 45, low: 0.62,
+  /** Where the flight up ends: south-west of the house, looking up the valley. */
+  end: new Vector3(-131, 83, 135),
   roof: new Box(new Vector3(-9.5, -2, -8.5), new Vector3(20.5, 12.5, 10))
 }
 
@@ -371,8 +374,7 @@ export class BonsaiGame {
     if (this.disposed || this.land) { return }
     const { buildLand } = await import('./land')
     if (this.disposed) { return }
-    const sun = this.room.sun
-    this.land = buildLand(31, this.assets.uniforms, sun.target.position.clone().sub(sun.position).normalize())
+    this.land = buildLand(31, this.assets.uniforms)
     this.land.setSeason(this.state.season)
     this.land.setSun(this.state.sun)
     this.scene.add(this.land.group)
@@ -676,7 +678,7 @@ export class BonsaiGame {
     const end = AERIAL.end.clone()
     // Out low under the eaves over the dry garden first, then up and round behind the house.
     this.aerialTarget.copy(AERIAL.house)
-    this.flight = { t: 0, up: true, from: this.controls.target.clone(), to: this.aerialAim(end), pts: [from, new Vector3(-34, -14, -2), new Vector3(-70, 160, -50), end] }
+    this.flight = { t: 0, up: true, from: this.controls.target.clone(), to: this.aerialAim(end), pts: [from, new Vector3(-34, -14, -2), new Vector3(-110, 110, 40), end] }
     this.controls.enabled = false
     this.controls.autoRotate = false
     this.setAerialLook(true)
@@ -714,11 +716,12 @@ export class BonsaiGame {
   /** The orbit's limits, the lens, and what is drawn, from above or in the room. */
   private setAerialLook (on: boolean) {
     const c = this.controls
-    c.minDistance = on ? 28 : 0.9
-    c.maxDistance = on ? 520 : 6.6
-    // Oblique from above, never straight down: the land is seen as a place.
-    c.minPolarAngle = on ? 0.2 * Math.PI : 0.1 * Math.PI
-    c.maxPolarAngle = on ? 0.45 * Math.PI : 0.56 * Math.PI
+    // Near enough that the house is the subject, far enough to see it in its valley.
+    c.minDistance = on ? 110 : 0.9
+    c.maxDistance = on ? 300 : 6.6
+    // Oblique from above, never straight down and never so low the trees fill the picture.
+    c.minPolarAngle = on ? 0.3 * Math.PI : 0.1 * Math.PI
+    c.maxPolarAngle = on ? 0.4 * Math.PI : 0.56 * Math.PI
     c.enablePan = !on
     c.autoRotateSpeed = on ? 0.18 : 0.25
     c.zoomSpeed = on ? 1 : 0.7
@@ -1067,7 +1070,7 @@ export class BonsaiGame {
    * The lens: narrow at the table, to keep a tree whole and undistorted,
    * wider on foot, nearer what the eye takes in, so the room can be walked.
    */
-  private fovGoal () { return this.state.walk ? Math.min(66, this.lens * 1.45) : this.lens }
+  private fovGoal () { return this.state.aerial ? AERIAL.fov : this.state.walk ? Math.min(66, this.lens * 1.45) : this.lens }
 
   private snapshot (): SaveData {
     const s = this.state
@@ -2387,24 +2390,34 @@ export class BonsaiGame {
   }
 
   /** Circle over the house, never below the ground nor into the roof. */
-  /** Where to look from a point above: past the house, away from the eye, so the house sits low with the land beyond it. */
+  /** Where to look from a point above: over the house, so it sits low in the picture with the hills and the sky beyond it. */
   private aerialAim (eye: Vector3) {
     const c = this.aerialTarget
     const away = new Vector3(c.x - eye.x, 0, c.z - eye.z)
-    const flat = away.length()
+    const flat = Math.max(1, away.length())
     away.normalize()
-    const dist = eye.distanceTo(c)
-    const aim = c.clone().addScaledVector(away, Math.min(flat * 0.9, dist * AERIAL.ahead))
-    aim.y -= AERIAL.drop * Math.min(1, dist / 150)
-    return aim
+    const pitch = Math.atan2(c.y - eye.y, flat) + AERIAL.low * AERIAL.fov / 2 * Math.PI / 180
+    return eye.clone().addScaledVector(away, Math.cos(pitch) * 100).setY(eye.y + Math.sin(pitch) * 100)
   }
 
   private stepAerial () {
-    // The eye circles the house; it looks a little past it, so the composition holds all the way round.
+    // The eye circles the house, and the house stays low in the picture all the way round.
     this.controls.target.copy(this.aerialTarget)
     this.controls.update()
     const p = this.camera.position
-    const low = this.land ? this.land.clearance(p.x, p.z) : 6
+    const land = this.land
+    let low = land ? land.clearance(p.x, p.z) : 6
+    if (land) {
+      // Over the wooded hills, rise until the line to the house clears the treetops between.
+      const c = this.aerialTarget
+      const flat = Math.hypot(c.x - p.x, c.z - p.z)
+      // Close round the house its own trees may overlap it a little: that is how it sits in its wood.
+      const last = Math.min(0.55, 1 - 60 / Math.max(flat, 60))
+      for (let t = 0.1; t <= last; t += 0.1) {
+        const top = land.clearance(lerp(p.x, c.x, t), lerp(p.z, c.z, t)) - 6
+        low = Math.max(low, (top - c.y * t) / (1 - t))
+      }
+    }
     if (p.y < low && !this.freeCam) { p.y = low }
     if (AERIAL.roof.containsPoint(p) && !this.freeCam) { p.y = AERIAL.roof.max.y }
     this.camera.lookAt(this.freeCam ? this.controls.target : this.aerialAim(p))

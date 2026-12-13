@@ -83,57 +83,104 @@ export function along (l: Line, s: number): { x: number, z: number, dx: number, 
   return { x: lerp(a[0], b[0], t), z: lerp(a[1], b[1], t), dx: (b[0] - a[0]) / seg, dz: (b[1] - a[1]) / seg }
 }
 
+// ---------------------------------------------------------------- the valley
+// The valley runs down to the south-west from the house. `u` is the distance
+// down it from the house, `v` across it; the floor is a broad strip that
+// widens as it goes, closed round the house in a rounded head. Outside the
+// floor the ground rises into hills.
+
+/** The house, and the direction down the valley. */
+const HX = 5; const HZ = 4
+const AX = -0.72; const AZ = 0.69
+
+/** Distance down the valley, and across it (with the floor's own wander). */
+function valley (x: number, z: number): { u: number, v: number } {
+  const dx = x - HX; const dz = z - HZ
+  const u = dx * AX + dz * AZ
+  const v = -dx * AZ + dz * AX
+  return { u, v: v - 26 * Math.sin(u / 150 + 0.6) * smooth(0, 160, u) }
+}
+
+/**
+ * The floor's plan: a round head, its back some forty units behind the house
+ * and its arms well out to either side, so that from the house the hills rise
+ * close behind (north and east) and the views south and west run out over
+ * open ground to wooded slopes in the haze; then a broad strip down the valley.
+ */
+const HEAD_R = 115; const HEAD_U = 75
+const floorHalf = (u: number) => HEAD_R + 15 * smooth(HEAD_U, 400, u)
+/** The floor's height: level at the house, then a gentle fall, a little higher toward its sides. */
+const floorAt = (u: number, v: number) => SHELF - 0.03 * Math.max(0, u - 28) - 0.016 * Math.max(0, u - 220) + 0.03 * Math.max(0, Math.abs(v) - 20)
+const HEAD = HEAD_U - HEAD_R
+
+/** How far a point lies outside the valley floor (0 on it). */
+function outside (u: number, v: number): number {
+  return u >= HEAD_U ? Math.max(0, Math.abs(v) - floorHalf(u)) : Math.max(0, Math.hypot(u - HEAD_U, v) - HEAD_R)
+}
+
+/** The hills: steady at first (about 19 degrees), easing to rounded tops some twenty-five metres up. */
+const rise = (e: number) => 70 * (1 - Math.exp(-e / 200))
+
 // ---------------------------------------------------------------- the stream
-// It comes down out of the hills to the north-west, passes below the house
-// to the west, and runs away south down the valley.
+// It comes down out of the hills to the north, in its own small ravine,
+// passes the house to the west, and wanders away down the valley floor.
 export const STREAM = spline([
-  [330, 96], [220, 78], [140, 64], [82, 55], [36, 47], [4, 44], [-30, 38], [-66, 26], [-104, 10], [-146, -2], [-196, -8], [-262, -4], [-340, 8], [-460, 30]
+  [360, 150], [270, 118], [190, 88], [120, 64], [70, 52], [30, 46], [0, 46], [-30, 54], [-62, 74], [-92, 100], [-126, 120], [-162, 148],
+  [-204, 172], [-246, 192], [-292, 226], [-340, 268], [-400, 300], [-470, 352], [-560, 420], [-680, 500]
 ], 5)
-/** Height of the stream bed at each control point, by length along it. */
-const BED: Array<[number, number]> = [[0, 66], [120, 34], [200, 9], [250, -4], [290, -9.5], [330, -12.2], [380, -14.6], [430, -17], [520, -20.5], [620, -25], [800, -33]]
+/** Where the stream comes out onto the valley floor beside the house. */
+const S_FOOT = nearest(STREAM, 0, 46).s
 
 function bedAt (s: number): number {
-  for (let i = 0; i < BED.length - 1; i++) {
-    const a = BED[i] as [number, number]; const b = BED[i + 1] as [number, number]
-    if (s <= b[0]) { return lerp(a[1], b[1], smooth(0, 1, (s - a[0]) / (b[0] - a[0])) * 0.3 + (s - a[0]) / (b[0] - a[0]) * 0.7) }
-  }
-  return (BED[BED.length - 1] as [number, number])[1]
+  if (s < S_FOOT) { return -2.7 + 96 * Math.pow((S_FOOT - s) / S_FOOT, 1.5) }
+  const p = along(STREAM, s)
+  const q = valley(p.x, p.z)
+  return floorAt(q.u, 0) - 1.3
 }
 
-/** The rise of the valley side at a distance from the stream. */
-function side (d: number): number {
-  const v = 0.08 * d + 0.0022 * d * d
-  return 150 * Math.tanh(v / 150)
-}
+/** The stream's own valley: a narrow bed, then banks that steepen. */
+const banks = (d: number) => 0.1 * d + 0.0045 * d * d
 
-/** Old rice terraces: on the valley floor south of the house, along both banks. */
+/** Old rice terraces on the valley floor below the house, both sides of the stream. */
 export function terraceMask (x: number, z: number, d: number): number {
-  const along = smooth(-290, -250, x) * (1 - smooth(-40, -22, x))
-  const across = smooth(5, 9, d) * (1 - smooth(44, 66, d))
-  return along * across * (0.75 + 0.25 * noise3(x / 40, 3, z / 40, SEED))
+  const { u, v } = valley(x, z)
+  const along = smooth(40, 80, u) * (1 - smooth(330, 400, u))
+  const across = 1 - smooth(floorHalf(u) - 26, floorHalf(u) - 8, Math.abs(v))
+  return along * across * smooth(6, 12, d) * (0.75 + 0.25 * noise3(x / 40, 3, z / 40, SEED))
+}
+
+/** Smooth minimum, so the stream's valley meets the hills without a crease. */
+function smin (a: number, b: number, k: number) {
+  const h = clamp(0.5 + 0.5 * (b - a) / k)
+  return lerp(b, a, h) - k * h * (1 - h)
 }
 
 /** The land before the lane is cut into it. */
 function natural (x: number, z: number): number {
+  const { u, v } = valley(x, z)
+  const e = outside(u, v)
+  // Spurs and hollows on the hillsides, and smaller swells everywhere.
+  const spur = fbm3(x / 170, 0.5, z / 170, 3, SEED)
+  let h = floorAt(Math.max(u, HEAD), v) + rise(e) * (1 + 0.3 * spur) + 2.6 * fbm3(x / 36, 1.5, z / 36, 3, SEED + 3) * smooth(4, 40, e)
+  // Lower ridges across the mouth of the valley, with a gap where the stream goes through.
+  const mouth = Math.exp(-Math.pow((u - 560) / 75, 2)) * (1 - 0.75 * Math.exp(-Math.pow(v / 70, 2)))
+  h += 40 * mouth * (0.8 + 0.4 * fbm3(x / 120, 4, z / 120, 2, SEED + 5))
+  // The stream cuts its own way down.
   const st = nearest(STREAM, x, z)
-  const bed = bedAt(st.s)
-  // Spurs and hollows in the valley sides, and smaller bumps everywhere.
-  const spur = fbm3(x / 95, 0.5, z / 95, 4, SEED)
-  let h = bed + side(st.d) * (1 + 0.42 * spur) + 2.2 * fbm3(x / 21, 1.5, z / 21, 3, SEED + 3) * smooth(6, 30, st.d)
-  // The channel itself.
-  h -= 0.9 * (1 - smooth(1.2, 3.6, st.d))
+  h = smin(h, bedAt(st.s) + banks(st.d), 5)
+  h -= 0.7 * (1 - smooth(1.2, 3.4, st.d))
   // Terraces follow the contours, each a level step with a short bank.
   const tm = terraceMask(x, z, st.d)
   if (tm > 0) {
-    const step = 1.9
+    const step = 1.5
     const k = h / step; const f = k - Math.floor(k)
-    const ht = (Math.floor(k) + smooth(0.8, 1, f)) * step
+    const ht = (Math.floor(k) + smooth(0.82, 1, f)) * step
     h = lerp(h, ht, smooth(0.15, 0.55, tm))
   }
   // The shelf the house is built on, with the ground worked level round it.
   const ox = Math.max(PLOT.x0 - x, 0, x - PLOT.x1); const oz = Math.max(PLOT.z0 - z, 0, z - PLOT.z1)
   const out = Math.hypot(ox, oz)
-  h = lerp(h, SHELF, 1 - smooth(2.5, 15 + 6 * Math.max(0, Math.sign(h - SHELF)), out))
+  h = lerp(h, SHELF, 1 - smooth(2.5, 14 + 8 * Math.max(0, Math.sign(h - SHELF)), out))
   // The bamboo bank behind the dry garden, south and east of it.
   const bx = Math.max(-30 - x, 0, x - (PLOT.x0 - 0.2)); const bz = Math.max(-15 - z, 0, z - 14)
   const inBank = x < -5 && (x < PLOT.x0 + 0.2 || z < PLOT.z0 + 0.3 || (z > 8.5 && z < 14))
@@ -144,10 +191,10 @@ function natural (x: number, z: number): number {
 }
 
 // ---------------------------------------------------------------- the lane
-// It climbs through the cedars on the east side of the valley and comes round
-// to the north wall, where it stops at the gate.
+// It comes up the valley along the south-east side of the floor, round the
+// east of the plot under the hill, and stops at the gate in the north wall.
 const LANE_CTRL: P2[] = [
-  [-320, -26], [-250, -22], [-190, -30], [-140, -40], [-96, -50], [-58, -58], [-20, -60], [14, -52], [38, -38], [46, -20], [36, -7], [GATE.x + 0.4, GATE.z]
+  [-430, 250], [-306, 184], [-240, 140], [-187, 92], [-140, 58], [-105, 33], [-72, 6], [-46, -24], [-12, -34], [18, -29], [33, -17], [35, -7], [GATE.x + 0.4, GATE.z]
 ]
 const laneRaw = spline(LANE_CTRL, 4)
 /** The height of the lane's surface along it: the ground, smoothed so it climbs evenly. */
@@ -186,27 +233,33 @@ export function heightAt (x: number, z: number): number {
   return h
 }
 
-/** How much of each kind of cover the ground has: cedar forest, broadleaf wood, open meadow. */
-export function cover (x: number, z: number, h: number): { cedar: number, broad: number, open: number, lane: number, stream: number, plot: number } {
+/** What covers the ground at a point: cedar, broadleaf, the wood's edge, open meadow, the lane, the stream, the plot. */
+export interface Cover { cedar: number, broad: number, edge: number, open: number, lane: number, stream: number, plot: number }
+
+export function cover (x: number, z: number, h: number): Cover {
   const st = nearest(STREAM, x, z)
   const ln = nearest(LANE, x, z)
+  const { u, v } = valley(x, z)
+  const e = outside(u, v)
   const ox = Math.max(PLOT.x0 - x, 0, x - PLOT.x1); const oz = Math.max(PLOT.z0 - z, 0, z - PLOT.z1)
   const out = Math.hypot(ox, oz)
   const plot = 1 - smooth(0, 3, out)
-  const tm = terraceMask(x, z, st.d)
   const lane = 1 - smooth(1.3, 2.2, ln.d)
   const stream = 1 - smooth(2.2, 4.5, st.d)
-  // The valley floor below the house, down to the south-west, is open: old
-  // fields gone to meadow, with a few trees along the water.
-  const floor = (1 - smooth(34, 62, st.d)) * smooth(-14, -44, x) * (0.75 + 0.35 * noise3(x / 60, 2.2, z / 60, SEED + 4))
-  // Clearings: the shelf and the ground round it, the terraces and the floor; the lane and the stream only as wide as they are, the wood closing over them.
-  const clear = Math.max(1 - smooth(16, 34, out), smooth(0.2, 0.5, tm), smooth(0.45, 0.7, floor), 1 - smooth(1.2, 2.4, ln.d), 1 - smooth(1.6, 3.2, st.d))
-  // Round the house the trees stand apart, in grass; the forest closes in further off.
-  const wood = (1 - clear) * lerp(0.2, 1, smooth(34, 80, out))
-  // Planted cedar in parcels with straight edges, broadleaf along the stream,
-  // near the house, on the ridge tops and in the parcels that were never planted.
-  const broadShare = clamp(Math.max(1 - smooth(14, 30, st.d), 1 - smooth(34, 60, out), 1 - parcel(x, z), smooth(70, 110, h)))
-  return { cedar: wood * (1 - broadShare), broad: wood * broadShare, open: clear, lane, stream, plot }
+  // The floor is meadow, its edge ragged; the wood comes a little way down onto it here and there.
+  const ragged = 12 * fbm3(x / 70, 2.2, z / 70, 3, SEED + 4)
+  const meadow = 1 - smooth(2, 12, e + ragged)
+  // The grass round the house, and the lane and stream only as wide as they are.
+  const clear = Math.max(1 - smooth(22, 40, out), meadow, 1 - smooth(1.4, 2.6, ln.d), 1 - smooth(1.8, 3.4, st.d))
+  const wood = 1 - clear
+  // Planted cedar in parcels with straight edges on the middle slopes;
+  // broadleaf on the lower slopes, the ridge tops and the parcels never planted.
+  const slope = smooth(30, 70, e) * (1 - smooth(42, 60, h))
+  const cedar = wood * parcel(x, z) * slope
+  // Smaller, rounder trees where the wood meets the meadow, and along the water.
+  const edge = Math.max((1 - smooth(8, 26, e + ragged)) * wood, (1 - smooth(5, 14, st.d)) * smooth(3, 5, st.d) * smooth(-40, 10, u) * 0.6)
+  void h
+  return { cedar, broad: wood - cedar, edge, open: clear, lane, stream, plot }
 }
 
 /**
@@ -218,7 +271,7 @@ export function parcel (x: number, z: number): number {
   const a = 0.6 + 0.9 * noise3(x / 500, 1.7, z / 500, SEED + 21)
   const c = Math.cos(a); const s = Math.sin(a)
   const u = (x * c + z * s) / 74; const v = (-x * s + z * c) / 46
-  return hash3(Math.floor(u), Math.floor(v), 0, SEED + 22) < 0.62 ? 1 : 0
+  return hash3(Math.floor(u), Math.floor(v), 0, SEED + 22) < 0.42 ? 1 : 0
 }
 
-export { DRY }
+export { DRY, valley, outside }

@@ -128,7 +128,7 @@ function nearTrees (): Planting[] {
     // A wild cherry down the slope in front, and maples by the stream and the west wall.
     at('yamazakura', -44, 18, 34, 2.1, [-0.06, 0.04], 14),
     at('momiji', -9.5, 13.2, 13, 0.7, [0.03, 0.1], 15),
-    at('momiji', 12, 38, 20, 1.8, [0.04, 0.16], 16),
+    at('momiji', 24, 40, 20, 1.8, [0.04, 0.16], 16),
     at('konara', 44, 26, 40, 2.6, [0, 0.05], 17),
     // Cedars and a cypress where the lane comes round under the hill to the gate.
     at('sugi', 34, -50, 58, 0, [0.01, 0], 18),
@@ -176,6 +176,8 @@ function plantWood (seed: number, nearList: Planting[]): Stand[] {
     const h = heightAt(x, z)
     const c = cover(x, z, h)
     if (c.edge < 0.4 || r() > (c.broad - 0.2) * 1.4 * c.edge) { return }
+    // Not on the stream's banks close in front of the house: that is the view.
+    if (Math.hypot(x - HX, z - HZ) < 110 && c.stream > 0.05) { return }
     const k = r()
     const sort: Sort = k < 0.14 ? 'cherry' : k < 0.34 ? 'maple' : 'edge'
     const w = rand(r, 9, 14) * s

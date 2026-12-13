@@ -1,6 +1,6 @@
 // One tree in the collection: its skeleton, its pot, its meshes and its
-// state of care. A specimen stands either on the table, where it can be
-// worked on, or on the shelf.
+// state of care. A specimen stands on a spot (spots.ts): on the table, where
+// it is worked on, on the shelf, or somewhere else in the house or garden.
 
 import {
   Group, Mesh, BufferGeometry, Vector3, Sphere, PlaneGeometry, Matrix4, TubeGeometry, CatmullRomCurve3, CylinderGeometry,
@@ -14,6 +14,7 @@ import { growRoots } from './roots'
 import { newCare, type Care } from './care'
 import { clamp, lerp } from './rng'
 import type { TreeAssets } from './assets'
+import type { PlaceId } from './spots'
 
 export interface SpecimenData {
   id: number
@@ -21,8 +22,8 @@ export interface SpecimenData {
   style: StyleId
   seed: number
   yaw: number
-  where: 'table' | 'shelf'
-  slot: number
+  /** The spot it stands on: its place and number there, "shelf:2" (see spots.ts). */
+  spot: string
   care: Care
   cuts: number
   /** Simulated day the tree joined the collection. */
@@ -51,7 +52,7 @@ export class Specimen {
   readonly seed: number
   readonly born: number
   yaw = 0
-  where: 'table' | 'shelf'
+  where: PlaceId
   slot: number
   care: Care
   cuts = 0
@@ -94,7 +95,10 @@ export class Specimen {
   lean = 0
   private leanDir = new Vector3(1, 0, 0)
   private tilt = 0
-  private move: { from: Vector3, to: Vector3, ctrl: Vector3, t: number, wait: number } | null = null
+  private move: { from: Vector3, to: Vector3, ctrl: Vector3, t: number, wait: number, dur: number } | null = null
+  /** The turn of the whole tree, stand and all, toward whoever looks at it where it stands (spots.ts `face`), and where it is turning to. */
+  private faceGoal = 0
+  private shade: Mesh
   private wires: Mesh[] = []
   private rootMesh: Mesh | null = null
   private clasp: Mesh[] = []
@@ -105,7 +109,9 @@ export class Specimen {
   constructor (assets: TreeAssets, d: SpecimenData, season: Season, blob: Material) {
     this.assets = assets
     this.id = d.id; this.speciesId = d.species; this.styleId = d.style; this.seed = d.seed
-    this.born = d.born; this.yaw = d.yaw; this.where = d.where; this.slot = d.slot
+    this.born = d.born; this.yaw = d.yaw
+    const [place, n] = d.spot.split(':')
+    this.where = place as PlaceId; this.slot = Number(n) || 0
     this.care = { ...newCare(), ...d.care }
     this.cuts = d.cuts
     this.tree = new Tree(d.species, d.style, d.seed, d.tree)
@@ -136,7 +142,7 @@ export class Specimen {
     }
 
     // A soft patch of shade under the stand, so it sits on the table.
-    const shade = new Mesh(blobGeo, blob)
+    const shade = this.shade = new Mesh(blobGeo, blob)
     shade.rotation.x = -Math.PI / 2
     shade.scale.set(this.pot.stand.hx * 2 + 0.5, this.pot.stand.hz * 2 + 0.5, 1)
     shade.position.y = 0.003
@@ -165,7 +171,7 @@ export class Specimen {
    * curve; `side` bows the curve left or right of the straight line, so two
    * trees changing places pass each other instead of through each other.
    */
-  place (pos: Vector3, animate: boolean, side = 0, lift = 0, wait = 0) {
+  place (pos: Vector3, animate: boolean, side = 0, lift = 0, wait = 0, dur = 1.1) {
     if (!animate || this.group.position.distanceToSquared(pos) < 1e-6) {
       this.move = null
       this.group.position.copy(pos)
@@ -178,7 +184,19 @@ export class Specimen {
     const len = along.length()
     if (len > 1e-4) { ctrl.addScaledVector(new Vector3(-along.z, 0, along.x).normalize(), side * Math.min(1.5, 0.5 + len * 0.3)) }
     ctrl.y = Math.max(from.y, pos.y) + lift
-    this.move = { from, to: pos.clone(), ctrl, t: 0, wait }
+    this.move = { from, to: pos.clone(), ctrl, t: 0, wait, dur }
+  }
+
+  /** Turn the whole tree, stand and all, to face `a` (radians about y); at once, or easing round. */
+  setFace (a: number, animate: boolean) {
+    this.faceGoal = a
+    if (!animate) { this.group.rotation.y = a; this.group.updateMatrixWorld(true) }
+  }
+
+  /** In someone's hands: the shade it casts on what it stands on goes with the surface. */
+  setCarried (on: boolean) {
+    this.shade.visible = !on
+    if (on) { this.move = null }
   }
 
   setYaw (yaw: number) {
@@ -198,10 +216,16 @@ export class Specimen {
       this.treeGroup.quaternion.copy(q)
       this.group.updateMatrixWorld(true)
     }
+    // Turning toward its viewers, the short way round.
+    const turn = Math.atan2(Math.sin(this.faceGoal - this.group.rotation.y), Math.cos(this.faceGoal - this.group.rotation.y))
+    if (Math.abs(turn) > 1e-4) {
+      this.group.rotation.y = Math.abs(turn) < 1e-3 ? this.faceGoal : this.group.rotation.y + turn * (1 - Math.exp(-dt * 5))
+      this.group.updateMatrixWorld(true)
+    }
     const m = this.move
     if (!m) { return false }
     if (m.wait > 0) { m.wait -= dt; return true }
-    m.t = Math.min(1, m.t + dt / 1.1)
+    m.t = Math.min(1, m.t + dt / m.dur)
     const e = m.t * m.t * (3 - 2 * m.t)
     // Quadratic curve through the control point.
     const a = (1 - e) * (1 - e); const b = 2 * (1 - e) * e; const c = e * e
@@ -504,7 +528,7 @@ export class Specimen {
   data (): SpecimenData {
     return {
       id: this.id, species: this.speciesId, style: this.styleId, seed: this.seed, yaw: this.yaw,
-      where: this.where, slot: this.slot, care: { ...this.care }, cuts: this.cuts, born: this.born, tree: this.tree.toData(),
+      spot: `${this.where}:${this.slot}`, care: { ...this.care }, cuts: this.cuts, born: this.born, tree: this.tree.toData(),
       stones: this.stones, weeds: this.weeds, tied: this.tied
     }
   }

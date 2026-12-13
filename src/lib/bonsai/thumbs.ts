@@ -38,7 +38,7 @@ export class Thumbnailer {
   /** A picture of a tree that does not exist yet. */
   preview (species: SpeciesId, style: StyleId, seed: number, season: Season): Promise<string> {
     const key = `${species}/${style}/${seed}/${season}`
-    return this.ask(key, () => ({ id: -1, species, style, seed, yaw: 0, where: 'table', slot: 0, care: newCare(), cuts: 0, born: 0 }), season)
+    return this.ask(key, () => ({ id: -1, species, style, seed, yaw: 0, spot: 'table:0', care: newCare(), cuts: 0, born: 0 }), season)
   }
 
   /** A picture of a tree in the collection, as it is now. */
@@ -70,8 +70,11 @@ export class Thumbnailer {
       // A tree from the room is borrowed: drawn here and put straight back.
       const parent = spec.group.parent
       const at = spec.group.position.clone()
+      // Wherever it stands and whichever way it is turned there, it is drawn from its front, and drawn even if its room is not.
+      const turn = spec.group.rotation.y; const shown = spec.group.visible
       this.scene.add(spec.group)
       spec.group.position.set(0, 0, 0)
+      spec.group.rotation.y = 0; spec.group.visible = true
       spec.group.updateMatrixWorld(true)
       const mid = spec.mid(new Vector3())
       const lowest = Math.min(0, mid.y - spec.radius)
@@ -87,7 +90,7 @@ export class Thumbnailer {
       r.render(this.scene, this.camera)
       r.readRenderTargetPixels(this.target, 0, 0, SIZE, SIZE, this.pixels)
       r.setRenderTarget(was)
-      if (own && parent) { parent.add(spec.group); spec.group.position.copy(at); spec.group.updateMatrixWorld(true) } else { spec.dispose() }
+      if (own && parent) { parent.add(spec.group); spec.group.position.copy(at); spec.group.rotation.y = turn; spec.group.visible = shown; spec.group.updateMatrixWorld(true) } else { spec.dispose() }
 
       // The target holds linear light, upside down: tone it and flip it.
       const ctx = this.canvas.getContext('2d') as CanvasRenderingContext2D

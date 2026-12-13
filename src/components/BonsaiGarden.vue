@@ -410,7 +410,7 @@
 
       <!-- On foot: how to move, and a pad for fingers. -->
       <template v-if="s.walk">
-        <p class="panel walk__help">{{ narrow ? L.ui.walkTouch : L.ui.walkHelp }}<!-- The house: sliding doors. --><template v-if="!narrow"> · {{ L.ui.doorHelp }}</template><!-- Spots: carrying trees. --><template v-if="!narrow"> · {{ L.spots.carryHelp }}</template></p>
+        <p class="panel walk__help">{{ narrow ? L.ui.walkTouch : L.ui.walkHelp }}<!-- The house: sliding doors. --><template v-if="!narrow"> · {{ L.ui.doorHelp }}</template></p>
         <div class="walk__pad" data-testid="bonsai-pad">
           <button v-for="d in pad" :key="d.k" :class="'pad pad--' + d.k" :aria-label="d.k" @pointerdown.prevent="press(d.k, true)" @pointerup="press(d.k, false)" @pointerleave="press(d.k, false)" @pointercancel="press(d.k, false)">{{ d.glyph }}</button>
         </div>

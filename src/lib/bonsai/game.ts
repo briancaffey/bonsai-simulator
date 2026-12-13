@@ -2228,7 +2228,7 @@ export class BonsaiGame {
     if (!c) { return }
     const f = this.feet
     const kneeling = f.eye < (EYE + KNEEL) / 2
-    const ahead = kneeling ? 1.05 : 1.25; const right = kneeling ? 0.55 : 0.62; const below = kneeling ? 0.95 : 1.2
+    const ahead = kneeling ? 1.05 : 1.4; const right = kneeling ? 0.55 : 0.85; const below = kneeling ? 0.95 : 1.65
     const sy = Math.sin(f.yaw); const cy = Math.cos(f.yaw)
     const pace = Math.min(1, Math.hypot(f.vx, f.vz) / PACE)
     const stride = this.state.kneel ? KNEEL_STRIDE : STRIDE

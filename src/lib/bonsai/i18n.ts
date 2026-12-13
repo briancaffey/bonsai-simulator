@@ -45,7 +45,7 @@ const en = {
     code: 'Code', copy: 'Copy', copied: 'Copied', fromCode: 'Grow from a code', codeHint: 'e.g. pine-moyogi-vq7', codeTip: 'A code always grows the same tree. It describes the tree as first grown, not what has been done to it since.', badCode: 'That is not a tree code.',
     startOver: 'Start the garden afresh', startOverSure: 'Give every tree away and start again?', startOverTip: 'Replaces the whole collection with the nine trees the garden begins with.',
     // The house: sliding doors on foot.
-    doorHelp: 'E or a click to slide a screen open or shut'
+    doorHelp: 'E for screens and trees'
   },
   // Spots: where trees stand about the house, and carrying them there.
   spots: {
@@ -53,7 +53,6 @@ const en = {
     at: { table: 'on the table', shelf: 'on the shelf', toko: 'in the alcove', jiita: 'on the board in the living room', south: 'on the south veranda', west: 'on the west veranda', bench: 'on the bench in the garden' },
     elsewhere: 'About the house',
     moveTo: 'Move to',
-    carryHelp: 'E or a click on a tree within reach to pick it up, again to set it down',
     sent: '{species}: {place}.',
     placed: 'Set down {place}: {species}.',
     tooBig: 'The pot is too large for that place.'
@@ -269,14 +268,13 @@ const ja: Strings = {
     code: '符号', copy: '写す', copied: '写しました', fromCode: '符号から育てる', codeHint: '例:pine-moyogi-vq7', codeTip: '同じ符号からは、いつも同じ樹が育ちます。符号が表すのは育てた時の姿で、その後の手入れは含みません。', badCode: '樹の符号ではありません。',
     startOver: '庭を最初からやり直す', startOverSure: 'すべての樹を手放して、やり直しますか?', startOverTip: '所蔵をすべて、庭の最初の九本に入れ替えます。',
     // The house: sliding doors on foot.
-    doorHelp: 'E かクリックで障子・襖を開け閉め'
+    doorHelp: 'E で戸を引く・樹を運ぶ'
   },
   spots: {
     name: { table: '卓', shelf: '棚', toko: '床の間', jiita: '茶の間の地板', south: '南の縁側', west: '西の縁側', bench: '庭の盆栽棚' },
     at: { table: '卓の上', shelf: '棚の上', toko: '床の間', jiita: '茶の間の地板', south: '南の縁側', west: '西の縁側', bench: '庭の盆栽棚' },
     elsewhere: '家のあちこち',
     moveTo: '置き場所を替える',
-    carryHelp: '手の届く樹は E かクリックで持ち上げ、もう一度で置く',
     sent: '{species}を{place}へ移しました。',
     placed: '{species}を{place}に置きました。',
     tooBig: 'この鉢は、そこには大きすぎます。'
@@ -490,14 +488,13 @@ const zh: Strings = {
     code: '编码', copy: '复制', copied: '已复制', fromCode: '按编码培育', codeHint: '例如 pine-moyogi-vq7', codeTip: '同一个编码永远长出同一棵树。编码记录的是树最初的样子,不包括之后的修剪。', badCode: '这不是树的编码。',
     startOver: '重新开始整个庭院', startOverSure: '把所有的树送走,重新开始?', startOverTip: '把全部收藏换成庭院最初的九棵树。',
     // The house: sliding doors on foot.
-    doorHelp: '按 E 或点击推拉门窗'
+    doorHelp: '按 E 推拉门、端起树'
   },
   spots: {
     name: { table: '桌子', shelf: '架子', toko: '壁龛', jiita: '起居室', south: '南缘侧', west: '西缘侧', bench: '庭院盆景台' },
     at: { table: '桌上', shelf: '架上', toko: '壁龛里', jiita: '起居室的地板台上', south: '南边的缘侧上', west: '西边的缘侧上', bench: '庭院里的盆景台上' },
     elsewhere: '屋里屋外',
     moveTo: '移到',
-    carryHelp: '按 E 或点击伸手可及的树把它端起来,再按一次放下',
     sent: '{species}移到了{place}。',
     placed: '{species}放在了{place}。',
     tooBig: '这个盆放在那里太大了。'

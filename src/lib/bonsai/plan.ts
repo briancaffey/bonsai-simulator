@@ -15,6 +15,9 @@ import { gapOf, type DoorPlan, type ZoneId } from './doors'
 import { BENCH, WEST_BENCHES } from './bench'
 import { GATE, POND_FLOORS, POND_SOLIDS } from './pond'
 import { POTTING } from './potting'
+import { GENKAN_DOORS, GENKAN_FLOORS, GENKAN_WALLS, GENKAN_SOLIDS } from './genkan'
+import { DAIDOKORO_DOORS, DAIDOKORO_FLOORS, DAIDOKORO_WALLS, DAIDOKORO_SOLIDS } from './daidokoro'
+import { KADO_DOORS, KADO_FLOORS, KADO_WALLS, KADO_SOLIDS } from './kado'
 
 export type { ZoneId } from './doors'
 /** What is underfoot; water is never stood on (`clear` refuses it), only bridged. */
@@ -55,7 +58,7 @@ const BOARDS = FLOOR - 0.02
 const rect = (x0: number, x1: number, z0: number, z1: number, y: number, surface: Surface, rank = 0): Floor => ({ x0, x1, z0, z1, y, surface, rank })
 const g = GARDEN_BOUNDS
 
-export const DOORS: DoorPlan[] = [...ZASHIKI_DOORS, ...CHANOMA_DOORS, GATE]
+export const DOORS: DoorPlan[] = [...ZASHIKI_DOORS, ...CHANOMA_DOORS, GATE, ...GENKAN_DOORS, ...DAIDOKORO_DOORS, ...KADO_DOORS]
 
 export const FLOORS: Floor[] = [
   // Inside.
@@ -71,7 +74,11 @@ export const FLOORS: Floor[] = [
   ...GARDEN_FLOORS.map(f => ({ x0: f.x, x1: f.x, z0: f.z, z1: f.z, r: f.r, y: g.y, surface: f.surface, rank: 2 })),
   // The west veranda's foot, and the west garden: moss, stones, the pond and its bridge.
   ...ENGAWA_FLOORS,
-  ...POND_FLOORS
+  ...POND_FLOORS,
+  // The north end of the house: the entrance and the kitchen, with their earth floors, and the approach from the gate.
+  ...GENKAN_FLOORS,
+  ...DAIDOKORO_FLOORS,
+  ...KADO_FLOORS
 ]
 
 const W = (ax: number, az: number, bx: number, bz: number): Wall => ({ a: [ax, az], b: [bx, bz] })
@@ -85,7 +92,8 @@ export const WALLS: Wall[] = [
   W(5, -5, 5, -2.2), W(5, 2.2, 5, 5),
   // The living room.
   W(CHANOMA.x0, CHANOMA.z0, CHANOMA.x1, CHANOMA.z0),
-  W(CHANOMA.x1, CHANOMA.z0, CHANOMA.x1, CHANOMA.z1),
+  // Its north wall either side of the doors to the entrance and the kitchen.
+  W(CHANOMA.x1, CHANOMA.z0, CHANOMA.x1, GENKAN_DOORS[1]!.span[0]), W(CHANOMA.x1, GENKAN_DOORS[1]!.span[1], CHANOMA.x1, CHANOMA_DOORS[1]!.span[0]), W(CHANOMA.x1, CHANOMA_DOORS[1]!.span[1], CHANOMA.x1, CHANOMA.z1),
   W(CHANOMA.x0, CHANOMA.z1, CHANOMA_DOORS[0]!.span[0], CHANOMA.z1), W(CHANOMA_DOORS[0]!.span[1], CHANOMA.z1, CHANOMA.x1, CHANOMA.z1),
   // The dry garden: the foot of the back wall and the two side walls, and the house's east end.
   W(g.wallX + SOLID_GAP + 0.9 - WALL_GAP, gz0, g.wallX + SOLID_GAP + 0.9 - WALL_GAP, gz1),
@@ -93,7 +101,11 @@ export const WALLS: Wall[] = [
   W(g.wallX - 1, gz1, -5 + 0.1, gz1),
   W(-5, gz0, -5, -5),
   // The west garden's walls, and the far side of the dry garden's.
-  ...ENGAWA.walls.map(([ax, az, bx, bz]) => W(ax, az, bx, bz))
+  ...ENGAWA.walls.map(([ax, az, bx, bz]) => W(ax, az, bx, bz)),
+  // The entrance, the kitchen and the approach.
+  ...GENKAN_WALLS,
+  ...DAIDOKORO_WALLS,
+  ...KADO_WALLS
 ]
 
 export const SOLIDS: Solid[] = [
@@ -112,18 +124,27 @@ export const SOLIDS: Solid[] = [
   // The potting bench, and the front posts of its roof.
   { x0: POTTING.x0, x1: POTTING.x1, z0: POTTING.z0, z1: POTTING.z1 },
   { x: POTTING.x0 - 0.75, z: POTTING.z0 - 0.18, r: 0.08 }, { x: POTTING.x0 - 0.75, z: POTTING.z1 + 0.2, r: 0.08 },
-  ...POND_SOLIDS
+  ...POND_SOLIDS,
+  ...GENKAN_SOLIDS,
+  ...DAIDOKORO_SOLIDS,
+  ...KADO_SOLIDS
 ]
 
 export const ZONES: Zone[] = [
   { id: 'zashiki', box: { x0: -5, x1: 5, z0: -5, z1: 5 } },
   { id: 'chanoma', box: { x0: CHANOMA.x0, x1: CHANOMA.x1, z0: CHANOMA.z0, z1: CHANOMA.z1 } },
+  { id: 'genkan', box: { x0: CHANOMA.x1, x1: 17.53, z0: -5, z1: 0 } },
+  { id: 'daidokoro', box: { x0: CHANOMA.x1, x1: 17.53, z0: 0, z1: 5 } },
+  { id: 'north', box: { x0: 17.53, x1: 60, z0: -60, z1: 4.6 } },
   { id: 'south', box: { x0: -40, x1: -5, z0: -40, z1: g.z1 + 0.14 } },
   { id: 'west', box: { x0: -40, x1: 40, z0: ENGAWA.z0, z1: 40 } }
 ]
 
 export const LINKS: Link[] = [
-  ...DOORS.map(d => ({ a: d.zones[0], b: d.zones[1], door: d.id })),
+  ...DOORS.filter(d => d.zones[0] !== d.zones[1]).map(d => ({ a: d.zones[0], b: d.zones[1], door: d.id })),
+  // The kitchen window, and over the wall between the approach and the west garden.
+  { a: 'daidokoro', b: 'north', box: [17.43, 17.62, 1.25, 2.55, 2.6, 4.0] },
+  { a: 'north', b: 'west', box: [17.56, 23.6, 1.3, 12, 4.3, 4.9] },
   // Round the corner of the veranda, in the open air, between the house and the dry garden's wall.
   { a: 'south', b: 'west', box: [-5.05, -4.95, GROUND, 4.6, ENGAWA.z0, g.z1 + 0.2] }
 ]

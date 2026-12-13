@@ -72,7 +72,8 @@ export interface Event extends Message { id: number, day: number }
 export type HoverInfo =
   | { kind: 'cut', share: number, ok: boolean, saw: number, look: boolean }
   | { kind: 'shelf' | 'turn' | 'can' | 'piece' | 'soil' | 'stone' | 'weed' | 'wire' | 'book' }
-  | { kind: 'tool', tool: ToolId }
+  | { kind: 'tool', tool: ToolId, down: boolean }
+  | { kind: 'tree', species: SpeciesId }
 
 export interface GameState {
   day: number
@@ -104,6 +105,12 @@ export interface GameState {
   kept: boolean
   /** Looking down on the house and its valley from above. */
   aerial: boolean
+  /** A tool is in the hand; false when it has been put down. Not saved: a visit begins with the tool in hand. */
+  held: boolean
+  /** The leaves of the tree in focus are hidden, to the eye only, so its branches can be read. Not saved. */
+  bare: boolean
+  /** On foot and kneeling, at the height of someone sitting at the table. */
+  kneel: boolean
 }
 
 interface Piece {
@@ -131,14 +138,20 @@ type Hover =
   | { kind: 'weed', spec: Specimen, index: number, point: Vector3 }
   | { kind: 'wire', spec: Specimen }
   | { kind: 'book' }
+  | { kind: 'tree', spec: Specimen }
 
 const DAY_SECONDS = 12
 /** The thickest limb that training wire will bend, as a radius. */
 const WIRE_REACH = 0.028
 /** The book on the table. */
 const BOOK: Vector3 = (roomParts as unknown as { BOOK?: Vector3 }).BOOK ?? new Vector3(-1.25, 0.03, 0.9)
-/** Eye height of someone standing, above the floor they stand on. */
+/** Eye height of someone standing, above the floor they stand on (about 1.45 m: a unit is about 40 cm). */
 const EYE = 3.6
+/** Eye height of someone kneeling in seiza at the table: level with the trees on it. */
+const KNEEL = 1.95
+/** Walking pace, in units a second, standing and on the knees. */
+const PACE = 2.6
+const KNEEL_PACE = 1.1
 /** The gap in the screens that leads out to the veranda. */
 const DOOR = { z0: -1.95, z1: 0.85 }
 /** Furniture a walker cannot pass through, as rectangles on the floor. */
@@ -228,7 +241,9 @@ export class BonsaiGame {
   /** A limb being bent with wire. */
   private bending: { spec: Specimen, node: TNode, grab: Vector3, plane: Plane, total: number, drawn: number } | null = null
   /** On foot: where the walker stands, where they look, and which way they are moving. */
-  private feet = { x: 0.2, z: 2.9, yaw: 0, pitch: -0.12, fwd: 0, side: 0, y: FLOOR }
+  private feet = { x: 0.2, z: 2.9, yaw: 0, pitch: -0.12, fwd: 0, side: 0, y: FLOOR, eye: EYE, vx: 0, vz: 0 }
+  /** The hand is empty: the tool in use lies in the roll and nothing can be cut. */
+  private empty = false
   private looking: { x: number, y: number } | null = null
   private asking: { x: number, y: number } | null = null
   /** The next click asks "what is this?" instead of acting: for screens with no right button. */
@@ -252,6 +267,8 @@ export class BonsaiGame {
   /** How the land is being seen, and the glass in the room that would have it drawn twice. */
   private landView: 'room' | 'out' | 'aerial' | '' = ''
   private glass: Array<{ mat: { transmission: number }, was: number }> = []
+  /** The lens at the table, for the shape of the frame. */
+  private lens = 36
 
   /** Read what was saved, then build the room. */
   static async create (container: HTMLElement, onState: (s: GameState) => void): Promise<BonsaiGame> {
@@ -266,7 +283,7 @@ export class BonsaiGame {
     this.onState = onState
     this.state = {
       day: 0, season: 'spring', sun: 0.75, speed: 1, music: false, focus: -1, trees: [], onTable: 0, cuts: 0, tidied: 0, clippings: 0,
-      hint: null, events: [], hover: null, canUndo: false, schedule: defaultSchedule(), settings: defaultSettings(), wallPhoto: -1, kept: false, walk: false, about: null, guide: 0, aerial: false
+      hint: null, events: [], hover: null, canUndo: false, schedule: defaultSchedule(), settings: defaultSettings(), wallPhoto: -1, kept: false, walk: false, about: null, guide: 0, held: true, bare: false, kneel: false, aerial: false
     }
 
     const renderer = this.renderer = new WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
@@ -769,20 +786,67 @@ export class BonsaiGame {
     this.audio.setWaterSound(st.waterSound)
     this.can.shown = st.showCan
     this.room.setTableWood(st.tableWood)
-    if (this.kit.active !== st.tool) { this.kit.select(st.tool) }
+    if (this.kit.active !== st.tool) { this.kit.select(st.tool); this.kit.setOut(!this.empty) }
     if (redraw) { for (const t of this.trees) { t.stale = true } }
   }
 
-  /** Take up another tool from the roll. */
+  /** Take up a tool from the roll. Asked for the tool already in the hand, it is put down instead. */
   setTool (tool: ToolId) {
-    if (this.state.settings.tool === tool) { return }
+    if (this.state.settings.tool === tool) {
+      if (this.empty) { this.takeUp() } else { this.putDown() }
+      return
+    }
     this.state.settings.tool = tool
+    this.empty = false
+    this.state.held = true
     this.kit.select(tool)
     // Bring it up to the eye for a moment: a new tool is looked at before it is used.
     this.showing = { t: 0, from: this.kit.slot(tool, new Vector3()) }
     this.audio.start(); this.audio.click()
     this.hover = null; this.showHover()
     this.saveSoon()
+    this.pushState()
+  }
+
+  /** Put the tool back in the roll and leave the hand empty. */
+  putDown () {
+    if (this.empty) { return }
+    this.empty = true
+    this.state.held = false
+    this.showing = null
+    this.sawing = null; this.bending = null
+    this.kit.setOut(false)
+    this.audio.start(); this.audio.click()
+    this.refreshHover()
+    this.pushState()
+  }
+
+  /** Take the tool last used out of the roll again. */
+  private takeUp () {
+    if (!this.empty) { return }
+    this.empty = false
+    this.state.held = true
+    const tool = this.state.settings.tool
+    this.kit.setOut(true)
+    // If it is still on its way home it is simply taken back; otherwise it is lifted and looked at, as any tool is.
+    if (!this.kit.busy) { this.showing = { t: 0, from: this.kit.slot(tool, new Vector3()) } }
+    this.audio.start(); this.audio.click()
+    this.refreshHover()
+    this.pushState()
+  }
+
+  /** Look again at what is under the pointer, after the hand has changed. */
+  private refreshHover () {
+    this.hover = null
+    if (this.pointerInside && this.byMouse && !this.state.walk) { this.updateHover() } else { this.showHover() }
+  }
+
+  /** Hide the leaves of the tree in focus, to the eye only, or show them again. */
+  setBare (on: boolean) {
+    if (on === this.state.bare) { return }
+    this.state.bare = on
+    for (const t of this.trees) { t.setBare(on && t.id === this.state.focus) }
+    this.showHover()
     this.pushState()
   }
 
@@ -977,13 +1041,20 @@ export class BonsaiGame {
     this.renderer.domElement.style.height = '100%'
     this.camera.aspect = w / h
     // Keep the whole tree in view in a tall, narrow frame.
-    this.camera.fov = w / h < 0.8 ? 56 : w / h < 1.2 ? 44 : 36
+    this.lens = w / h < 0.8 ? 56 : w / h < 1.2 ? 44 : 36
+    this.camera.fov = this.fovGoal()
     // The controls cover the bottom of the frame, so the picture is drawn a
     // little high: what the camera looks at sits above the middle, and the
     // front of the table, with the tool roll on it, stays in sight.
     this.camera.setViewOffset(w, h, 0, Math.round(h * 0.085), w, h)
     this.camera.updateProjectionMatrix()
   }
+
+  /**
+   * The lens: narrow at the table, to keep a tree whole and undistorted,
+   * wider on foot, nearer what the eye takes in, so the room can be walked.
+   */
+  private fovGoal () { return this.state.walk ? Math.min(66, this.lens * 1.45) : this.lens }
 
   private snapshot (): SaveData {
     const s = this.state
@@ -1263,6 +1334,7 @@ export class BonsaiGame {
     this.setRay()
     const O = this.ray.origin; const D = this.ray.direction
     const tool = this.state.settings.tool
+    const empty = this.empty
     let best: Hover | null = null
     let bestScore = Infinity
 
@@ -1283,7 +1355,7 @@ export class BonsaiGame {
 
     // With the tweezers in hand, a weed or a stone under the pointer is what
     // is meant, whatever foliage hangs in front of it.
-    if (tool === 'tweezers') {
+    if (tool === 'tweezers' && !empty) {
       for (const spec of this.trees) {
         if (spec.where !== 'table' || spec.moving) { continue }
         const hit = this.hitSoil(spec)
@@ -1296,7 +1368,7 @@ export class BonsaiGame {
     // tweezers only take what they can pinch; the wire tool takes no wood.
     const lo = new Vector3(); const ld = new Vector3(); const u = new Vector3(); const w0 = new Vector3(); const c = new Vector3()
     const snap = [0, 0.011, 0.03][this.state.settings.snap] as number
-    {
+    if (!empty) {
       for (const spec of this.trees) {
         if (spec.where !== 'table' || spec.moving) { continue }
         if (this.hitSphere(spec.mid(c), spec.radius + 0.05) < 0) { continue }
@@ -1341,7 +1413,8 @@ export class BonsaiGame {
         this.kit.slot(id, at)
         for (const dz of [-0.14, 0, 0.14]) {
           const s = this.hitSphere(c.set(at.x, at.y, at.z + dz), 0.08)
-          if (s > 0 && s < near && id !== tool) { near = s; best = { kind: 'tool', tool: id } }
+          // The place of the tool in the hand is a place to put it down.
+          if (s > 0 && s < near) { near = s; best = { kind: 'tool', tool: id } }
         }
       }
       // The book on the table.
@@ -1355,15 +1428,23 @@ export class BonsaiGame {
         if (spec.moving) { continue }
         if (spec.where === 'table') {
           // The soil, for the tweezers: weeds to pull, stones to lift or set down.
-          if (tool === 'tweezers') {
+          if (tool === 'tweezers' && !empty) {
             const hit = this.hitSoil(spec)
             if (hit && hit.s < near) { near = hit.s; best = hit.hover }
           }
-          const s = this.hitBase(spec, tool !== 'tweezers')
-          if (s > 0 && s < near) { near = s; best = tool === 'wire' ? { kind: 'wire', spec } : { kind: 'turn', spec } }
+          const s = this.hitBase(spec, tool !== 'tweezers' || empty)
+          if (s > 0 && s < near) { near = s; best = tool === 'wire' && !empty ? { kind: 'wire', spec } : { kind: 'turn', spec } }
         } else {
           const s = this.hitSphere(spec.mid(c), spec.radius * 0.75)
           if (s > 0 && s < near) { near = s; best = { kind: 'shelf', spec } }
+        }
+      }
+      // With nothing in the hand a tree on the table is only looked at: the round of its crown is near enough.
+      if (empty && !best && !this.state.walk) {
+        for (const spec of this.trees) {
+          if (spec.where !== 'table' || spec.moving) { continue }
+          const s = this.hitSphere(spec.mid(c), spec.radius * 0.8)
+          if (s > 0 && s < near) { near = s; best = { kind: 'tree', spec } }
         }
       }
     }
@@ -1447,30 +1528,41 @@ export class BonsaiGame {
       this.marker.visible = false
     } else if (h && h.kind === 'cut') {
       const ok = this.reaches(h)
-      this.kit.hold(true)
-      this.kit.place(h.point, h.spec.dirToWorld(h.node.dir.clone()), this.camera, h.radius)
+      // A cut aimed from the branch view with the hand empty is marked, but no tool comes to it.
+      if (this.empty) {
+        this.kit.hold(false)
+      } else {
+        this.kit.hold(true)
+        this.kit.place(h.point, h.spec.dirToWorld(h.node.dir.clone()), this.camera, h.radius)
+        // A finger is not followed by a hand: the tool is simply there.
+        if (!this.byMouse) { this.kit.settle() }
+        cursor = 'none'
+      }
       this.marker.visible = true
       this.marker.position.copy(h.point)
       this.marker.quaternion.setFromUnitVectors(new Vector3(0, 0, 1), h.spec.dirToWorld(h.node.dir.clone()))
       this.marker.scale.setScalar(Math.max(h.radius * 1.5, 0.006))
       ;(this.marker.material as unknown as { color: Color }).color.set(ok ? '#ff5a2a' : '#8a8a8a')
-      cursor = 'none'
     } else if (h && (h.kind === 'soil' || h.kind === 'stone' || h.kind === 'weed')) {
       this.kit.hold(true)
       this.kit.point(h.point, this.camera)
+      if (!this.byMouse) { this.kit.settle() }
       this.marker.visible = false
       cursor = 'none'
-    } else if (!h && this.inHand()) {
-      // Over nothing in particular the tool still rides under the pointer, as it would in the hand.
-      this.setRay()
-      const reach = clamp(this.camera.position.distanceTo(this.controls.target) * 0.82, 1.2, 4.5)
-      this.kit.hold(true)
-      this.kit.point(this.ray.origin.clone().addScaledVector(this.ray.direction, reach), this.camera)
-      this.marker.visible = false
     } else {
-      this.kit.hold(false)
       this.marker.visible = false
-      cursor = !h ? 'default' : h.kind === 'turn' ? 'ew-resize' : h.kind === 'shelf' || h.kind === 'tool' || h.kind === 'wire' || h.kind === 'book' ? 'pointer' : 'grab'
+      if (!this.empty && this.inHand()) {
+        // Over anything else the tool still rides under the pointer, as it would in the hand, until it is put down.
+        this.setRay()
+        const reach = clamp(this.camera.position.distanceTo(this.controls.target) * 0.82, 1.2, 4.5)
+        this.kit.hold(true)
+        this.kit.point(this.ray.origin.clone().addScaledVector(this.ray.direction, reach), this.camera)
+      } else if (this.byMouse || this.empty) {
+        this.kit.hold(false)
+      } else {
+        this.kit.drop()
+      }
+      cursor = !h ? 'default' : h.kind === 'turn' ? 'ew-resize' : h.kind === 'shelf' || h.kind === 'tool' || h.kind === 'wire' || h.kind === 'book' || h.kind === 'tree' ? 'pointer' : 'grab'
     }
     el.style.cursor = cursor
     // Tell the interface what is under the pointer.
@@ -1479,7 +1571,9 @@ export class BonsaiGame {
       ? null
       : h.kind === 'cut'
         ? { kind: 'cut', share: h.spec.leafShare(h.node), ok: this.reaches(h), saw: this.sawing ? this.sawing.progress : 0, look: this.elsewhere(h.spec) }
-        : h.kind === 'tool' ? { kind: 'tool', tool: h.tool } : { kind: h.kind }
+        : h.kind === 'tool'
+          ? { kind: 'tool', tool: h.tool, down: h.tool === this.state.settings.tool && !this.empty }
+          : h.kind === 'tree' ? { kind: 'tree', species: h.spec.speciesId } : { kind: h.kind }
     const same = JSON.stringify(prev) === JSON.stringify(next)
     const spec = h && 'spec' in h ? h.spec : null
     if (spec && h && h.kind !== 'shelf' && spec.id !== this.state.focus) { this.state.focus = spec.id; this.state.hover = next; this.pushState(); return }
@@ -1585,7 +1679,7 @@ export class BonsaiGame {
       return
     }
     const d = this.down
-    if (d && d.hover && d.hover.kind === 'cut' && this.state.settings.tool === 'shears' && !this.elsewhere(d.hover.spec)) {
+    if (d && d.hover && d.hover.kind === 'cut' && !this.empty && this.state.settings.tool === 'shears' && !this.elsewhere(d.hover.spec)) {
       // Pressing on a shoot and sweeping across others trims each as the
       // blades pass: twigs only, never a branch.
       if (!this.strip && Math.hypot(ev.clientX - d.x, ev.clientY - d.y) > 10) { this.strip = true }
@@ -1612,7 +1706,8 @@ export class BonsaiGame {
     this.down = { x: ev.clientX, y: ev.clientY, hover: this.hover }
     this.strip = false
     const h = this.hover
-    if (h) {
+    // A tree looked at with an empty hand may still be dragged past, to turn the view.
+    if (h && h.kind !== 'tree') {
       this.controls.enabled = false
       this.renderer.domElement.setPointerCapture(ev.pointerId)
     }
@@ -1628,6 +1723,8 @@ export class BonsaiGame {
       this.can.hold(true)
       this.can.moveTo(this.can.centre.x, this.can.centre.z)
       this.renderer.domElement.style.cursor = 'grabbing'
+    } else if (h && h.kind === 'cut' && this.empty) {
+      // Marked from the branch view; the room's click does nothing with it.
     } else if (h && h.kind === 'cut' && this.state.settings.tool === 'saw' && !this.elsewhere(h.spec)) {
       this.sawing = { hover: h, progress: 0, x: ev.clientX, y: ev.clientY, dir: 0, sound: -1 }
     } else if (h && h.kind === 'cut' && this.state.settings.tool === 'wire' && !this.elsewhere(h.spec)) {
@@ -1713,6 +1810,7 @@ export class BonsaiGame {
       if (h.kind === 'cut') { if (this.elsewhere(h.spec)) { this.setFocus(h.spec.id, true) } else { this.tryCut(h, false) } }
       if (h.kind === 'shelf') { this.moveTree(h.spec.id, 'table') }
       if (h.kind === 'tool') { this.setTool(h.tool) }
+      if (h.kind === 'tree') { this.setFocus(h.spec.id, true) }
       if (h.kind === 'book') { this.state.guide++; this.audio.slide(); this.pushState() }
       if (h.kind === 'wire') { this.toggleWire(h.spec) }
       if (h.kind === 'weed') { this.pullWeed(h.spec, h.index) }
@@ -1786,10 +1884,23 @@ export class BonsaiGame {
       if (!this.clear(f.x, f.z)) { f.x = 0.2; f.z = 2.9 }
       const d = this.camera.getWorldDirection(new Vector3())
       f.yaw = Math.atan2(-d.x, -d.z); f.pitch = clamp(Math.asin(clamp(d.y, -1, 1)), -0.6, 0.4)
-      f.fwd = f.side = 0
+      f.fwd = f.side = 0; f.vx = f.vz = 0
+      // Up from the table one starts on the knees, at the height the table was being looked at from,
+      // and the eye eases from where the camera was.
+      f.y = f.x < GROUNDS.stepX ? GROUNDS.y : FLOOR
+      this.state.kneel = true
+      f.eye = clamp(p.y - f.y, KNEEL * 0.8, EYE * 1.2)
     } else {
+      this.state.kneel = false
       this.frameAll(false)
     }
+    this.pushState()
+  }
+
+  /** Kneel at the height of someone sitting at the table, or stand up. Only on foot. */
+  setKneel (on: boolean) {
+    if (!this.state.walk || on === this.state.kneel) { return }
+    this.state.kneel = on
     this.pushState()
   }
 
@@ -1811,18 +1922,30 @@ export class BonsaiGame {
 
   private stepWalk (dt: number) {
     const f = this.feet
+    const kneel = this.state.kneel
+    // The pace wanted, which the feet reach, and leave, over a moment rather than at once.
+    let wx = 0; let wz = 0
     if (f.fwd || f.side) {
-      const sp = 2.6 * dt / Math.hypot(f.fwd, f.side)
-      const dx = (-Math.sin(f.yaw) * f.fwd + Math.cos(f.yaw) * f.side) * sp
-      const dz = (-Math.cos(f.yaw) * f.fwd - Math.sin(f.yaw) * f.side) * sp
+      const sp = (kneel ? KNEEL_PACE : PACE) / Math.hypot(f.fwd, f.side)
+      wx = (-Math.sin(f.yaw) * f.fwd + Math.cos(f.yaw) * f.side) * sp
+      wz = (-Math.cos(f.yaw) * f.fwd - Math.sin(f.yaw) * f.side) * sp
+    }
+    const k = 1 - Math.exp(-dt * (wx || wz ? 7 : 9))
+    f.vx += (wx - f.vx) * k; f.vz += (wz - f.vz) * k
+    if (Math.abs(f.vx) < 1e-3 && !wx) { f.vx = 0 }
+    if (Math.abs(f.vz) < 1e-3 && !wz) { f.vz = 0 }
+    if (f.vx || f.vz) {
+      const dx = f.vx * dt; const dz = f.vz * dt
       // Slide along whatever is in the way.
-      if (this.clear(f.x + dx, f.z)) { f.x += dx }
-      if (this.clear(f.x, f.z + dz)) { f.z += dz }
+      if (this.clear(f.x + dx, f.z)) { f.x += dx } else { f.vx = 0 }
+      if (this.clear(f.x, f.z + dz)) { f.z += dz } else { f.vz = 0 }
     }
     // The room and the veranda are raised; the garden is a step down.
     const ground = f.x < GROUNDS.stepX ? GROUNDS.y : FLOOR
     f.y += (ground - f.y) * (1 - Math.exp(-dt * 10))
-    this.camera.position.set(f.x, f.y + EYE, f.z)
+    // Kneeling and getting up take a little over half a second.
+    f.eye += ((kneel ? KNEEL : EYE) - f.eye) * (1 - Math.exp(-dt * 4.5))
+    this.camera.position.set(f.x, f.y + f.eye, f.z)
     this.camera.quaternion.setFromEuler(new Euler(f.pitch, f.yaw, 0, 'YXZ'))
   }
 
@@ -1833,6 +1956,8 @@ export class BonsaiGame {
 
   /** Cut if the tool can; say why not if it cannot. */
   private tryCut (h: Extract<Hover, { kind: 'cut' }>, direct: boolean) {
+    // Nothing is cut with an empty hand, except from the branch view, where a cut is chosen on purpose.
+    if (this.empty && !direct) { return }
     const tool = this.state.settings.tool
     if (tool === 'wire') { return }
     if (tool === 'knife') {
@@ -2159,6 +2284,13 @@ export class BonsaiGame {
 
   /** Ease the camera toward where it has been asked to look, and keep it in the room. */
   private moveCamera (dt: number) {
+    // The lens widens as one stands up to walk, and narrows again at the table.
+    const fov = this.fovGoal()
+    if (Math.abs(this.camera.fov - fov) > 0.01) {
+      this.camera.fov += (fov - this.camera.fov) * (1 - Math.exp(-dt * 5))
+      if (Math.abs(this.camera.fov - fov) <= 0.01) { this.camera.fov = fov }
+      this.camera.updateProjectionMatrix()
+    }
     if (this.state.walk) { this.stepWalk(dt); return }
     if (this.flight) { this.stepFlight(dt); return }
     if (this.state.aerial) { this.stepAerial(); return }
@@ -2226,16 +2358,20 @@ export class BonsaiGame {
     for (const t of this.trees) { if (t.update(dt)) { moving = true } }
     if (this.worldDirty && !moving) { this.rebuildWorld() }
     this.stepPieces(dt)
-    this.kit.update(dt)
-    if (this.state.aerial) { this.kit.hand.visible = false }
     if (this.room.update(this.clock, dt)) { this.audio.thock() }
     this.moveCamera(dt)
     if (this.land) { this.cullLand(); if (this.land.group.visible) { this.land.update(this.clock, dt, this.camera) } }
     const h = this.hover
     if (h && h.kind === 'cut') {
-      this.kit.place(h.point, h.spec.dirToWorld(h.node.dir.clone()), this.camera, h.radius)
+      if (!this.empty && !this.showing) { this.kit.place(h.point, h.spec.dirToWorld(h.node.dir.clone()), this.camera, h.radius) }
       this.marker.scale.setScalar(Math.max(h.radius * 1.5, 0.006) * (1 + 0.08 * Math.sin(this.clock * 6)))
     }
+
+    // The hand follows where it was asked to be a moment behind; the marker is exact.
+    this.kit.update(dt)
+    if (this.state.aerial) { this.kit.hand.visible = false }
+    const bare = this.state.bare
+    for (const t of this.trees) { t.setBare(bare && t.id === this.state.focus) }
 
     const u = this.assets.uniforms
     u.uTime.value = this.clock
@@ -2247,10 +2383,10 @@ export class BonsaiGame {
     }
     const show = this.showing
     if (show) {
-      // Up from the roll to a hand's breadth from the eye, turned over once, and back.
+      // Up from the roll to a hand's breadth from the eye, turned over, and then the hand takes it where it is wanted.
       show.t += dt
-      const T = 1.15
-      const k = show.t < 0.3 ? show.t / 0.3 : show.t > T - 0.28 ? Math.max(0, (T - show.t) / 0.28) : 1
+      const T = 0.9
+      const k = Math.min(1, show.t / 0.3)
       const e = k * k * (3 - 2 * k)
       const hand = this.kit.hand
       const fwd = this.camera.getWorldDirection(new Vector3())
@@ -2266,7 +2402,9 @@ export class BonsaiGame {
       const dist = Math.max(0.7, size / (2 * Math.tan(this.camera.fov * Math.PI / 360)) / 0.62)
       const at = this.camera.position.clone().addScaledVector(fwd, dist).addScaledVector(up, dist * 0.045).sub(mid)
       hand.position.lerpVectors(show.from, at, e)
-      if (show.t >= T) { this.showing = null; this.kit.hold(false); this.showHover() }
+      this.kit.jump()
+      // From the eye it goes straight to work, or home if there is nothing for it to do.
+      if (show.t >= T) { this.showing = null; this.showHover() }
     }
     this.thumbs.step()
     this.renderer.shadowMap.needsUpdate = this.frameNo % this.shadowEvery === 0

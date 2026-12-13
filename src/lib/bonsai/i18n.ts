@@ -38,9 +38,10 @@ const en = {
     keys: 'Keys', version: 'Version {v}',
     snap: 'Snap to base', snapOff: 'Off', snapSmall: 'Close', snapWide: 'Wide',
     wholeTree: 'Whole tree', branchPick: 'Click a branch to zoom in on it.', branchCut: 'Click to cut here.', atBase: 'at the base of the branch', thick: '{n} mm thick', falls: '{pct}% of the foliage', tooThick: 'too thick for this tool',
-    walk: 'Walk', walkTip: 'Walk around the room and the garden',
+    walk: 'Walk', walkTip: 'Walk around the room and the garden', walkHelp: 'W A S D or the arrows to walk · drag to look · C to kneel or stand · V to return', walkTouch: 'Hold the pad to walk · drag to look', ask: 'What is this?', askTip: 'Then click anything to read about it (or right-click it)', askOn: 'Click anything to read about it.', tools: 'Tools', meters: 'Tree',
+    putDown: 'Put down', putDownTip: 'Put the tool back in the roll and leave the hand free (Esc). Click again to take it up.', bare: 'Bare', bareTip: 'Hide the leaves of this tree to see its branches (L; hold L to peek)', kneel: 'Kneel', kneelTip: 'Kneel at the table, or stand up (C)',
     // The view from above.
-    aerial: 'Above', aerialTip: 'Rise over the house and its valley (G) · drag to turn · scroll to come closer', walkHelp: 'W A S D or the arrows to walk · drag to look · V to return', walkTouch: 'Hold the pad to walk · drag to look', ask: 'What is this?', askTip: 'Then click anything to read about it (or right-click it)', askOn: 'Click anything to read about it.', tools: 'Tools', meters: 'Tree',
+    aerial: 'Above', aerialTip: 'Rise over the house and its valley (G) · drag to turn · scroll to come closer',
     notes: 'Notes on this tree', zen: 'Zen', zenTip: 'Hide everything and just look (H)', zenBack: 'Show the interface', zenHint: 'Move to the edge of the screen, or press Esc, to bring the interface back.',
     tour: 'Take the tour', tourNext: 'Next', tourBack: 'Back', tourSkip: 'End the tour', tourBegin: 'Begin', tourYes: 'Show me around', tourNo: 'I will find my own way', tourAgain: 'You can take it again from the Guide.',
     code: 'Code', copy: 'Copy', copied: 'Copied', fromCode: 'Grow from a code', codeHint: 'e.g. pine-moyogi-vq7', codeTip: 'A code always grows the same tree. It describes the tree as first grown, not what has been done to it since.', badCode: 'That is not a tree code.',
@@ -49,6 +50,7 @@ const en = {
   keys: [
     ['1 – 9', 'Look at a tree'], ['A  S  D', 'Table, shelf, garden'], ['Q W E R T Y', 'Shears, cutter, saw, tweezers, wire, knife'],
     ['V', 'Walk around'], ['Right click', 'What is this?'], ['H', 'Zen: hide the interface'],
+    ['Esc', 'Put the tool down'], ['L', 'Bare branches (hold to peek)'], ['C', 'Kneel or stand, on foot'],
     ['B', 'Branch view'], ['X', 'Roots'], ['Space', 'Pause'], ['Z', 'Undo'], ['P', 'Photograph'], ['F', 'Full screen'],
     ['[  ]', 'Move the tree along the table'], [',  .', 'Turn the tree'], ['Arrows', 'Slide the view'], ['Right drag', 'Slide the view']
   ],
@@ -108,7 +110,7 @@ const en = {
     cutNo: 'Too thick for this tool',
     saw: 'Sawing: {pct}%',
     look: 'Click to look at this tree', shelf: 'Click to bring it to the table', turn: 'Click to look at this tree, drag to turn it', can: 'Pick up the can and hold it over a pot', piece: 'Drag it to the basket',
-    soil: 'Click to set a stone here', stone: 'Click to lift the stone', weed: 'Click to pull the weed', wire: 'Click to wire the tree in, or cut the wires', tool: 'Pick up: {tool}',
+    soil: 'Click to set a stone here', stone: 'Click to lift the stone', weed: 'Click to pull the weed', wire: 'Click to wire the tree in, or cut the wires', tool: 'Pick up: {tool}', toolDown: 'Put down: {tool}', tree: '{species} · click to look at it',
     book: 'Open the book', bend: 'Drag to wire and bend this branch · click a wired branch to take the wire off', jin: 'Click to strip the bark ({pct}% of the foliage goes)'
   },
   tour: [
@@ -247,9 +249,10 @@ const ja: Strings = {
     keys: 'キー', version: '第 {v} 版',
     snap: '付け根に吸着', snapOff: 'なし', snapSmall: '近いとき', snapWide: '広め',
     wholeTree: '樹全体', branchPick: '枝をクリックすると拡大します。', branchCut: 'クリックでここを切ります。', atBase: '枝の付け根', thick: '太さ {n} mm', falls: '葉の {pct}%', tooThick: 'この道具には太すぎます',
-    walk: '歩く', walkTip: '部屋と庭を歩いて回る',
+    walk: '歩く', walkTip: '部屋と庭を歩いて回る', walkHelp: 'W A S D か矢印で歩く・ドラッグで見回す・C で座る/立つ・V で戻る', walkTouch: 'パッドを押して歩く・ドラッグで見回す', ask: 'これは何?', askTip: '続けて物をクリックすると説明が出ます(右クリックでも)', askOn: '知りたい物をクリックしてください。', tools: '道具', meters: '樹',
+    putDown: '置く', putDownTip: '道具を道具巻きに戻して手を空けます(Esc)。もう一度押すと手に取ります。', bare: '葉を隠す', bareTip: 'この樹の葉を隠して枝ぶりを見ます(L、長押しの間だけ見ることも)', kneel: '座る', kneelTip: '卓の前に正座する/立ち上がる(C)',
     // The view from above.
-    aerial: '空から', aerialTip: '家と谷の上へ昇る (G)・ドラッグで回す・スクロールで近づく', walkHelp: 'W A S D か矢印で歩く・ドラッグで見回す・V で戻る', walkTouch: 'パッドを押して歩く・ドラッグで見回す', ask: 'これは何?', askTip: '続けて物をクリックすると説明が出ます(右クリックでも)', askOn: '知りたい物をクリックしてください。', tools: '道具', meters: '樹',
+    aerial: '空から', aerialTip: '家と谷の上へ昇る (G)・ドラッグで回す・スクロールで近づく',
     notes: 'この樹の覚え書き', zen: '禅', zenTip: '表示をすべて隠して、ただ眺める(H)', zenBack: '表示を戻す', zenHint: '画面の端にポインターを寄せるか、Esc を押すと表示が戻ります。',
     tour: '案内を見る', tourNext: '次へ', tourBack: '戻る', tourSkip: '案内を終える', tourBegin: '始める', tourYes: '案内してください', tourNo: '自分で歩いてみます', tourAgain: '案内は「手引き」からいつでも見られます。',
     code: '符号', copy: '写す', copied: '写しました', fromCode: '符号から育てる', codeHint: '例:pine-moyogi-vq7', codeTip: '同じ符号からは、いつも同じ樹が育ちます。符号が表すのは育てた時の姿で、その後の手入れは含みません。', badCode: '樹の符号ではありません。',
@@ -258,6 +261,7 @@ const ja: Strings = {
   keys: [
     ['1 – 9', '樹を見る'], ['A  S  D', '卓・棚・庭'], ['Q W E R T Y', '鋏・又枝切り・鋸・ピンセット・針金・神刀'],
     ['V', '歩いて回る'], ['右クリック', 'これは何?'], ['H', '禅:表示を隠す'],
+    ['Esc', '道具を置く'], ['L', '葉を隠す(長押しでその間だけ)'], ['C', '歩くときに座る/立つ'],
     ['B', '枝ぶり図'], ['X', '根'], ['Space', '停止'], ['Z', '戻す'], ['P', '写真'], ['F', '全画面'],
     ['[  ]', '卓の上で樹を動かす'], [',  .', '樹を回す'], ['矢印', '視点をずらす'], ['右ドラッグ', '視点をずらす']
   ],
@@ -317,7 +321,7 @@ const ja: Strings = {
     cutNo: 'この道具には太すぎます',
     saw: '鋸挽き:{pct}%',
     look: 'クリックでこの樹を見ます', shelf: 'クリックで卓へ運びます', turn: 'クリックでこの樹を見る、ドラッグで回す', can: '如雨露を持って鉢の上へ', piece: 'かごまでドラッグ',
-    soil: 'クリックで石を置きます', stone: 'クリックで石を外します', weed: 'クリックで雑草を抜きます', wire: 'クリックで針金を掛ける/切る', tool: '持ち替える:{tool}',
+    soil: 'クリックで石を置きます', stone: 'クリックで石を外します', weed: 'クリックで雑草を抜きます', wire: 'クリックで針金を掛ける/切る', tool: '持ち替える:{tool}', toolDown: '置く:{tool}', tree: '{species}・クリックで見ます',
     book: '本を開く', bend: 'ドラッグで針金を掛けて曲げる・針金のある枝はクリックで外す', jin: 'クリックで皮を剥ぎます(葉の {pct}% がなくなります)'
   },
   tour: [
@@ -454,9 +458,10 @@ const zh: Strings = {
     keys: '按键', version: '第 {v} 版',
     snap: '吸附到枝基', snapOff: '关', snapSmall: '靠近时', snapWide: '较宽',
     wholeTree: '整棵树', branchPick: '点击一根枝条放大查看。', branchCut: '点击在这里剪。', atBase: '枝条基部', thick: '粗 {n} 毫米', falls: '叶量的 {pct}%', tooThick: '这把工具剪不动',
-    walk: '走动', walkTip: '在房间和庭院里走走',
+    walk: '走动', walkTip: '在房间和庭院里走走', walkHelp: 'W A S D 或方向键行走 · 拖动环顾 · 按 C 跪坐或站起 · 按 V 返回', walkTouch: '按住方向键行走 · 拖动环顾', ask: '这是什么?', askTip: '然后点击任何东西查看说明(也可以右键点击)', askOn: '点击想了解的东西。', tools: '工具', meters: '树',
+    putDown: '放下', putDownTip: '把工具放回工具卷,空出手来(Esc)。再点一次就拿起。', bare: '看枝', bareTip: '隐藏这棵树的叶子,看清枝干(L;按住 L 只看一会儿)', kneel: '跪坐', kneelTip: '在桌前跪坐,或站起来(C)',
     // The view from above.
-    aerial: '鸟瞰', aerialTip: '升到房子和山谷上空 (G) · 拖动旋转 · 滚动拉近', walkHelp: 'W A S D 或方向键行走 · 拖动环顾 · 按 V 返回', walkTouch: '按住方向键行走 · 拖动环顾', ask: '这是什么?', askTip: '然后点击任何东西查看说明(也可以右键点击)', askOn: '点击想了解的东西。', tools: '工具', meters: '树',
+    aerial: '鸟瞰', aerialTip: '升到房子和山谷上空 (G) · 拖动旋转 · 滚动拉近',
     notes: '这棵树的记录', zen: '禅', zenTip: '隐藏全部界面,只是静静地看(H)', zenBack: '显示界面', zenHint: '把鼠标移到屏幕边缘,或按 Esc,界面就会回来。',
     tour: '开始导览', tourNext: '下一步', tourBack: '上一步', tourSkip: '结束导览', tourBegin: '开始', tourYes: '带我看看', tourNo: '我自己逛逛', tourAgain: '随时可以从“指南”里重新导览。',
     code: '编码', copy: '复制', copied: '已复制', fromCode: '按编码培育', codeHint: '例如 pine-moyogi-vq7', codeTip: '同一个编码永远长出同一棵树。编码记录的是树最初的样子,不包括之后的修剪。', badCode: '这不是树的编码。',
@@ -465,6 +470,7 @@ const zh: Strings = {
   keys: [
     ['1 – 9', '查看某棵树'], ['A  S  D', '桌面、架子、庭院'], ['Q W E R T Y', '剪刀、凹口剪、锯、镊子、铝线、神枝刀'],
     ['V', '四处走动'], ['右键点击', '这是什么?'], ['H', '禅:隐藏界面'],
+    ['Esc', '放下工具'], ['L', '隐藏叶子(按住只看一会儿)'], ['C', '走动时跪坐或站起'],
     ['B', '枝干图'], ['X', '根'], ['Space', '暂停'], ['Z', '撤销'], ['P', '拍照'], ['F', '全屏'],
     ['[  ]', '在桌上移动树'], [',  .', '转动树'], ['方向键', '平移视角'], ['右键拖动', '平移视角']
   ],
@@ -524,7 +530,7 @@ const zh: Strings = {
     cutNo: '这把工具剪不动这么粗的枝',
     saw: '锯到 {pct}%',
     look: '点击查看这棵树', shelf: '点击搬到桌上', turn: '点击查看这棵树,拖动转动', can: '拿起水壶,举到盆的上方', piece: '拖到篮子里',
-    soil: '点击在这里放一块石头', stone: '点击取走石头', weed: '点击拔掉杂草', wire: '点击固定或剪断铝线', tool: '拿起:{tool}',
+    soil: '点击在这里放一块石头', stone: '点击取走石头', weed: '点击拔掉杂草', wire: '点击固定或剪断铝线', tool: '拿起:{tool}', toolDown: '放下:{tool}', tree: '{species} · 点击查看',
     book: '打开这本书', bend: '拖动给这根枝缠线并弯曲 · 点击缠了线的枝取下铝线', jin: '点击剥皮(会失去 {pct}% 的叶子)'
   },
   tour: [

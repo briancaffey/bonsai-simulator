@@ -365,6 +365,7 @@
           <button class="dock__b" :title="L.ui.shelf" data-testid="bonsai-shelf" @click="lookAt('shelf')"><span>☰</span>{{ L.ui.shelf }}<kbd>S</kbd></button>
           <button class="dock__b" :title="L.ui.garden" @click="lookAt('garden')"><span>🎋</span>{{ L.ui.garden }}<kbd>D</kbd></button>
           <button class="dock__b" :class="{ 'dock__b--on': s.walk }" :title="L.ui.walkTip" data-testid="bonsai-walk" @click="game?.setWalk(!s.walk)"><span>🚶</span>{{ L.ui.walk }}<kbd>V</kbd></button>
+          <button v-if="s.walk" class="dock__b" :class="{ 'dock__b--on': s.kneel }" :title="L.ui.kneelTip" data-testid="bonsai-kneel" @click="game?.setKneel(!s.kneel)"><span>🧎</span>{{ L.ui.kneel }}<kbd>C</kbd></button>
           <button class="dock__b" :class="{ 'dock__b--on': s.aerial }" :title="L.ui.aerialTip" data-testid="bonsai-aerial" @click="aerial()"><span>⛰</span>{{ L.ui.aerial }}<kbd>G</kbd></button>
         </nav>
 
@@ -373,7 +374,7 @@
             v-for="(id, i) in toolOrder"
             :key="id"
             class="dock__b"
-            :class="{ 'dock__b--on': s.settings.tool === id }"
+            :class="{ 'dock__b--on': s.held && s.settings.tool === id }"
             :title="L.tools[id].use"
             :data-testid="'bonsai-tool-' + id"
             @click="game?.setTool(id)"
@@ -381,6 +382,8 @@
             <!-- eslint-disable-next-line vue/no-v-html -- fixed drawings defined in this file -->
             <span class="glyph" v-html="toolGlyph[id]" />{{ L.tools[id].name }}<kbd>{{ toolKeys[i] }}</kbd>
           </button>
+          <button class="dock__b dock__b--small" :class="{ 'dock__b--on': !s.held }" :title="L.ui.putDownTip" :aria-label="L.ui.putDown" data-testid="bonsai-put-down" @click="s.held ? game?.putDown() : game?.setTool(s.settings.tool)"><span>✋</span><kbd>Esc</kbd></button>
+          <button class="dock__b" :class="{ 'dock__b--on': s.bare }" :title="L.ui.bareTip" data-testid="bonsai-bare" @click="game?.setBare(!s.bare)"><span>🍂</span>{{ L.ui.bare }}<kbd>L</kbd></button>
           <button class="dock__b" :class="{ 'dock__b--on': branchView }" :title="L.ui.branchView" data-testid="bonsai-branch-toggle" @click="branchView = !branchView"><span>𐂷</span>{{ L.ui.branchView }}<kbd>B</kbd></button>
         </nav>
 
@@ -587,7 +590,8 @@ const hoverText = computed(() => {
     if (!h.ok) { return t.cutNo }
     return h.share >= 0.01 ? fill(t.cut, { pct: Math.round(h.share * 100) }) : ''
   }
-  if (h.kind === 'tool') { return fill(t.tool, { tool: L.value.tools[h.tool].name }) }
+  if (h.kind === 'tool') { return fill(h.down ? t.toolDown : t.tool, { tool: L.value.tools[h.tool].name }) }
+  if (h.kind === 'tree') { return fill(t.tree, { species: L.value.species[h.species].name }) }
   return t[h.kind]
 })
 
@@ -1056,9 +1060,17 @@ async function toggleFull () {
   nextTick(() => game?.resize())
 }
 
+// Bare branches: a tap on L takes the leaves off or puts them back; held, it is only a peek.
+let bareKey = 0
+
 function onKeyUp (e: KeyboardEvent) {
-  const dir = walkKey[e.key.toLowerCase()]
+  const k = e.key.toLowerCase()
+  const dir = walkKey[k]
   if (dir && held[dir]) { press(dir, false) }
+  if (k === 'l' && bareKey) {
+    if (performance.now() - bareKey > 350 && s.value) { game?.setBare(!s.value.bare) }
+    bareKey = 0
+  }
 }
 
 function onKey (e: KeyboardEvent) {
@@ -1069,6 +1081,8 @@ function onKey (e: KeyboardEvent) {
     if (asking.value) { askMode(); return }
     if (s.value?.walk) { game?.setWalk(false); return }
     if (s.value?.aerial) { game?.leaveAerial(); return }
+    // With nothing else open, Escape puts the tool down.
+    if (s.value?.held && (inside.value || full.value)) { game?.putDown(); return }
     if (full.value && !nativeFull) { toggleFull(); return }
   }
   // Keys belong to the room only while the pointer is in it or it fills the screen.
@@ -1090,6 +1104,12 @@ function onKey (e: KeyboardEvent) {
   if (k === 'v') { game.setWalk(!s.value.walk); e.preventDefault(); return }
   if (k === 'g') { aerial(); e.preventDefault(); return }
   if (s.value.walk && walkKey[k]) { press(walkKey[k], true); e.preventDefault(); return }
+  if (k === 'c' && s.value.walk) { game.setKneel(!s.value.kneel); e.preventDefault(); return }
+  if (k === 'l') {
+    if (!e.repeat) { bareKey = performance.now(); game.setBare(!s.value.bare) }
+    e.preventDefault()
+    return
+  }
   const tool = toolKeys.indexOf(k.toUpperCase())
   let used = true
   if (k >= '1' && k <= '9') { game.focusNumber(+k) } else if (tool >= 0) { game.setTool(toolOrder[tool] as ToolId) } else if (k === 'a') { lookAt('table') } else if (k === 's') { lookAt('shelf') } else if (k === 'd') { lookAt('garden') } else if (k === 'b') { branchView.value = !branchView.value } else if (k === 'x') { if (focus.value) { game.setGlass(f, !focus.value.glass) } } else if (k === ' ') { game.setSpeed(s.value.speed ? 0 : 1) } else if (k === 'z') { game.undo() } else if (k === 'p') { void photo() } else if (k === 'f') { void toggleFull() } else if (k === '[') { game.shiftOnTable(f, -1) } else if (k === ']') { game.shiftOnTable(f, 1) } else if (k === ',') { game.rotate(f, -0.25) } else if (k === '.') { game.rotate(f, 0.25) } else if (k === 'arrowleft') { game.nudge(-0.25, 0) } else if (k === 'arrowright') { game.nudge(0.25, 0) } else if (k === 'arrowup') { game.nudge(0, -0.25) } else if (k === 'arrowdown') { game.nudge(0, 0.25) } else { used = false }
@@ -1152,7 +1172,7 @@ onMounted(() => {
   const page = document.documentElement.lang || ''
   lang.value = saved === 'ja' || saved === 'zh' || saved === 'en' ? saved : page.startsWith('ja') ? 'ja' : page.startsWith('zh') ? 'zh' : 'en'
   ro = new ResizeObserver(() => {
-    compact.value = el.clientWidth < 1240
+    compact.value = el.clientWidth < 1360
     const was = narrow.value
     narrow.value = el.clientWidth < 760
     if (narrow.value !== was) { nextTick(placeRing) }
@@ -1354,6 +1374,7 @@ kbd {
   background: var(--seal); font-size: 0.62rem; font-weight: 600;
 }
 .dock__b:disabled { opacity: 0.4; cursor: default; }
+.dock__b--small { min-width: 34px; }
 .dock__b--on { background: rgba(243, 234, 216, 0.18); box-shadow: inset 0 -2px 0 #ffd9a0; }
 .strip { position: absolute; left: 10px; bottom: 58px; z-index: 2; display: flex; gap: 3px; }
 .strip__b {
@@ -1517,7 +1538,7 @@ kbd {
 .about__x { position: absolute; top: 4px; left: 6px; font-size: 0.8rem; opacity: 0.45; }
 .about__x:hover { opacity: 1; }
 
-/* Below about 1240 px the bar keeps its drawings and drops its words. */
+/* Below about 1360 px the bar keeps its drawings and drops its words. */
 .bonsai--compact { font-size: 12px; }
 .bonsai--compact .bonsai__bar { --bar: 42px; }
 .bonsai--compact .dock__b { min-width: 34px; padding: 2px 5px; font-size: 0; }

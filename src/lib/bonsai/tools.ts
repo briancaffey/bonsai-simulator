@@ -5,7 +5,7 @@
 // roll on the table. The models themselves are built in toolParts.ts.
 
 import {
-  Group, Mesh, TorusGeometry, MeshBasicMaterial, Vector3, Matrix4, Quaternion, Box3, Points, PointsMaterial, BufferGeometry, BufferAttribute,
+  Group, Mesh, TorusGeometry, MeshBasicMaterial, Vector3, Matrix4, Quaternion, Euler, Box3, Points, PointsMaterial, BufferGeometry, BufferAttribute,
   type PerspectiveCamera, type Texture
 } from 'three'
 import type { ToolId } from './store'
@@ -13,8 +13,15 @@ import { toolMaterials, buildTools, buildRoll, buildCan, ROSE, type Built, type 
 
 const X = new Vector3(); const Y = new Vector3(); const Z = new Vector3(); const M = new Matrix4(); const t = new Vector3()
 const Q = new Quaternion()
+const M2 = new Matrix4()
 const box = new Box3()
 const AXIS_Y = new Vector3(0, 1, 0); const AXIS_Z = new Vector3(0, 0, 1)
+const ONE = new Vector3(1, 1, 1)
+const E = new Euler()
+/** How quickly the hand closes on where it is asked to be: it settles in about a tenth of a second. */
+const FOLLOW = 46
+/** Carrying the tool home is unhurried. */
+const HOMEWARD = 16
 
 export const TOOL_ORDER: ToolId[] = ['shears', 'cutter', 'saw', 'tweezers', 'wire', 'knife']
 
@@ -40,16 +47,24 @@ export class ToolKit {
   /** The leather roll with the other tools in it. */
   readonly roll = new Group()
   active: ToolId = 'shears'
+  /** Whether the tool in use is drawn out of the roll, ready to be taken up; false when the hand is empty. */
+  private out = true
   /** How far the saw has gone through the wood under it: 0 resting on the near side, 1 through. */
   bite = 0
   private tools = new Map<ToolId, Built>()
   private fits = new Map<ToolId, { y: number, z: number, loop: Mesh }>()
   private parts: Roll
-  private held = false
+  /** In the hand: 'held', 'home' while it is carried back to the roll, 'rest' once it lies there. */
+  private state: 'rest' | 'held' | 'home' = 'rest'
+  /** Where the hand is asked to be; the hand itself follows a moment behind, as a real one would. */
+  private goalP = new Vector3()
+  private goalQ = new Quaternion()
+  private vel = new Vector3()
   private snap = 0
   private stroke = 0
   /** How far the jaws stand open round the wood they are on. */
   private gape = 0.2
+  private gapeNow = 0.2
   /** Where an edge tool sits in the hand, and the point of its edge that meets the wood. */
   private grip = new Vector3()
   private contact = new Vector3()
@@ -127,7 +142,7 @@ export class ToolKit {
         fit = { y, z, loop }
         this.fits.set(id, fit)
       }
-      const out = id === this.active
+      const out = id === this.active && this.out
       g.position.set(x, fit.y + (out ? 0.022 : 0), fit.z + (out ? 0.03 : 0))
       g.rotation.set(-Math.PI / 2, 0, out ? 0.1 : 0)
       fit.loop.scale.y = out ? 0.12 : 1
@@ -137,34 +152,91 @@ export class ToolKit {
   select (id: ToolId) {
     if (!this.tools.has(id)) { return }
     this.active = id
-    this.held = false
+    this.out = true
+    this.state = 'rest'
     this.hand.visible = false
     this.rest()
   }
 
-  /** Take the tool in use out of the roll, or put it back. */
+  /** Lay the tool in use flat in the roll with the others (an empty hand), or draw it out again. */
+  setOut (on: boolean) {
+    if (on === this.out) { return }
+    this.out = on
+    if (this.state === 'rest') { this.rest() } else if (this.state === 'home') { this.homePose(this.goalP, this.goalQ) }
+  }
+
+  /** Whether the tool is in the hand, or on its way back to the roll. */
+  get busy () { return this.state !== 'rest' }
+
+  /**
+   * Take the tool in use out of the roll, or put it back. Taken up, it
+   * leaves the roll from where it lay; put back, it is carried home and laid
+   * in its place, rather than vanishing.
+   */
   hold (on: boolean) {
-    if (on === this.held) { return }
-    this.held = on
+    if (on) {
+      if (this.state === 'held') { return }
+      if (this.state === 'rest') {
+        this.grasp()
+        // Start from where it lay, so the hand is seen to take it up.
+        this.homePose(this.hand.position, this.hand.quaternion)
+        this.goalP.copy(this.hand.position); this.goalQ.copy(this.hand.quaternion)
+        this.vel.set(0, 0, 0)
+        this.gapeNow = (this.tools.get(this.active) as Built).restOpen
+      }
+      this.state = 'held'
+    } else if (this.state === 'held') {
+      this.state = 'home'
+      this.homePose(this.goalP, this.goalQ)
+    }
+  }
+
+  /** Put the tool straight back in the roll, with no carrying. */
+  drop () {
+    if (this.state === 'rest') { return }
+    this.state = 'rest'
+    this.hand.visible = false
+    this.rest()
+  }
+
+  /** Take the hand's present pose as where it is meant to be: for poses that are driven directly. */
+  jump () { this.goalP.copy(this.hand.position); this.goalQ.copy(this.hand.quaternion); this.vel.set(0, 0, 0) }
+
+  /** Put the hand where it is asked to be at once, with no carrying: for a finger, which has no hand to follow. */
+  settle () { this.hand.position.copy(this.goalP); this.hand.quaternion.copy(this.goalQ); this.vel.set(0, 0, 0) }
+
+  /** Move the tool from the roll into the hand group. */
+  private grasp () {
     const tool = this.tools.get(this.active) as Built
     const g = tool.group
-    if (on) {
-      this.hand.add(g)
-      g.rotation.set(0, 0, 0)
-      if (tool.kind === 'edge') {
-        // Turn it so the edge lies along the hand's y axis facing -x, then lean the blade about its own edge.
-        this.contact.copy(tool.work).applyAxisAngle(AXIS_Z, tool.tilt)
-        g.quaternion.setFromAxisAngle(AXIS_Y, tool.lean).multiply(Q.setFromAxisAngle(AXIS_Z, tool.tilt))
-        g.position.copy(this.contact).sub(t.copy(this.contact).applyAxisAngle(AXIS_Y, tool.lean))
-      } else {
-        g.position.set(0, 0, 0)
-      }
-      this.grip.copy(g.position)
-      this.hand.visible = true
+    this.hand.add(g)
+    g.rotation.set(0, 0, 0)
+    if (tool.kind === 'edge') {
+      // Turn it so the edge lies along the hand's y axis facing -x, then lean the blade about its own edge.
+      this.contact.copy(tool.work).applyAxisAngle(AXIS_Z, tool.tilt)
+      g.quaternion.setFromAxisAngle(AXIS_Y, tool.lean).multiply(Q.setFromAxisAngle(AXIS_Z, tool.tilt))
+      g.position.copy(this.contact).sub(t.copy(this.contact).applyAxisAngle(AXIS_Y, tool.lean))
     } else {
-      this.hand.visible = false
-      this.rest()
+      g.position.set(0, 0, 0)
     }
+    this.grip.copy(g.position)
+    this.hand.visible = true
+  }
+
+  /** Where the hand must be for the tool in it to lie exactly in its place in the roll. */
+  private homePose (outP: Vector3, outQ: Quaternion) {
+    const tool = this.tools.get(this.active) as Built
+    const fit = this.fits.get(this.active)
+    const g = tool.group
+    const lift = this.out ? 1 : 0
+    // The tool's own place, in the room.
+    t.set(PLACE_X[this.active], (fit?.y ?? 0) + 0.022 * lift, (fit?.z ?? 0) + 0.03 * lift)
+    Q.setFromEuler(E.set(-Math.PI / 2, 0, 0.1 * lift))
+    this.roll.updateMatrixWorld()
+    M.compose(t, Q, ONE).premultiply(this.roll.matrixWorld)
+    // Less the way the tool sits in the hand.
+    M2.compose(g.position, g.quaternion, ONE).invert()
+    M.multiply(M2).decompose(outP, outQ, t)
   }
 
   /**
@@ -190,21 +262,21 @@ export class ToolKit {
     X.copy(Y).cross(Z)
     if (tool.kind === 'edge' && X.dot(near) < 0) { X.negate(); Z.negate() }
     M.makeBasis(X, Y, Z)
-    this.hand.quaternion.setFromRotationMatrix(M)
+    this.goalQ.setFromRotationMatrix(M)
     if (tool.kind === 'edge') {
       const saw = tool.id === 'saw'
       const depth = radius * (1 - 2 * (saw ? Math.min(1, Math.max(0, this.bite)) : 0))
-      this.hand.position.copy(p).addScaledVector(X, depth).sub(t.copy(this.contact).applyQuaternion(this.hand.quaternion))
-      if (saw) { this.hand.position.addScaledVector(Y, Math.sin(this.stroke) * 0.05) }
+      this.goalP.copy(p).addScaledVector(X, depth).sub(t.copy(this.contact).applyQuaternion(this.goalQ))
+      if (saw) { this.goalP.addScaledVector(Y, Math.sin(this.stroke) * 0.05) }
     } else if (tool.kind === 'jaws') {
       // Open far enough that both edges touch the bark with the wood at the preferred place in the bite.
       const s = Math.min(1, (radius + tool.e) / tool.biteAt)
       this.gape = Math.min(tool.maxOpen, Math.max(tool.minOpen, Math.asin(s) - tool.beta))
       const at = Math.min(tool.len * 0.9, (radius + tool.e) / Math.sin(this.gape + tool.beta))
-      this.hand.position.copy(p).addScaledVector(Y, -at)
+      this.goalP.copy(p).addScaledVector(Y, -at)
     } else {
       this.gape = Math.min(tool.maxOpen, Math.max(tool.minOpen, Math.asin(Math.min(1, (radius + 0.0012) / tool.len))))
-      this.hand.position.copy(p).addScaledVector(Y, -tool.len * Math.cos(this.gape))
+      this.goalP.copy(p).addScaledVector(Y, -tool.len * Math.cos(this.gape))
     }
   }
 
@@ -218,12 +290,12 @@ export class ToolKit {
     Z.copy(X).cross(Y).normalize()
     X.copy(Y).cross(Z)
     M.makeBasis(X, Y, Z)
-    this.hand.quaternion.setFromRotationMatrix(M)
+    this.goalQ.setFromRotationMatrix(M)
     this.gape = tool.kind === 'pinch' ? 0.011 : tool.minOpen
     t.copy(tool.tip)
     if (tool.kind === 'pinch') { t.y *= Math.cos(this.gape) }
-    t.applyQuaternion(tool.group.quaternion).add(this.grip).applyQuaternion(this.hand.quaternion)
-    this.hand.position.copy(p).sub(t)
+    t.applyQuaternion(tool.group.quaternion).add(this.grip).applyQuaternion(this.goalQ)
+    this.goalP.copy(p).sub(t)
   }
 
   cut () { this.snap = 1 }
@@ -249,12 +321,40 @@ export class ToolKit {
     if (this.snap > 0) { this.snap = Math.max(0, this.snap - dt * 5) }
     // Close fast, reopen slowly.
     const closed = this.snap > 0.6 ? (1 - this.snap) / 0.4 : this.snap / 0.6
-    if (this.held) {
+    if (this.state !== 'rest') {
       const tool = this.tools.get(this.active) as Built
-      this.pose(tool, this.gape * (1 - closed))
+      if (!this.follow(dt, tool)) { return this.stepDust(dt) }
+      this.pose(tool, this.gapeNow * (1 - closed))
       // The knife is drawn along the branch as it pares.
       if (tool.id === 'knife') { tool.group.position.copy(this.grip).addScaledVector(AXIS_Z, -closed * 0.035) }
     }
+    this.stepDust(dt)
+  }
+
+  /**
+   * Bring the hand toward where it is asked to be: a critically damped
+   * spring on its position and an easing turn, so the tool is carried from
+   * one branch to the next instead of jumping. Once it is home it is laid
+   * back in the roll.
+   */
+  private follow (dt: number, tool: Built): boolean {
+    const home = this.state === 'home'
+    const w = home ? HOMEWARD : FOLLOW
+    const p = this.hand.position
+    // x'' = w²(goal - x) - 2w x', stepped implicitly so no frame rate can make it overshoot.
+    t.copy(this.goalP).sub(p)
+    this.vel.addScaledVector(t, w * w * dt).multiplyScalar(1 / (1 + 2 * w * dt + w * w * dt * dt))
+    p.addScaledVector(this.vel, dt)
+    const far = p.distanceTo(this.goalP)
+    this.hand.quaternion.slerp(this.goalQ, 1 - Math.exp(-dt * w * 0.75))
+    // The jaws open and close toward their goal as well.
+    const gape = home ? tool.restOpen : this.gape
+    this.gapeNow += (gape - this.gapeNow) * (1 - Math.exp(-dt * w * 0.6))
+    if (home && far < 0.004 && this.hand.quaternion.angleTo(this.goalQ) < 0.03) { this.drop(); return false }
+    return true
+  }
+
+  private stepDust (dt: number) {
     let live = false
     for (let i = 0; i < this.dustLife.length; i++) {
       if ((this.dustLife[i] as number) <= 0) { continue }

@@ -70,6 +70,16 @@ for them: the book on the table, the "what is this?" question, the scroll in
 the alcove, a line in the tour. Never a lecture, never a pop-up. Three
 languages, always.
 
+## 11. Someone lives here (気配, *kehai*)
+
+No person is ever drawn. People are present the way they are in a house you
+have just walked into: sandals on the shoe stone, a cup still warm, a cushion
+pressed down, shears left open on the bench, a broom against the wall, washing
+on a pole, smoke from the kitchen, a path worn across the moss. The trees
+themselves are the clearest trace: every bend in them is decades of someone's
+attention. Bonsai is what it looks like when people live with nature instead
+of beside it, and the whole property says so without showing a face.
+
 ## How the work is done
 
 - Brian sets the direction and judges by eye. Prompts are water and food.
@@ -78,4 +88,6 @@ languages, always.
   sub-agents, each on its own branch with one piece of work; the result is
   reviewed, looked at in the browser, and merged only if it leaves the tree
   healthy.
+- Be bold. Build forward with confidence; what is not right gets trimmed, and
+  what should grow gets guided. A wrong branch costs little; no growth costs more.
 - When a piece turns out wrong, it is cut off cleanly rather than patched over.

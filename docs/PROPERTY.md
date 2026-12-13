@@ -7,8 +7,10 @@ at, worked on or left to live.
 ## Where and what
 
 A small single-storey house (平屋, *hiraya*) of the kind built for one family
-in the 1930s, on a walled plot at the edge of a town in the Kyoto basin:
-35°N, hot wet summers, a rainy season in June, cold bright winters with a few
+in the 1930s, on a walled plot alone at the head of a small wooded valley in
+the hills north of Kyoto: no neighbours, a lane that comes up through cedars
+and stops at the gate, a stream heard before it is seen. A little magical,
+and entirely possible. 35°N, hot wet summers, a rainy season in June, cold bright winters with a few
 days of snow. That gives the sun its path (78° high at midsummer noon, 31° at
 midwinter), the eaves their depth (they shade the rooms in summer and let the
 sun reach the mats in winter), and the garden its plants.
@@ -70,8 +72,24 @@ Three gardens round one house, each with its own job.
 - **North: the approach.** Small. A roofed gate, a stone path to the
   entrance, a hedge, a persimmon by the kitchen door, a well with a pulley.
 
-Beyond the walls: the bamboo that exists, then neighbouring roofs and hills
-as borrowed scenery (借景), drawn as cheaply as a painted backdrop.
+Beyond the walls: the bamboo that exists, then the valley itself as borrowed
+scenery (借景): cedar and cypress on the slopes, maples and wild cherry along
+the stream, rice terraces gone back to meadow below, ridges fading into mist.
+No other houses.
+
+**Full-sized trees.** The gardens and the valley have real trees, made by the
+same hand as the bonsai and left alone: a cloud-pruned pine, a maple over the
+pond, an old plum, a persimmon, a great camphor or zelkova behind the house,
+cedars up the slope. They are not worked on. They are what the bonsai are
+portraits of, and a visitor should be able to see the likeness.
+
+**From above.** The house has a real tiled roof and the land round it is
+complete enough to be looked at from the air: a slow overhead view of the
+whole property in its valley, for looking and for filming.
+
+**Traces of people** (rule 11). Each place gets two or three: sandals, a cup,
+a broom, an open book, washing on a pole, smoke from the kitchen vent, a
+worn line across the moss, a ladder against the persimmon in autumn.
 
 Koi are a few instanced fish on simple steering, a ripple shader, and one
 action: scatter food, they come. That is all they need to be.

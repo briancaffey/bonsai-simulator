@@ -440,7 +440,7 @@ export class BonsaiGame {
     if (this.disposed || this.land) { return }
     const { buildLand } = await import('./land')
     if (this.disposed) { return }
-    this.land = buildLand(31, this.assets.uniforms)
+    this.land = buildLand(31, this.assets)
     this.land.setSeason(this.state.season)
     this.land.setSky(this.sky)
     this.scene.add(this.land.group)

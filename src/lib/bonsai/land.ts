@@ -13,9 +13,11 @@ import { makeRng, rand, clamp, lerp, smooth, fbm3, hash3 } from './rng'
 import { canvas, tex } from './textures'
 import { lump } from './pot'
 import type { Season } from './species'
-import type { Wind } from './garden'
+import { WEST_WALL, GARDEN_BOUNDS } from './garden'
+import { MAPLE, PINE, PLUM, pondSdf, WATER_Y } from './pond'
+import { buildGardenTrees, type GardenTrees, type GardenPlanting, type GardenKind } from './gardenTrees'
+import type { TreeAssets } from './assets'
 import { heightAt, cover, nearest, along, STREAM, LANE, laneHeight, SHELF, PLOT, GATE } from './landform'
-import { buildBigTrees, type BigTrees, type Planting, type Kind } from './bigTrees'
 import { buildForest, type Forest, type Stand, type Sort } from './forest'
 import { buildHouseShell, type HouseShell } from './houseShell'
 import { makeLandShade } from './landShade'
@@ -37,6 +39,8 @@ export interface Land {
   /** Draw more or less: 'room' when seen through the screens, 'aerial' from above. */
   setView (view: 'room' | 'out' | 'aerial'): void
   update (time: number, dt: number, camera: Camera): void
+  /** The garden's trees as drawn now, for checks. */
+  treeStats (): Array<{ kind: string, tris: number, lo: boolean }>
   dispose (): void
 }
 
@@ -117,20 +121,25 @@ function flowTexture (seed: number) {
 
 // ---------------------------------------------------------------- trees
 
-/** The near trees, each placed by hand: what the house is seen among. */
-function nearTrees (): Planting[] {
-  const at = (kind: Kind, x: number, z: number, h: number, yaw: number, lean?: [number, number], seed?: number): Planting =>
-    ({ kind, x, z, y: heightAt(x, z), h, yaw, lean, seed })
+/** Fallen leaves outside the walls lie on the ground. */
+const onGround = (x: number, z: number) => heightAt(x, z)
+
+/** The near trees, each placed by hand: what the house is seen among. `lean` is [x, z] per unit of height. */
+function nearTrees (): GardenPlanting[] {
+  const at = (kind: GardenKind, x: number, z: number, h: number, face: number, lean: [number, number], seed: number, litter = false): GardenPlanting => ({
+    kind, x, z, y: heightAt(x, z), h, face, seed, lean: { to: Math.atan2(lean[0], lean[1]), by: Math.hypot(lean[0], lean[1]) },
+    south: seenFromRoom(x, z), info: kind, litter: litter ? onGround : undefined
+  })
   return [
-    // The great zelkova behind the house, where the hill begins past the north wall: 22 m, its crown as wide.
+    // The great zelkova behind the house, where the hill begins past the north wall: 19 m, its crown as wide.
     at('keyaki', 44, -26, 48, 0.4, [0.04, 0.02], 11),
     // The persimmon by the kitchen door.
-    at('kaki', 17.5, 11.5, 17, 1.2, [0.05, 0.08], 12),
+    at('kaki', 17.5, 11.5, 17, 1.2, [0.05, 0.08], 12, true),
     // A red pine leaning in over the south wall of the dry garden.
     at('akamatsu', -17.2, -4.5, 28, 0.2, [0.42, 0.06], 13),
     // A wild cherry down the slope in front, and maples by the stream and the west wall.
     at('yamazakura', -44, 18, 34, 2.1, [-0.06, 0.04], 14),
-    at('momiji', 24, 40, 20, 1.8, [0.04, 0.16], 16),
+    at('kaede', 24, 40, 20, 1.8, [0.04, 0.1], 16, true),
     at('konara', 44, 26, 40, 2.6, [0, 0.05], 17),
     // Cedars and a cypress where the lane comes round under the hill to the gate.
     at('sugi', 34, -50, 58, 0, [0.01, 0], 18),
@@ -139,11 +148,26 @@ function nearTrees (): Planting[] {
   ]
 }
 
+/** Where fallen leaves lie in the pond garden: on the moss, or afloat. */
+function pondLitter (x: number, z: number): number | null {
+  if (x < WEST_WALL.x0 + 0.3 || x > WEST_WALL.x1 - 0.3 || z < 7.1 || z > WEST_WALL.z1 - 0.3) { return null }
+  return pondSdf(x, z) < -0.05 ? WATER_Y + 0.004 : GARDEN_BOUNDS.y
+}
+
+/** The garden's own trees: the maple over the pond, the pine on its mound, the plum by the wicket gate. */
+function gardenPlantings (): GardenPlanting[] {
+  return [
+    { kind: 'momiji', x: MAPLE.x, y: MAPLE.y, z: MAPLE.z, h: 10, face: MAPLE.face, lean: { to: MAPLE.lean, by: 0.42 }, seed: 3, litter: pondLitter, info: 'momiji' },
+    { kind: 'matsu', x: PINE.x, y: PINE.y, z: PINE.z, h: 8.5, face: PINE.face, lean: { to: PINE.face + 1.2, by: 0.5 }, seed: 5, litter: pondLitter, info: 'matsu' },
+    { kind: 'ume', x: PLUM.x, y: PLUM.y, z: PLUM.z, h: 7, face: PLUM.face, lean: { to: PLUM.face - 0.8, by: 0.35 }, seed: 7, litter: pondLitter, info: 'ume' }
+  ]
+}
+
 /** Whether a tree can be seen from the room through its open screens (south, -x). */
 const seenFromRoom = (x: number, z: number) => x < -14 && Math.abs(z) < (-x) * 1.25 + 6
 
 /** The wood, tree by tree, on every hillside; trees along the stream and the edge of the meadow. */
-function plantWood (seed: number, nearList: Planting[]): Stand[] {
+function plantWood (seed: number, nearList: GardenPlanting[]): Stand[] {
   const r = makeRng(seed)
   const out: Stand[] = []
   const free = (x: number, z: number) => {
@@ -225,7 +249,8 @@ function groundY (x: number, z: number) {
   return rr < EDGE ? h : lerp(h, -90, smooth(EDGE, NEAR, rr))
 }
 
-export function buildLand (seed: number, wind: Wind): Land {
+export function buildLand (seed: number, assets: TreeAssets): Land {
+  const wind = assets.uniforms
   const g = new Group()
   g.name = 'land'
   const r = makeRng(seed)
@@ -684,8 +709,8 @@ export function buildLand (seed: number, wind: Wind): Land {
 
   // ------------------------------------------------------------ trees and the house
   const nearList = nearTrees()
-  const big: BigTrees = buildBigTrees(seed + 50, wind, shade, nearList, p => seenFromRoom(p.x, p.z))
-  g.add(big.group)
+  const garden: GardenTrees = buildGardenTrees(assets, [...gardenPlantings(), ...nearList])
+  g.add(garden.group)
   const wood = plantWood(seed + 51, nearList)
   const forest: Forest = buildForest(seed + 52, wind, shade, wood, [HX, HZ], s => seenFromRoom(s.x, s.z), s => Math.hypot(s.x - HX, s.z - HZ) < R_FINE)
   g.add(forest.group)
@@ -756,7 +781,7 @@ export function buildLand (seed: number, wind: Wind): Land {
     paintGround()
     laneU.uGrass.value.set(SEASON_GROUND[next].grass)
     forest.setSeason(next)
-    big.setSeason(next)
+    garden.setSeason(next)
     house.setSeason(next)
     // Snow on the far ridges in winter, a little paler.
     ridgeU.uRidge.value.set(next === 'winter' ? '#5a6464' : next === 'autumn' ? '#4a4a3c' : '#36453c')
@@ -793,7 +818,7 @@ export function buildLand (seed: number, wind: Wind): Land {
     mistU.uColor.value.copy(skyU.uHorizon.value).lerp(new Color('#ffffff'), 0.3)
     if (w) { mistU.uColor.value.lerp(skyU.uGreyCol.value, grey * 0.5) }
     mistU.uWarm.value.set('#ff9a50').multiplyScalar(0.35 * a * (1 - b) * (1 - grey))
-    big.setSun(v)
+    garden.setSun(v)
     house.setSun(v)
   }
   const setSun = (v: number) => { setLight(v) }
@@ -812,7 +837,7 @@ export function buildLand (seed: number, wind: Wind): Land {
       lieNow.snow = s.snow; lieNow.season = season
       groundU.uLie.value = s.snow
       forest.setSnow(s.snow)
-      big.setSnow(s.snow)
+      garden.setSnow(s.snow)
       house.setSnow(s.snow)
       ridgeU.uRidge.value.set(season === 'autumn' ? '#4a4a3c' : '#36453c').lerp(new Color('#5a6464'), season === 'winter' ? 0.4 + 0.6 * s.snow : s.snow)
     }
@@ -832,15 +857,16 @@ export function buildLand (seed: number, wind: Wind): Land {
       const room = next === 'room'
       groundGeo.setDrawRange(0, room ? southCols * N * 6 : Infinity)
       forest.setView(next)
-      big.setView(next)
+      garden.setView(next)
       house.setView(next)
     },
+    treeStats: () => garden.stats(),
     update (time: number, dt: number, camera: Camera) {
-      big.update(time, dt, camera)
+      garden.update(camera)
       house.update(time, dt)
     },
     dispose () {
-      forest.dispose(); big.dispose(); house.dispose()
+      forest.dispose(); garden.dispose(); house.dispose()
       for (const d of disposables) { d.dispose() }
       stones.dispose()
     }

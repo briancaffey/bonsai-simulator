@@ -17,6 +17,7 @@ import { woodSurface, plasterSurface } from './textures'
 import { heightAt, PLOT, GATE, SHELF } from './landform'
 import type { Season } from './species'
 import type { Wind } from './garden'
+import type { LandShade } from './landShade'
 
 export interface HouseShell {
   group: Group
@@ -150,7 +151,7 @@ function tiles (m: Mesher, o: Vector3, U: Vector3, V: Vector3, vMax: number, lo:
   return N
 }
 
-export function buildHouseShell (seed: number, wind: Wind): HouseShell {
+export function buildHouseShell (seed: number, wind: Wind, shade: LandShade): HouseShell {
   const g = new Group()
   g.name = 'house'
   const r = makeRng(seed)
@@ -462,6 +463,11 @@ export function buildHouseShell (seed: number, wind: Wind): HouseShell {
         .replace('#include <common>', '#include <common>\nuniform float uSnow;\nvarying float vUpW;')
         .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92, 0.93, 0.95), smoothstep(0.55, 0.9, vUpW) * uSnow);')
     }
+  }
+  // The land's light on everything: cloud shadows and the low sun's rim.
+  for (const m of Object.values(mats)) {
+    const before = m.onBeforeCompile.bind(m)
+    m.onBeforeCompile = (shader, renderer) => { before(shader, renderer); shade.apply(shader) }
   }
   const add = (m: Mesher, mat: Material, info: string) => {
     const mesh = new Mesh(keep(m.build()), mat)

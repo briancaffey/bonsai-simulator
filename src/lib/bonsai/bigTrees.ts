@@ -17,6 +17,7 @@ import { makeRng, rand, clamp, lerp, smooth, noise3, pworley2, pfbm2, type Rng }
 import { canvas, tex, normalFromHeight } from './textures'
 import type { Season } from './species'
 import type { Wind } from './garden'
+import type { LandShade } from './landShade'
 
 export type Kind = 'sugi' | 'hinoki' | 'akamatsu' | 'momiji' | 'yamazakura' | 'keyaki' | 'kaki' | 'konara'
 
@@ -221,7 +222,7 @@ const KINDS: Record<Kind, KindDef> = {
   akamatsu: { girth: 0.022, crownBase: 0.6, spread: 0.36, outline: t => Math.sqrt(Math.max(0, 1 - Math.pow(t * 2 - 0.85, 2))), limbs: 9, pitch: [0, 30], depth: 2, tipUp: 0.25, cell: 'pine', card: 0.085, density: 0.6, bark: '#5e4c42', barkHigh: '#b5653c', evergreen: true, flat: 0.4 },
   momiji: { girth: 0.035, crownBase: 0.25, spread: 0.5, outline: t => Math.sqrt(Math.max(0, 1 - Math.pow(t * 2 - 1, 2))) * (0.75 + 0.25 * t), limbs: 7, pitch: [15, 50], depth: 3, tipUp: 0.1, cell: 'maple', card: 0.1, density: 0.8, bark: '#7b7a68', evergreen: false },
   yamazakura: { girth: 0.035, crownBase: 0.3, spread: 0.5, outline: t => Math.sqrt(Math.max(0, 1 - Math.pow(t * 2 - 1, 2))), limbs: 6, pitch: [25, 55], depth: 3, tipUp: 0.05, cell: 'broad', card: 0.1, density: 0.75, bark: '#4c3a34', evergreen: false },
-  keyaki: { girth: 0.032, crownBase: 0.3, spread: 0.52, outline: t => Math.pow(Math.sin(Math.PI * Math.min(1, t * 0.9 + 0.1)), 0.7), limbs: 7, pitch: [55, 72], depth: 3, tipUp: -0.05, vase: 0.24, cell: 'broad', card: 0.085, density: 0.85, bark: '#8f8b80', evergreen: false },
+  keyaki: { girth: 0.04, crownBase: 0.3, spread: 0.52, outline: t => Math.pow(Math.sin(Math.PI * Math.min(1, t * 0.9 + 0.1)), 0.7), limbs: 7, pitch: [55, 72], depth: 3, tipUp: -0.05, vase: 0.24, cell: 'broad', card: 0.085, density: 0.85, bark: '#5c574f', evergreen: false },
   kaki: { girth: 0.04, crownBase: 0.28, spread: 0.48, outline: t => Math.sqrt(Math.max(0, 1 - Math.pow(t * 2 - 1, 2))), limbs: 6, pitch: [20, 45], depth: 3, tipUp: 0.05, cell: 'kaki', card: 0.12, density: 0.7, bark: '#3e3632', evergreen: false },
   konara: { girth: 0.03, crownBase: 0.3, spread: 0.45, outline: t => Math.sqrt(Math.max(0, 1 - Math.pow(t * 2 - 1, 2))), limbs: 7, pitch: [25, 55], depth: 3, tipUp: 0.05, cell: 'broad', card: 0.1, density: 0.75, bark: '#77746a', evergreen: false }
 }
@@ -229,28 +230,28 @@ const KINDS: Record<Kind, KindDef> = {
 /** How a kind looks in a season: leaf colours, which cell, how much of the crown is still in leaf. */
 interface Dress { cell: Cell, colors: string[], leaf: number, twigs: number }
 const DRESS: Record<Kind, Record<Season, Dress>> = {
-  sugi: { spring: { cell: 'sugi', colors: ['#4f6c38', '#3c5a2c'], leaf: 1, twigs: 0 }, summer: { cell: 'sugi', colors: ['#3b5a2b', '#2f4a25'], leaf: 1, twigs: 0 }, autumn: { cell: 'sugi', colors: ['#40592e', '#4a5a2e'], leaf: 1, twigs: 0 }, winter: { cell: 'sugi', colors: ['#6a5c36', '#5a5232'], leaf: 1, twigs: 0 } },
-  hinoki: { spring: { cell: 'hinoki', colors: ['#4c6e3a', '#3e5e32'], leaf: 1, twigs: 0 }, summer: { cell: 'hinoki', colors: ['#3e6232', '#33542c'], leaf: 1, twigs: 0 }, autumn: { cell: 'hinoki', colors: ['#3e5e32', '#46603a'], leaf: 1, twigs: 0 }, winter: { cell: 'hinoki', colors: ['#4e5a36', '#465434'], leaf: 1, twigs: 0 } },
+  sugi: { spring: { cell: 'sugi', colors: ['#34483a', '#2c4032'], leaf: 1, twigs: 0 }, summer: { cell: 'sugi', colors: ['#2c4034', '#25382d'], leaf: 1, twigs: 0 }, autumn: { cell: 'sugi', colors: ['#2e4234', '#354433'], leaf: 1, twigs: 0 }, winter: { cell: 'sugi', colors: ['#444a36', '#3c4432'], leaf: 1, twigs: 0 } },
+  hinoki: { spring: { cell: 'hinoki', colors: ['#3a5238', '#324a32'], leaf: 1, twigs: 0 }, summer: { cell: 'hinoki', colors: ['#324a32', '#2b422d'], leaf: 1, twigs: 0 }, autumn: { cell: 'hinoki', colors: ['#324a32', '#3a4c34'], leaf: 1, twigs: 0 }, winter: { cell: 'hinoki', colors: ['#3e4a34', '#384432'], leaf: 1, twigs: 0 } },
   akamatsu: { spring: { cell: 'pine', colors: ['#5d7a40', '#4a6a36'], leaf: 1, twigs: 0 }, summer: { cell: 'pine', colors: ['#4a6a36', '#3e5e30'], leaf: 1, twigs: 0 }, autumn: { cell: 'pine', colors: ['#4c6836', '#56683a'], leaf: 1, twigs: 0 }, winter: { cell: 'pine', colors: ['#53653a', '#4a5e36'], leaf: 1, twigs: 0 } },
   momiji: { spring: { cell: 'maple', colors: ['#a6c25a', '#c0b45a', '#9a4a3a'], leaf: 0.85, twigs: 0 }, summer: { cell: 'maple', colors: ['#5a8436', '#4a7430'], leaf: 1, twigs: 0 }, autumn: { cell: 'maple', colors: ['#c2321c', '#d4521e', '#e08a28', '#a82418'], leaf: 0.85, twigs: 0 }, winter: { cell: 'twig', colors: ['#5a4c46'], leaf: 0, twigs: 1 } },
   yamazakura: { spring: { cell: 'blossom', colors: ['#f6e6e8', '#f2d8de', '#e8c8d0', '#8a5a3e'], leaf: 0.9, twigs: 0 }, summer: { cell: 'broad', colors: ['#4c7030', '#557a36'], leaf: 1, twigs: 0 }, autumn: { cell: 'broad', colors: ['#c4602c', '#d8923a', '#a8402a'], leaf: 0.55, twigs: 0.5 }, winter: { cell: 'twig', colors: ['#4a3c3a'], leaf: 0, twigs: 1 } },
-  keyaki: { spring: { cell: 'broad', colors: ['#b2c866', '#9cba56'], leaf: 0.9, twigs: 0 }, summer: { cell: 'broad', colors: ['#537a32', '#5c843a'], leaf: 1, twigs: 0 }, autumn: { cell: 'broad', colors: ['#b4662a', '#c88a3a', '#9c5228', '#c0a040'], leaf: 0.8, twigs: 0.3 }, winter: { cell: 'twig', colors: ['#6a625a'], leaf: 0, twigs: 1 } },
+  keyaki: { spring: { cell: 'broad', colors: ['#9aae5c', '#8aa052'], leaf: 0.9, twigs: 0 }, summer: { cell: 'broad', colors: ['#4e6a32', '#567238'], leaf: 1, twigs: 0 }, autumn: { cell: 'broad', colors: ['#b4662a', '#c88a3a', '#9c5228', '#c0a040'], leaf: 0.8, twigs: 0.3 }, winter: { cell: 'twig', colors: ['#6a625a'], leaf: 0, twigs: 1 } },
   kaki: { spring: { cell: 'kaki', colors: ['#9cbc4e', '#88ac44'], leaf: 0.9, twigs: 0 }, summer: { cell: 'kaki', colors: ['#3e6a2a', '#487430'], leaf: 1, twigs: 0 }, autumn: { cell: 'kaki', colors: ['#c8481e', '#d8782a', '#a83a1c'], leaf: 0.4, twigs: 0.7 }, winter: { cell: 'twig', colors: ['#3a3230'], leaf: 0, twigs: 1 } },
-  konara: { spring: { cell: 'broad', colors: ['#a8c060', '#b6c46a'], leaf: 0.9, twigs: 0 }, summer: { cell: 'broad', colors: ['#4e7230', '#587a36'], leaf: 1, twigs: 0 }, autumn: { cell: 'broad', colors: ['#a8782e', '#b88c3c', '#8a5a2a'], leaf: 0.85, twigs: 0 }, winter: { cell: 'twig', colors: ['#6a5a4a'], leaf: 0, twigs: 1 } }
+  konara: { spring: { cell: 'broad', colors: ['#9aac5e', '#a6b266'], leaf: 0.9, twigs: 0 }, summer: { cell: 'broad', colors: ['#4c6830', '#566f36'], leaf: 1, twigs: 0 }, autumn: { cell: 'broad', colors: ['#a8782e', '#b88c3c', '#8a5a2a'], leaf: 0.85, twigs: 0 }, winter: { cell: 'twig', colors: ['#6a5a4a'], leaf: 0, twigs: 1 } }
 }
 
 /** The far families, and the colours of each kind in them by season. */
 const FAR_FAMILY: Record<Kind, 'column' | 'umbrella' | 'dome'> = { sugi: 'column', hinoki: 'column', akamatsu: 'umbrella', momiji: 'dome', yamazakura: 'dome', keyaki: 'dome', kaki: 'dome', konara: 'dome' }
 const FAR_DRESS: Record<Kind, Record<Season, [string, string, number]>> = {
   // colour, second colour, how bare (0 in full leaf, 1 bare)
-  sugi: { spring: ['#304625', '#283e20', 0], summer: ['#24391d', '#20331a', 0], autumn: ['#283b1f', '#2d3c20', 0], winter: ['#413e23', '#393922', 0] },
-  hinoki: { spring: ['#304928', '#2a4123', 0], summer: ['#283f22', '#23391f', 0], autumn: ['#2a3f23', '#2e4125', 0], winter: ['#353e23', '#303b23', 0] },
-  akamatsu: { spring: ['#3b522b', '#354a2d', 0], summer: ['#304927', '#2d4323', 0], autumn: ['#314627', '#384728', 0], winter: ['#364428', '#314123', 0] },
-  momiji: { spring: ['#768c46', '#7f8a46', 0], summer: ['#395725', '#3f5d28', 0], autumn: ['#8f2a17', '#9f461a', 0.1], winter: ['#463c39', '#3c3533', 1] },
-  yamazakura: { spring: ['#a89a94', '#8f8e78', 0], summer: ['#395525', '#405c28', 0], autumn: ['#955123', '#8f4622', 0.3], winter: ['#3c3331', '#362d2b', 1] },
-  keyaki: { spring: ['#7e9249', '#738943', 0], summer: ['#3c5825', '#435f28', 0], autumn: ['#895122', '#834a20', 0.15], winter: ['#524c47', '#49443f', 1] },
-  kaki: { spring: ['#738c3c', '#6a8338', 0], summer: ['#2e4e1f', '#355723', 0], autumn: ['#953b18', '#8f461d', 0.5], winter: ['#312a28', '#2d2725', 1] },
-  konara: { spring: ['#81944c', '#899551', 0], summer: ['#395423', '#3f5a27', 0], autumn: ['#7e5f28', '#896b31', 0.1], winter: ['#5c4c3b', '#544636', 0.85] }
+  sugi: { spring: ['#22302a', '#1d2b25', 0], summer: ['#1c2924', '#18241f', 0], autumn: ['#1e2a24', '#232c23', 0], winter: ['#2a2f26', '#262b24', 0] },
+  hinoki: { spring: ['#263529', '#213026', 0], summer: ['#203026', '#1c2b22', 0], autumn: ['#213026', '#253126', 0], winter: ['#2a3227', '#263025', 0] },
+  akamatsu: { spring: ['#34442c', '#2f3f2a', 0], summer: ['#2e3d27', '#2a3925', 0], autumn: ['#2f3e28', '#334028', 0], winter: ['#323e2a', '#2e3a27', 0] },
+  momiji: { spring: ['#7c7f45', '#86703e', 0], summer: ['#46572d', '#4d5e31', 0], autumn: ['#9c2f1c', '#b4521f', 0.1], winter: ['#5a4f48', '#51473f', 1] },
+  yamazakura: { spring: ['#e2cdd0', '#d6bcc0', 0], summer: ['#47572e', '#4f6033', 0], autumn: ['#9a5426', '#8c4a24', 0.3], winter: ['#5a4d47', '#52463f', 1] },
+  keyaki: { spring: ['#78874a', '#6d7d43', 0], summer: ['#4b5d31', '#536536', 0], autumn: ['#9a6228', '#8a5524', 0.15], winter: ['#6a6058', '#5f564e', 1] },
+  kaki: { spring: ['#6f8240', '#66793b', 0], summer: ['#3c5029', '#44582d', 0], autumn: ['#983c1a', '#8f481e', 0.5], winter: ['#4a3f3a', '#433935', 1] },
+  konara: { spring: ['#7f8a4c', '#889050', 0], summer: ['#4d5c31', '#576536', 0], autumn: ['#8a6a34', '#7a5e30', 0.1], winter: ['#6c5d4e', '#625447', 0.9] }
 }
 
 // ---------------------------------------------------------------- near trees
@@ -389,7 +390,7 @@ function grow (t: Planting, r: Rng, into: Grown) {
       const dir = new Vector3(Math.cos(a) * Math.cos(pitch) + lean.x, Math.sin(pitch), Math.sin(a) * Math.cos(pitch) + lean.z)
       const L = (H - trunkTop) * rand(r, 0.85, 1.05) / Math.sin(pitch)
       const lim = path(top.clone().addScaledVector(dir, -R0 * 0.3), dir, L, 6, -0.25, 0.08, i * 31 + 5)
-      const rad = R0 * 0.75 / Math.sqrt(n) * rand(r, 1.0, 1.4)
+      const rad = R0 * 1.0 / Math.sqrt(n) * rand(r, 1.1, 1.4)
       skin(lim, rad, rad * 0.15, 6)
       branch(lim, rad, 1, i * 17)
     }
@@ -423,17 +424,29 @@ function grow (t: Planting, r: Rng, into: Grown) {
 
 // ---------------------------------------------------------------- far trees
 
-/** One unit tall; trunk below, foliage above. Vertex colours carry the shade inside the crown. */
+/**
+ * One unit tall; trunk below, foliage above. Vertex colours carry the light
+ * inside the crown: each tier or lobe lit on top and dark underneath.
+ */
 function farGeometry (family: 'column' | 'umbrella' | 'dome', seed: number): BufferGeometry {
-  const pos: number[] = []; const col: number[] = []; const idx: number[] = []
-  const ring = (rings: Array<[number, number, number]>, sides: number, rot = 0) => {
-    // rings: [y, radius, shade]
+  const pos: number[] = []; const col: number[] = []; const nor: number[] = []; const idx: number[] = []
+  const r = makeRng(seed)
+  /** Rings joined into a band: [y, radius, shade], the normal of each vertex given. */
+  const ring = (rings: Array<[number, number, number]>, sides: number, rot = 0, cx = 0, cz = 0) => {
     const start = pos.length / 3
-    for (const [y, rad, shade] of rings) {
+    for (let k = 0; k < rings.length; k++) {
+      const [y, rad, shade] = rings[k] as [number, number, number]
+      const prev = rings[Math.max(0, k - 1)] as [number, number, number]; const next = rings[Math.min(rings.length - 1, k + 1)] as [number, number, number]
+      // The slope here, for a normal across the band.
+      const dy = next[0] - prev[0]; const dr = next[1] - prev[1]
       for (let j = 0; j < sides; j++) {
-        const a = j / sides * TAU + rot + (rad > 0.05 ? 0.25 * Math.sin(y * 40 + j) : 0)
-        const w = 1 + 0.12 * noise3(Math.cos(a) * 2, y * 6, Math.sin(a) * 2, seed)
-        pos.push(Math.cos(a) * rad * w, y, Math.sin(a) * rad * w)
+        const a = j / sides * TAU + rot
+        const w = 1 + (rad > 0.02 ? 0.16 * noise3(Math.cos(a) * 2, y * 9, Math.sin(a) * 2, seed) : 0)
+        pos.push(cx + Math.cos(a) * rad * w, y, cz + Math.sin(a) * rad * w)
+        v3.set(Math.cos(a) * dy, -dr, Math.sin(a) * dy)
+        if (v3.lengthSq() < 1e-8) { v3.set(0, 1, 0) }
+        v3.normalize()
+        nor.push(v3.x, v3.y, v3.z)
         col.push(shade, shade, shade)
       }
     }
@@ -444,49 +457,69 @@ function farGeometry (family: 'column' | 'umbrella' | 'dome', seed: number): Buf
       }
     }
   }
-  if (family === 'column') {
-    ring([[-0.05, 0.011, 0.18], [0.5, 0.008, 0.22]], 3)
-    // Three drooping tiers to a spire.
-    const tiers: Array<[number, number, number]> = [[0.36, 0.0, 0.25]]
-    for (let i = 0; i < 3; i++) {
-      const y0 = 0.4 + i * 0.19; const R = 0.105 * Math.pow(1 - (y0 - 0.4) / 0.62, 0.8)
-      tiers.push([y0, R, 0.45 + i * 0.12], [y0 + 0.16, R * 0.62, 0.8 + i * 0.06])
-    }
-    tiers.push([1, 0, 1])
-    ring(tiers, 5)
-  } else if (family === 'umbrella') {
-    ring([[-0.05, 0.016, 0.25], [0.72, 0.008, 0.3]], 3)
-    ring([[0.6, 0.0, 0.4], [0.66, 0.2, 0.55], [0.78, 0.26, 0.8], [0.9, 0.17, 0.95], [0.96, 0.0, 1]], 6)
-  } else {
-    ring([[-0.05, 0.03, 0.25], [0.42, 0.018, 0.3]], 3)
+  /** A lobe of foliage: a lumpy ball lit from above, its normals between its own and the crown's. */
+  const lobe = (c: Vector3, rx: number, ry: number, mid: Vector3, light: number) => {
     const ico = new IcosahedronGeometry(1, 1)
     const p = ico.getAttribute('position')
-    const v = new Vector3()
+    const v = new Vector3(); const n = new Vector3(); const o = new Vector3()
     const start = pos.length / 3
+    const s0 = r() * 50
     for (let i = 0; i < p.count; i++) {
       v.fromBufferAttribute(p, i)
-      const n = 1 + 0.22 * noise3(v.x * 1.7, v.y * 1.7, v.z * 1.7, seed)
-      const y = 0.64 + v.y * 0.3 * n
-      pos.push(v.x * 0.34 * n, Math.max(0.38, y), v.z * 0.34 * n)
-      const shade = 0.35 + 0.65 * smooth(-0.9, 0.9, v.y)
+      const bump = 1 + 0.2 * noise3(v.x * 1.9 + s0, v.y * 1.9, v.z * 1.9, seed)
+      const x = c.x + v.x * rx * bump; const y = c.y + v.y * ry * bump; const z = c.z + v.z * rx * bump
+      pos.push(x, Math.max(0.3, y), z)
+      n.set(v.x / rx, v.y / ry, v.z / rx).normalize()
+      o.set(x - mid.x, (y - mid.y) * 1.3, z - mid.z).normalize()
+      n.lerp(o, 0.45).normalize()
+      nor.push(n.x, n.y, n.z)
+      const shade = light * (0.32 + 0.68 * smooth(-0.85, 0.75, v.y))
       col.push(shade, shade, shade)
     }
     for (let i = 0; i < p.count; i++) { idx.push(start + i) }
     ico.dispose()
   }
+  if (family === 'column') {
+    // Cedar: a narrow spire of drooping tiers on a straight bole.
+    ring([[-0.05, 0.012, 0.16], [0.5, 0.008, 0.2]], 3)
+    const tiers = 8
+    for (let i = 0; i < tiers; i++) {
+      const t = i / tiers
+      const top = 0.36 + t * 0.62; const bot = top - 0.13
+      const R = 0.012 + 0.095 * Math.pow(1 - t, 0.85) * rand(r, 0.85, 1.12)
+      const lit = 0.55 + 0.45 * t
+      ring([[bot - 0.01, 0.004, 0.18 * lit], [bot, R, 0.45 * lit], [top - (top - bot) * 0.55, R * 0.62, 0.85 * lit], [top, 0.004, lit]], 6, rand(r, 0, TAU))
+    }
+    ring([[0.97, 0.008, 1], [1.02, 0.0, 1]], 3)
+  } else if (family === 'umbrella') {
+    // Pine: a bare red bole and a few flat, layered pads of needles.
+    ring([[-0.05, 0.016, 0.25], [0.78, 0.008, 0.3]], 3)
+    const mid = new Vector3(0, 0.82, 0)
+    const n = 5
+    for (let i = 0; i < n; i++) {
+      const a = i / n * TAU + rand(r, -0.4, 0.4)
+      const d = i === 0 ? 0 : rand(r, 0.1, 0.2)
+      lobe(new Vector3(Math.cos(a) * d, rand(r, 0.72, 0.9), Math.sin(a) * d), rand(r, 0.1, 0.15), rand(r, 0.04, 0.06), mid, rand(r, 0.85, 1.05))
+    }
+  } else {
+    // Broadleaf: one crown of several overlapping lobes, irregular, as wide as it is tall.
+    ring([[-0.05, 0.028, 0.22], [0.36, 0.016, 0.28]], 3)
+    const mid = new Vector3(0, 0.6, 0)
+    lobe(new Vector3(0, 0.6, 0), 0.2, 0.18, mid, 0.85)
+    const n = 7
+    for (let i = 0; i < n; i++) {
+      const a = i / n * TAU + rand(r, -0.35, 0.35)
+      const d = rand(r, 0.13, 0.22)
+      const y = rand(r, 0.5, 0.78)
+      lobe(new Vector3(Math.cos(a) * d, y, Math.sin(a) * d), rand(r, 0.1, 0.15), rand(r, 0.08, 0.12), mid, lerp(0.8, 1.05, (y - 0.5) / 0.28))
+    }
+    lobe(new Vector3(rand(r, -0.05, 0.05), 0.84, rand(r, -0.05, 0.05)), 0.12, 0.09, mid, 1.08)
+  }
   const geo = new BufferGeometry()
   geo.setAttribute('position', new Float32BufferAttribute(pos, 3))
+  geo.setAttribute('normal', new Float32BufferAttribute(nor, 3))
   geo.setAttribute('color', new Float32BufferAttribute(col, 3))
   geo.setIndex(idx)
-  geo.computeVertexNormals()
-  // A dome's normals point out from its middle: it lights like a crown, not a faceted stone.
-  if (family !== 'column') {
-    const n = geo.getAttribute('normal'); const pp = geo.getAttribute('position')
-    for (let i = 0; i < n.count; i++) {
-      v3.set(pp.getX(i), pp.getY(i) - (family === 'dome' ? 0.64 : 0.8), pp.getZ(i)).normalize()
-      if (pp.getY(i) > 0.37) { n.setXYZ(i, v3.x, v3.y, v3.z) }
-    }
-  }
   return geo
 }
 const v3 = new Vector3()
@@ -514,7 +547,7 @@ function hook (u: Wind, extra: Record<string, IUniform>) {
 
 // ---------------------------------------------------------------- build
 
-export function buildBigTrees (seed: number, wind: Wind, nearAll: Planting[], far: Planting[], south: (p: Planting) => boolean): BigTrees {
+export function buildBigTrees (seed: number, wind: Wind, shade: LandShade, nearAll: Planting[], far: Planting[], south: (p: Planting) => boolean): BigTrees {
   // Those that can be seen from the room come first, so the room can draw just them.
   const near = [...nearAll].sort((a, b) => Number(south(b)) - Number(south(a)))
   const nearSouth = near.filter(south).length
@@ -525,7 +558,6 @@ export function buildBigTrees (seed: number, wind: Wind, nearAll: Planting[], fa
   const r = makeRng(seed)
   const col = new Color()
   const uSnow = { value: 0 }
-  const uBare = { value: 0 }
 
   // ------------------------------------------------------------ near wood
   const grown: Grown & { idx: number[] } = { pos: [], nor: [], uv: [], col: [], base: [], clumps: [], fruit: [], idx: [] }
@@ -555,7 +587,7 @@ export function buildBigTrees (seed: number, wind: Wind, nearAll: Planting[], fa
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + WIND_VERT + '\nvUp = normal.y;')
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform float uSnow;\nvarying float vUp;')
-      .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb * 1.6, vec3(0.9), smoothstep(0.55, 0.85, vUp) * uSnow);')
+      .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb * 1.05, vec3(0.9), smoothstep(0.55, 0.85, vUp) * uSnow);')
   }
   const wood = new Mesh(woodGeo, woodMat)
   wood.userData.info = 'bigtree'
@@ -646,15 +678,15 @@ export function buildBigTrees (seed: number, wind: Wind, nearAll: Planting[], fa
   const families = ['column', 'umbrella', 'dome'] as const
   const farMat = keep(new MeshLambertMaterial({ vertexColors: true }))
   farMat.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, hook(wind, { uSnow, uBare }))
+    Object.assign(shader.uniforms, hook(wind, { uSnow }))
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aBareness;\nattribute float aClump;\nuniform float uTime;\nuniform float uBreeze;\nvarying vec3 vLocal;\nvarying float vBare;\nvarying float vUp;\nvarying vec3 vI0; varying vec3 vI1; varying vec3 vI2;')
+      .replace('#include <common>', '#include <common>\nattribute float aBareness;\nuniform float uTime;\nuniform float uBreeze;\nvarying vec3 vLeaf;\nvarying float vBare;\nvarying float vUp;')
       .replace('#include <begin_vertex>', [
         '#include <begin_vertex>',
-        'vLocal = position * aClump + instanceMatrix[3].xyz * 0.071;',
-        'vBare = aBareness * step(0.37, position.y);',
-        'vUp = normal.y;',
-        'vI0 = normalize(instanceMatrix[0].xyz); vI1 = normalize(instanceMatrix[1].xyz); vI2 = normalize(instanceMatrix[2].xyz);',
+        // Leaf-scale texture in world units, so every tree has the same grain.
+        'vLeaf = (instanceMatrix * vec4(position, 1.0)).xyz * 0.85;',
+        'vBare = aBareness * step(0.3, position.y);',
+        'vUp = (instanceMatrix * vec4(normal, 0.0)).y;',
         'float fsw = position.y * position.y * 0.02 * uBreeze;',
         'float fph = instanceMatrix[3].x * 0.05 + instanceMatrix[3].z * 0.04;',
         'transformed.x += sin(uTime * 0.5 + fph) * fsw; transformed.z += cos(uTime * 0.43 + fph) * fsw * 0.7;'
@@ -663,60 +695,42 @@ export function buildBigTrees (seed: number, wind: Wind, nearAll: Planting[], fa
       .replace('#include <common>', [
         '#include <common>',
         'uniform float uSnow;',
-        'varying vec3 vLocal; varying float vBare; varying float vUp;',
-        'varying vec3 vI0; varying vec3 vI1; varying vec3 vI2;',
+        'varying vec3 vLeaf; varying float vBare; varying float vUp;',
         'float fh(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }',
         'float fn(vec3 p) { vec3 i = floor(p); vec3 f = fract(p); f = f * f * (3.0 - 2.0 * f);',
         '  return mix(mix(mix(fh(i), fh(i + vec3(1,0,0)), f.x), mix(fh(i + vec3(0,1,0)), fh(i + vec3(1,1,0)), f.x), f.y),',
-        '             mix(mix(fh(i + vec3(0,0,1)), fh(i + vec3(1,0,1)), f.x), mix(fh(i + vec3(0,1,1)), fh(i + vec3(1,1,1)), f.x), f.y), f.z); }',
-        // The nearest clump of foliage: its middle, and how far this point is from it.
-        // Soft: the directions to nearby clumps are blended, so they swell into each other.
-        'vec4 clumpAt(vec3 p) {',
-        '  vec3 i = floor(p); vec3 o0 = step(0.5, fract(p)) - 1.0; float best = 9.0; vec3 dir = vec3(0.0); float wsum = 0.0;',
-        '  for (int x = 0; x < 2; x++) for (int y = 0; y < 2; y++) for (int z = 0; z < 2; z++) {',
-        '    vec3 c = i + o0 + vec3(float(x), float(y), float(z));',
-        '    vec3 pt = c + 0.2 + 0.6 * vec3(fh(c), fh(c + 17.1), fh(c + 31.7));',
-        '    vec3 v = p - pt; float d = length(v); best = min(best, d);',
-        '    float w = exp(-9.0 * d * d); dir += v * w; wsum += w;',
-        '  }',
-        '  return vec4(dir / max(wsum, 1e-4), best);',
-        '}'
+        '             mix(mix(fh(i + vec3(0,0,1)), fh(i + vec3(1,0,1)), f.x), mix(fh(i + vec3(0,1,1)), fh(i + vec3(1,1,1)), f.x), f.y), f.z); }'
       ].join('\n'))
       .replace('#include <color_fragment>', [
         '#include <color_fragment>',
-        'vec4 cl = clumpAt(vLocal);',
-        'float fine = fn(vLocal * 3.7);',
-        // Each clump is lit like a small dome, darker where clumps meet.
-        'diffuseColor.rgb *= mix(0.5, 1.0, smoothstep(0.8, 0.2, cl.w)) * (0.7 + 0.6 * fine);',
-        // A bare crown is a haze of twigs: most of it gone, the rest grey-brown.
-        'if (vBare > 0.01 && fn(vLocal * 2.3 + 5.0) * 0.6 + fine * 0.4 < vBare * 0.66) discard;',
-        // Snow on the tops of the evergreens.
-        'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.88, 0.9, 0.93), smoothstep(0.3, 0.8, vUp) * smoothstep(0.55, 0.85, fine + 0.3 * (1.0 - cl.w)) * uSnow * (1.0 - vBare));'
+        'float fine = fn(vLeaf) * 0.6 + fn(vLeaf * 2.7 + 3.1) * 0.4;',
+        // Sprays of leaves: light tips, dark holes between them.
+        'diffuseColor.rgb *= 0.72 + 0.5 * fine;',
+        // A bare crown is a haze of twigs over the ground: most of it gone, the rest grey-brown.
+        'if (vBare > 0.01 && fn(vLeaf * 1.9 + 5.0) * 0.7 + fine * 0.3 < 0.3 + 0.48 * vBare) discard;',
+        // Snow lying on the tops of the evergreen tiers.
+        'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.88, 0.92), smoothstep(0.35, 0.8, vUp) * smoothstep(0.4, 0.7, fine) * uSnow * (1.0 - vBare));'
       ].join('\n'))
       .replace('#include <normal_fragment_maps>', [
         '#include <normal_fragment_maps>',
-        'vec3 cnl = normalize(cl.xyz + vec3(0.0, 0.08, 0.0));',
-        'vec3 cnw = normalize(vI0 * cnl.x + vI1 * cnl.y + vI2 * cnl.z);',
-        'normal = normalize(normal * 0.6 + (viewMatrix * vec4(cnw, 0.0)).xyz * 0.8);',
-        // Ragged edges: near the outline the gaps between clumps let the sky through.
-        'if (abs(dot(nonPerturbedNormal, normalize(vViewPosition))) < 0.42 && cl.w > 0.42 && vBare < 0.5) discard;'
+        // Ragged edges: near the outline the gaps between sprays let the sky through.
+        'if (abs(dot(nonPerturbedNormal, normalize(vViewPosition))) < 0.22 && fine < 0.42 && vBare < 0.5) discard;'
       ].join('\n'))
   }
-  // From above, the trees right in front of the camera dissolve rather than fill the view.
+  // From above, nothing right against the lens.
   const uFade = { value: 0 }
   for (const m of [woodMat, leafMat, farMat]) {
     const before = m.onBeforeCompile.bind(m)
     m.onBeforeCompile = (shader, renderer) => {
       before(shader, renderer)
+      shade.apply(shader)
       shader.uniforms.uFade = uFade
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', '#include <common>\nuniform float uFade;')
         .replace('#include <clipping_planes_fragment>', [
           '#include <clipping_planes_fragment>',
-          'if (uFade > 0.0) {',
-          '  float dither = fract(dot(gl_FragCoord.xy, vec2(0.0671, 0.5831)) * 52.98);',
-          '  if (length(vViewPosition) < uFade * (0.55 + 0.45 * dither)) discard;',
-          '}'
+          // Never seen from inside: the camera is kept out of the crowns, and if it is ever in one, that one is not drawn.
+          'if (length(vViewPosition) < uFade) discard;'
         ].join('\n'))
     }
   }
@@ -729,13 +743,11 @@ export function buildBigTrees (seed: number, wind: Wind, nearAll: Planting[], fa
     const geo = keep(farGeometry(fam, seed + families.indexOf(fam)))
     const bare = new Float32Array(Math.max(1, list.length))
     geo.setAttribute('aBareness', new InstancedBufferAttribute(bare, 1))
-    // Clumps per unit of the tree's height: fine tufts on a cedar, big billows on a broadleaf.
-    geo.setAttribute('aClump', new Float32BufferAttribute(new Float32Array(geo.getAttribute('position').count).fill(fam === 'column' ? 18 : fam === 'umbrella' ? 8 : 4.5), 1))
     const mesh = keep(new InstancedMesh(geo, farMat, Math.max(1, list.length)))
     list.forEach((p, i) => {
       q.setFromAxisAngle(new Vector3(0, 1, 0), p.yaw)
       if (p.lean) { q.premultiply(new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), new Vector3(p.lean[0], 1, p.lean[1]).normalize())) }
-      const wide = fam === 'column' ? 1 : rand(r, 0.85, 1.2)
+      const wide = fam === 'column' ? rand(r, 0.9, 1.1) : rand(r, 0.85, 1.25)
       mesh.setMatrixAt(i, m4.compose(new Vector3(p.x, p.y, p.z), q, s3.set(p.h * wide, p.h, p.h * wide)))
     })
     mesh.count = list.length
@@ -774,7 +786,12 @@ export function buildBigTrees (seed: number, wind: Wind, nearAll: Planting[], fa
       const fr = makeRng(seed + 99)
       f.list.forEach((p, i) => {
         const [a, b, bareness] = FAR_DRESS[p.kind][season]
-        col.set(a).lerp(new Color(b), fr()).multiplyScalar(rand(fr, 0.82, 1.12))
+        col.set(a).lerp(new Color(b), fr()).multiplyScalar(rand(fr, 0.85, 1.12))
+        // A few crowns lighter and a few bronze among the broadleaves.
+        const accent = fr()
+        if (!KINDS[p.kind].evergreen && bareness < 0.5) {
+          if (accent < 0.08) { col.lerp(new Color('#9aa25a'), 0.35) } else if (accent < 0.14) { col.lerp(new Color('#7a6234'), 0.4) }
+        }
         f.mesh.setColorAt(i, col)
         f.bare[i] = bareness
       })
@@ -794,7 +811,7 @@ export function buildBigTrees (seed: number, wind: Wind, nearAll: Planting[], fa
       for (const f of farMeshes) { f.mesh.count = room ? f.nSouth : f.list.length }
       woodGeo.setDrawRange(0, room ? southIdx : Infinity)
       leaves.count = room ? southClumps : grown.clumps.length
-      uFade.value = view === 'aerial' ? 34 : 0
+      uFade.value = view === 'aerial' ? 6 : 0
     },
     update () {},
     dispose () { for (const d of disposables) { d.dispose() } }

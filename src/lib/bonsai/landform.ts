@@ -5,7 +5,7 @@
 // here is plain numbers, so the trees, the house and the camera can all ask
 // how high the ground is at a point without touching the scene.
 
-import { clamp, lerp, smooth, noise3, fbm3 } from './rng'
+import { clamp, lerp, smooth, noise3, fbm3, hash3 } from './rng'
 
 /** Ground level round the house, as in the garden. */
 export const SHELF = -1.35
@@ -108,8 +108,8 @@ function side (d: number): number {
 
 /** Old rice terraces: on the valley floor south of the house, along both banks. */
 export function terraceMask (x: number, z: number, d: number): number {
-  const along = smooth(-182, -150, x) * (1 - smooth(-40, -22, x))
-  const across = smooth(5, 9, d) * (1 - smooth(34, 52, d))
+  const along = smooth(-290, -250, x) * (1 - smooth(-40, -22, x))
+  const across = smooth(5, 9, d) * (1 - smooth(44, 66, d))
   return along * across * (0.75 + 0.25 * noise3(x / 40, 3, z / 40, SEED))
 }
 
@@ -196,16 +196,29 @@ export function cover (x: number, z: number, h: number): { cedar: number, broad:
   const tm = terraceMask(x, z, st.d)
   const lane = 1 - smooth(1.3, 2.2, ln.d)
   const stream = 1 - smooth(2.2, 4.5, st.d)
-  // Clearings: the shelf, the terraces, a strip along the lane, the stream bed.
-  const clear = Math.max(1 - smooth(11, 24, out), smooth(0.2, 0.5, tm), 1 - smooth(2.5, 5.5, ln.d), 1 - smooth(3, 5, st.d))
+  // The valley floor below the house, down to the south-west, is open: old
+  // fields gone to meadow, with a few trees along the water.
+  const floor = (1 - smooth(34, 62, st.d)) * smooth(-14, -44, x) * (0.75 + 0.35 * noise3(x / 60, 2.2, z / 60, SEED + 4))
+  // Clearings: the shelf and the ground round it, the terraces and the floor, a strip along the lane, the stream bed.
+  const clear = Math.max(1 - smooth(16, 34, out), smooth(0.2, 0.5, tm), smooth(0.45, 0.7, floor), 1 - smooth(2.5, 5.5, ln.d), 1 - smooth(3, 5, st.d))
   // Round the house the trees stand apart, in grass; the forest closes in further off.
-  const wood = (1 - clear) * lerp(0.45, 1, smooth(20, 55, out))
-  // Broadleaf along the stream and in patches on the slopes; the rest planted cedar.
-  const patch = fbm3(x / 70, 7.5, z / 70, 3, SEED + 11)
-  const nearStream = 1 - smooth(14, 30, st.d)
-  const nearHouse = 1 - smooth(30, 52, out)
-  const broadShare = clamp(Math.max(nearStream, nearHouse, smooth(0.08, 0.3, patch)) + 0.15 * (h > 40 ? 1 : 0))
+  const wood = (1 - clear) * lerp(0.2, 1, smooth(34, 80, out))
+  // Planted cedar in parcels with straight edges, broadleaf along the stream,
+  // near the house, on the ridge tops and in the parcels that were never planted.
+  const broadShare = clamp(Math.max(1 - smooth(14, 30, st.d), 1 - smooth(34, 60, out), 1 - parcel(x, z), smooth(70, 110, h)))
   return { cedar: wood * (1 - broadShare), broad: wood * broadShare, open: clear, lane, stream, plot }
+}
+
+/**
+ * Whether a parcel of hillside was planted with cedar (1) or left to the wood
+ * (0). Parcels are rectangles of a few dozen metres, turned to follow the
+ * slope roughly, so a plantation meets the broadleaf wood along straight lines.
+ */
+export function parcel (x: number, z: number): number {
+  const a = 0.6 + 0.9 * noise3(x / 500, 1.7, z / 500, SEED + 21)
+  const c = Math.cos(a); const s = Math.sin(a)
+  const u = (x * c + z * s) / 74; const v = (-x * s + z * c) / 46
+  return hash3(Math.floor(u), Math.floor(v), 0, SEED + 22) < 0.62 ? 1 : 0
 }
 
 export { DRY }

@@ -1,10 +1,11 @@
 // Turns a skeleton into geometry: swept tubes for the wood, flat caps where
 // it has been cut, and instanced cards for the foliage.
 
-import { BufferGeometry, BufferAttribute, Float32BufferAttribute, Vector3, Matrix4, Color, type InstancedMesh } from 'three'
-import { makeRng, rand, clamp, lerp, smooth, fbm3, pfbm2, pworley2 } from './rng'
+import { BufferGeometry, BufferAttribute, Float32BufferAttribute, Sphere, Vector3, Matrix4, Color, type InstancedMesh } from 'three'
+import { makeRng, rand, clamp, lerp, smooth, fbm3 } from './rng'
 import { subtree, type TNode } from './tree'
 import type { BarkId, FoliageKind, FoliageLook } from './species'
+import { barkRelief } from './bark'
 
 export interface Wood {
   geometry: BufferGeometry
@@ -30,45 +31,9 @@ const TILE = 0.11
 const sides = (r: number) => r > 0.05 ? 36 : r > 0.034 ? 28 : r > 0.022 ? 20 : r > 0.013 ? 13 : r > 0.0075 ? 9 : r > 0.0045 ? 7 : 5
 
 /** How deep each bark is carved, as a share of the limb's radius. */
-const DEPTH: Record<BarkId, number> = { pine: 0.15, juniper: 0.12, elm: 0.09, maple: 0.035, sakura: 0.045 }
+const DEPTH: Record<BarkId, number> = { pine: 0.2, juniper: 0.16, elm: 0.1, maple: 0.03, sakura: 0.04 }
 /** Depth of the relief on wood of radius r: none on twigs. */
-const reliefDepth = (bark: BarkId | undefined, r: number) => bark ? r * DEPTH[bark] * smooth(0.01, 0.04, r) : 0
-/** Where the surface sits between the bottom of a furrow (0) and a ridge (1). */
-const MEAN = 0.65
-
-/**
- * The shape of a bark's surface at u tiles round and v tiles along a limb
- * that is U tiles round: 1 on the ridges, 0 at the bottom of the furrows.
- * Periodic in u, so there is no seam down the back of a limb.
- */
-function relief (bark: BarkId, u: number, v: number, U: number, s: number): number {
-  const P = 1024
-  switch (bark) {
-    case 'pine': {
-      // Plates split by deep furrows, longer than they are wide.
-      const w = pworley2(u * 2 + 0.3 * pfbm2(u * 2, v * 2, U * 2, P, 2, s), v * 1.3, U * 2, P, s)
-      return smooth(0, 0.3, w.f2 - w.f1) * (0.78 + 0.22 * w.id)
-    }
-    case 'juniper': {
-      // Stringy ridges that twist up the trunk.
-      const uu = u + v * 0.12
-      const ridge = 1 - Math.abs(2 * pfbm2(uu * 4, v * 0.5, U * 4, P, 3, s) - 1)
-      return Math.pow(ridge, 0.7) * 0.75 + 0.25 * pfbm2(uu * 2, v * 0.3, U * 2, P, 2, s + 3)
-    }
-    case 'elm': {
-      // Small flaking scales.
-      const w = pworley2(u * 3, v * 2.4, U * 3, P, s)
-      return smooth(0, 0.22, w.f2 - w.f1) * (0.7 + 0.3 * w.id)
-    }
-    case 'sakura':
-      // Smooth, swelling in bands round the stem.
-      return pfbm2(u, v * 3, U, P, 3, s)
-    default:
-      // Smooth, with faint swellings along the grain.
-      return pfbm2(u * 3, v * 0.6, U * 3, P, 3, s)
-  }
-}
-
+const reliefDepth = (bark: BarkId | undefined, r: number) => bark ? r * DEPTH[bark] * smooth(0.014, 0.045, r) : 0
 const K0 = new Vector3(); const K1 = new Vector3(); const K2 = new Vector3()
 /** A point on the centripetal Catmull-Rom curve between p1 (t = 0) and p2 (t = 1). */
 function catmull (p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, t: number, out: Vector3): Vector3 {
@@ -109,7 +74,12 @@ interface Collar {
   fillet: number
   /** How far along the branch the fillet reaches. */
   end: number
+  /** Cut off at or inside the parent's bark: nothing of it is left standing. */
+  flush: boolean
 }
+
+/** Branches thinner than this have no collar. */
+const THIN = 0.006
 
 function collarOf (from: TNode, first: TNode): Collar | null {
   const next = from.children[0]
@@ -124,12 +94,19 @@ function collarOf (from: TNode, first: TNode): Collar | null {
   const sinA = along.cross(dir).length()
   const sin = Math.max(0.35, sinA)
   const R = from.radius; const rb = first.radius
+  // A thin branch simply starts inside its parent, as twigs always have.
+  if (rb < THIN) { return null }
   const rf = Math.max(rb, Math.min(rb * 1.35, R * 0.9))
   const fall = rb * 1.2 + R * 0.12; const blend = rb * 0.9 + R * 0.15
+  const flush = first.cut && len < R / sin + rb * 0.25
+  // A slender branch whose first node sits right at the bark has too few
+  // rings to shape a fillet from; it starts inside its parent, as twigs do.
+  if (!flush && rb < 0.012 && len < R / sin + fall * 1.5) { return null }
   return {
     at: from.pos, dir, len, out: R / sin, rb, rf, fall, blend,
     reach: R / sin + rf * 3 + rb, calm: rf + blend * 1.3, end: R / sin + fall * 5,
-    fillet: smooth(0.12, 0.4, sinA) * smooth(0.97, 0.7, rb / R) * smooth(0.004, 0.0065, rb)
+    fillet: smooth(0.12, 0.4, sinA) * smooth(0.97, 0.7, rb / R) * smooth(THIN, THIN * 1.5, rb),
+    flush
   }
 }
 
@@ -152,6 +129,17 @@ class Grow<A extends Float32Array | Uint32Array> {
 }
 const f32 = (n: number) => new Float32Array(n)
 const u32 = (n: number) => new Uint32Array(n)
+/**
+ * The buffers a build fills, kept from one build to the next: a tree is
+ * rebuilt after every cut, and only what it ends with is copied out.
+ */
+const BUF = {
+  pos: new Grow(f32, 1 << 16), nor: new Grow(f32, 1 << 16), uv: new Grow(f32, 1 << 15), tint: new Grow(f32, 1 << 16),
+  idx: new Grow(u32, 1 << 17), vn: new Grow(u32, 1 << 14), mossy: new Grow(f32, 1 << 14), occ: new Grow(f32, 1 << 14),
+  join: new Grow(f32, 1 << 16),
+  /** How much each vertex of the tube being built takes its parent's normal. */
+  tw: new Grow(f32, 1 << 12)
+}
 
 /** Cosines and sines round a ring of m sides, shared by every ring with that many. */
 const TRIG = new Map<number, Float64Array>()
@@ -169,9 +157,8 @@ export function buildWood (root: TNode, opts: WoodOptions): Wood {
   const nodes = subtree(root)
   nodes.forEach((n, i) => { n.index = i })
 
-  const size = nodes.length * 24
-  const pos = new Grow(f32, size * 3); const nor = new Grow(f32, size * 3); const uv = new Grow(f32, size * 2); const tint = new Grow(f32, size * 3)
-  const idx = new Grow(u32, size * 6); const vn = new Grow(u32, size); const mossy = new Grow(f32, size); const occ = new Grow(f32, size); const join = new Grow(f32, size * 3)
+  const { pos, nor, uv, tint, idx, vn, mossy, occ, join, tw } = BUF
+  for (const g of Object.values(BUF)) { g.length = 0 }
   const cpos: number[] = []; const cnor: number[] = []; const cidx: number[] = []
 
   const rs = makeRng(opts.seed)
@@ -179,13 +166,14 @@ export function buildWood (root: TNode, opts: WoodOptions): Wood {
   const ph1 = rs() * 6.28; const ph2 = rs() * 6.28
   const o = opts.origin
   const bark = opts.bark
-  const bs = opts.seed % 1000
 
   const T = new Vector3(); const N = new Vector3(); const B = new Vector3(); const d = new Vector3(); const w = new Vector3()
   const q = new Vector3(); const A = new Vector3(); const np = new Vector3(); const e = new Vector3(); const f = new Vector3()
 
   /** How far the base spreads into root buttresses (nebari) at height y, in direction dir. */
   const nebari = (y: number, dir: Vector3) => {
+    // Well above the soil the flare has died away.
+    if (y > 0.3) { return 1 }
     const az = Math.atan2(dir.z, dir.x)
     const lobe = Math.pow(0.5 + 0.5 * Math.cos(lobes * az + ph1), 1.5) + 0.4 * (0.5 + 0.5 * Math.cos((lobes + 3) * az + ph2))
     return 1 + 0.5 * Math.exp(-Math.max(y, -0.03) / 0.04) * (0.35 + 0.65 * lobe)
@@ -203,8 +191,6 @@ export function buildWood (root: TNode, opts: WoodOptions): Wood {
 
   // The rings of the tube being built: where each starts, its sides, how far along it is, and whether it is lit from its own shape.
   const ringAt: number[] = []; const ringM: number[] = []; const ringV: number[] = []; const ringLit: number[] = []; const ringStr: number[] = []; const ringNear: number[] = []
-  /** How much each vertex of the tube takes the parent's normal. */
-  const tw: number[] = []
   const near: Collar[] = []
   /**
    * The rings of every tube built so far (centre, frame and distance along),
@@ -252,7 +238,7 @@ export function buildWood (root: TNode, opts: WoodOptions): Wood {
   const onTube = (tube: Tube, k: number) => {
     let best = Infinity; let rad = tube.r[k] as number
     const C = tube.c; const n = tube.r.length
-    for (let i = Math.max(0, k - 2); i < Math.min(n - 1, k + 2); i++) {
+    for (let i = Math.max(0, k - 1); i < Math.min(n - 1, k + 1); i++) {
       const a = i * 3; const b = a + 3
       w.set(C[a] as number, C[a + 1] as number, C[a + 2] as number)
       e.set((C[b] as number) - w.x, (C[b + 1] as number) - w.y, (C[b + 2] as number) - w.z)
@@ -292,11 +278,17 @@ export function buildWood (root: TNode, opts: WoodOptions): Wood {
     jv = (tube.v[best] as number) + along / TILE
   }
   /** Collect the joints at node x that could shade a ring centred at c. */
-  const nearBy = (x: TNode | null | undefined, c: Vector3, own: Collar | null) => {
+  const nearBy = (x: TNode | null | undefined, c: Vector3, r: number, own: Collar | null) => {
     if (!x || x.cut) { return }
     for (let k = 1; k < x.children.length; k++) {
       const cc = collar(x, x.children[k] as TNode)
-      if (cc && cc !== own && cc.fillet > 0 && cc.rb > 0.0045 && c.distanceTo(cc.at) < cc.reach) { near.push(cc) }
+      if (!cc || cc === own || cc.fillet <= 0 || cc.flush || c.distanceTo(cc.at) >= cc.reach) { continue }
+      // Only if some point of a ring of radius r about c can be touched by the fold.
+      const t = f.copy(c).sub(cc.at).dot(cc.dir)
+      const reach = r * 1.4
+      if (t < -cc.rf - reach) { continue }
+      if (f.addScaledVector(cc.dir, -t).length() - reach > Math.max(cc.rf * 2, cc.calm + cc.rf + cc.blend)) { continue }
+      near.push(cc)
     }
   }
   /** A position on the ring starting at vertex `at` with m sides, a share of the way round, into e. */
@@ -332,13 +324,13 @@ export function buildWood (root: TNode, opts: WoodOptions): Wood {
       // in the limb, drawing in to its own girth a little clear of the bark.
       const ss = col.rb > 0.012
         ? [0.45 * col.out, 0.8 * col.out, col.out, col.out + col.fall * 0.4, col.out + col.fall, col.out + col.fall * 2.1, col.out + col.fall * 3.8]
-        : col.rb > 0.005
-          ? [0.5 * col.out, col.out, col.out + col.fall * 0.7, col.out + col.fall * 2.2]
-          : [0.5 * col.out]
+        : [0.5 * col.out, col.out, col.out + col.fall * 0.7, col.out + col.fall * 2.2]
       for (const s of ss) {
         if (s > col.len * 0.8 && ctl.length) { break }
         const sc = Math.min(s, col.len * 0.5)
-        const r = col.rb + (col.rf - col.rb) * Math.exp(-Math.max(0, sc - col.out) / col.fall)
+        // Inside the parent the collar narrows back to the branch's own girth, so
+        // that where a rising branch's underside leaves the bark it does not stand out as a skirt.
+        const r = col.rb + (col.rf - col.rb) * (sc < col.out ? smooth(0.4 * col.out, col.out, sc) : Math.exp(-(sc - col.out) / col.fall))
         ctl.push({ p: col.at.clone().addScaledVector(col.dir, sc), r, n: first, collar: true })
       }
     } else if (from) {
@@ -383,12 +375,6 @@ export function buildWood (root: TNode, opts: WoodOptions): Wood {
         if (r > 0.022 && bark) { k = Math.max(k, Math.ceil(len / (2 * Math.PI * r / sides(r) * 2)) - 1) }
         k = Math.min(k, 14, Math.floor(len / 0.004))
       }
-      if (col && col.fillet > 0) {
-        // Where the branch is rising out of its parent, rings close enough to shape the fillet.
-        const sa = f.copy(a.p).sub(col.at).dot(col.dir); const sb = f.copy(b.p).sub(col.at).dot(col.dir)
-        const inside = Math.min(sb, col.out + col.fall * 3) - Math.max(sa, col.out - col.rf)
-        if (inside > 0) { k = Math.max(k, Math.min(col.rb > 0.008 ? 4 : col.rb > 0.005 ? 2 : 1, Math.ceil(inside / (col.fall * 0.8)) - 1)) }
-      }
       if (k > 0) {
         const p0 = ctl[i - 1] ? (ctl[i - 1] as Pt).p : w.copy(a.p).multiplyScalar(2).sub(b.p).clone()
         const p3 = ctl[i + 2] ? (ctl[i + 2] as Pt).p : w.copy(b.p).multiplyScalar(2).sub(a.p).clone()
@@ -404,9 +390,18 @@ export function buildWood (root: TNode, opts: WoodOptions): Wood {
     const uRep = Math.max(1, Math.round(2 * Math.PI * (col ? col.rb : (pts[0] as Pt).r) / TILE))
     let v = rs() * 4
     const base = pos.length / 3
-    ringAt.length = 0; ringM.length = 0; ringV.length = 0; ringLit.length = 0; tw.length = 0
+    ringAt.length = 0; ringM.length = 0; ringV.length = 0; ringLit.length = 0
     const tube: Tube = { c: [], r: [], f: [], v: [], uRep, go: [], gn: [], gv: [] }
     const parentAt = from ? home.get(from) : undefined
+    // Only a limb thick enough to carry a filleted branch keeps its rings for one to find.
+    const keep = (pts[0] as Pt).r >= THIN
+    // How far the branch reaches from its parent's centre line.
+    const sEnd = col ? f.copy(last.p).sub(col.at).dot(col.dir) : 0
+    const long = !!col && sEnd > col.end + col.fall
+    // A branch cut at or inside its parent's bark leaves nothing standing.
+    if (col && col.flush) { continue }
+    // A stub's cut end stays round: the fillet lets go before it.
+    const fade = col && last.n.cut ? Math.max(col.rb * 0.3, Math.min(col.fall * 1.2, (sEnd - col.out) * 0.8)) : 0
     // How strongly each ring is blended into the parent: the fillet fades out
     // along the branch, and only rings that still reach the parent's surface take part.
     ringStr.length = 0; ringNear.length = 0
@@ -415,7 +410,8 @@ export function buildWood (root: TNode, opts: WoodOptions): Wood {
       let str = 0; let near = -1
       if (col && col.fillet > 0 && parentAt) {
         q.copy(pt.p)
-        str = col.fillet * smooth(col.end, col.end - col.fall * 2.5, f.copy(q).sub(col.at).dot(col.dir))
+        const s = f.copy(q).sub(col.at).dot(col.dir)
+        str = col.fillet * smooth(col.end, col.end - col.fall * 2.5, s) * (fade ? smooth(sEnd, sEnd - fade, s) : 1)
         if (str > 0) {
           near = nearestRing(parentAt, pt.p)
           q.copy(pt.p)
@@ -442,32 +438,34 @@ export function buildWood (root: TNode, opts: WoodOptions): Wood {
       B.copy(T).cross(N)
       const tip = i === pts.length - 1 && !pt.n.cut && pt.n.children.length === 0
       const r = tip ? pt.r * 0.55 : pt.r
-      const m = sides(pt.r)
+      // Where the branch is blended into its parent, enough sides to follow the parent's curve.
+      const m = sides(ringStr[i] as number > 0 ? Math.max(pt.r * 1.8, 0.014) : pt.r)
       const dead = pt.n.dead ? clamp(0.35 + pt.n.deadAge / 25) : 0
       // Deadwood keeps its grain but loses the sharpest of its bark.
       const amp = reliefDepth(bark, r) * (1 - 0.25 * dead)
       const str = ringStr[i] as number
       const fillet = str > 0
       // The parent's bark is worn only where both neighbouring rings can wear it too.
-      const wear = fillet && parentAt && (i === 0 || (ringStr[i - 1] as number) > 0) && (i === pts.length - 1 || (ringStr[i + 1] as number) > 0) ? str : 0
+      // A short stub, or a branch cut close to the joint, keeps its own bark.
+      const wear = fillet && parentAt && long && (i === 0 || (ringStr[i - 1] as number) > 0) && (i === pts.length - 1 || (ringStr[i + 1] as number) > 0) ? str : 0
       const ring = ringNear[i] as number
       // Moss and lichen gather low on an old trunk, thickest in the folds between the roots.
       const moss = isRootChain ? smooth(0.13, 0.0, pt.p.y) * smooth(0.014, 0.04, pt.r) * (1 - dead) : 0
       // Joints close by, whose folds shade this ring.
       near.length = 0
-      nearBy(pt.n, pt.p, col); nearBy(pt.n.parent, pt.p, col); nearBy(pt.n.children[0], pt.p, col)
+      if (pt.r >= THIN) { nearBy(pt.n, pt.p, r, col); nearBy(pt.n.parent, pt.p, r, col); nearBy(pt.n.children[0], pt.p, r, col) }
       ringAt.push(pos.length / 3 - base); ringM.push(m); ringV.push(v); ringLit.push(amp > 0 || fillet ? 1 : 0)
-      tube.c.push(pt.p.x, pt.p.y, pt.p.z); tube.r.push(r); tube.f.push(N.x, N.y, N.z, B.x, B.y, B.z, T.x, T.y, T.z); tube.v.push(v)
+      if (keep) { tube.c.push(pt.p.x, pt.p.y, pt.p.z); tube.r.push(r); tube.f.push(N.x, N.y, N.z, B.x, B.y, B.z, T.x, T.y, T.z); tube.v.push(v) }
       // The gnarl, sampled round the ring often enough to follow it.
       const gnarl = smooth(0.008, 0.03, r) * 0.2
-      const gn = gnarl > 0 ? Math.min(m, 12) : 0
+      const gn = gnarl > 0 ? Math.min(m, 8) : 0
       tube.go.push(tube.gv.length); tube.gn.push(gn)
       for (let k = 0; k < gn; k++) {
         const a = k / gn * Math.PI * 2
         w.copy(pt.p).addScaledVector(N, Math.cos(a) * r).addScaledVector(B, Math.sin(a) * r)
-        tube.gv.push(1 + gnarl * fbm3(w.x * 13, w.y * 9, w.z * 13, 3, opts.seed))
+        tube.gv.push(1 + gnarl * fbm3(w.x * 13, w.y * 9, w.z * 13, 2, opts.seed))
       }
-      if (!pt.collar && pt.p === pt.n.pos) { home.set(pt.n, { tube, i }) }
+      if (keep && !pt.collar && pt.p === pt.n.pos) { home.set(pt.n, { tube, i }) }
       const cs = trig(m)
       for (let j = 0; j <= m; j++) {
         const co = cs[j * 2] as number; const si = cs[j * 2 + 1] as number
@@ -516,7 +514,7 @@ export function buildWood (root: TNode, opts: WoodOptions): Wood {
         }
         if (amp > 0) {
           // The bark's relief, carved along the radial direction.
-          q.addScaledVector(d, amp * calm * rise * (relief(bark as BarkId, j / m * uRep, v, uRep, bs) - MEAN))
+          q.addScaledVector(d, amp * calm * rise * barkRelief(bark as BarkId, j / m * uRep, v))
         }
         pos.push3(q.x - o.x, q.y - o.y, q.z - o.z)
         // The radial direction for now, or the parent's normal at a fillet.
@@ -554,7 +552,7 @@ export function buildWood (root: TNode, opts: WoodOptions): Wood {
         const l = d.length()
         if (l < 1e-12) { continue }
         d.multiplyScalar(1 / l)
-        const wt = tw[a / 3 - base] as number
+        const wt = tw.a[a / 3 - base] as number
         if (wt > 0) { d.lerp(np.set(NA[a] as number, NA[a + 1] as number, NA[a + 2] as number), wt).normalize() }
         NA[a] = d.x; NA[a + 1] = d.y; NA[a + 2] = d.z
       }
@@ -607,7 +605,21 @@ export function buildWood (root: TNode, opts: WoodOptions): Wood {
   geometry.setAttribute('aOcc', new BufferAttribute(occ.take(), 1))
   geometry.setAttribute('aJoin', new BufferAttribute(join.take(), 3))
   geometry.setIndex(new BufferAttribute(idx.take(), 1))
-  geometry.computeBoundingSphere()
+  // The bounding sphere, worked out straight from the positions rather than through the attribute.
+  const PA = pos.a; const n3 = pos.length
+  let x0 = Infinity; let y0 = Infinity; let z0 = Infinity; let x1 = -Infinity; let y1 = -Infinity; let z1 = -Infinity
+  for (let k = 0; k < n3; k += 3) {
+    const x = PA[k] as number; const y = PA[k + 1] as number; const z = PA[k + 2] as number
+    if (x < x0) { x0 = x } if (x > x1) { x1 = x } if (y < y0) { y0 = y } if (y > y1) { y1 = y } if (z < z0) { z0 = z } if (z > z1) { z1 = z }
+  }
+  const cx = (x0 + x1) / 2; const cy = (y0 + y1) / 2; const cz = (z0 + z1) / 2
+  let r2 = 0
+  for (let k = 0; k < n3; k += 3) {
+    const dx = (PA[k] as number) - cx; const dy = (PA[k + 1] as number) - cy; const dz = (PA[k + 2] as number) - cz
+    const dd = dx * dx + dy * dy + dz * dz
+    if (dd > r2) { r2 = dd }
+  }
+  if (n3) { geometry.boundingSphere = new Sphere(new Vector3(cx, cy, cz), Math.sqrt(r2)) } else { geometry.computeBoundingSphere() }
   const caps = new BufferGeometry()
   caps.setAttribute('position', new Float32BufferAttribute(cpos, 3))
   caps.setAttribute('normal', new Float32BufferAttribute(cnor, 3))

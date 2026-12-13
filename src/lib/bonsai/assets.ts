@@ -7,6 +7,7 @@ import {
   type BufferGeometry, type Texture
 } from 'three'
 import { SPECIES, barkOf, type SpeciesId, type BarkId, type FoliageLook, type FoliageKind } from './species'
+import { BARK_SEED } from './bark'
 import { barkSurface, foliageTexture, type Surface, type FoliageTexture } from './textures'
 import { foliageGeometry, foliageCount, layoutFoliage } from './treeMesh'
 import type { TNode } from './tree'
@@ -33,7 +34,7 @@ export class TreeAssets {
       const sp = SPECIES[species]
       const recipe = barkOf(species)
       let surface = this.surfaces.get(recipe)
-      if (!surface) { surface = barkSurface(recipe, 11); this.surfaces.set(recipe, surface) }
+      if (!surface) { surface = barkSurface(recipe, BARK_SEED); this.surfaces.set(recipe, surface) }
       const mat = new MeshStandardMaterial({ map: surface.map, normalMap: surface.normalMap, roughness: surface.roughness, color: sp.barkTint ?? '#ffffff' })
       mat.normalScale = new Vector2(1.5, 1.5)
       mat.onBeforeCompile = (shader) => {
@@ -59,7 +60,7 @@ export class TreeAssets {
             '#include <map_fragment>',
             // Where a branch rises out of its parent it wears the parent's bark.
             '#ifdef USE_MAP',
-            'if (vJoin.z > 0.001) { diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * texture2D(map, vJoin.xy).rgb, vJoin.z); }',
+            'if (vJoin.z > 0.001) { diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * textureGrad(map, vJoin.xy, dFdx(vMapUv), dFdy(vMapUv)).rgb, vJoin.z); }',
             '#endif',
             // Weathering in patches that run across the joints, where the
             // texture of one limb meets the texture of the next.
@@ -86,7 +87,7 @@ export class TreeAssets {
             '#ifdef USE_NORMALMAP_TANGENTSPACE',
             'if (vJoin.z > 0.001) {',
             '  mat3 tbnJ = getTangentFrame(-vViewPosition, nonPerturbedNormal, vJoin.xy);',
-            '  vec3 mapJ = texture2D(normalMap, vJoin.xy).xyz * 2.0 - 1.0;',
+            '  vec3 mapJ = textureGrad(normalMap, vJoin.xy, dFdx(vNormalMapUv), dFdy(vNormalMapUv)).xyz * 2.0 - 1.0;',
             '  mapJ.xy *= normalScale;',
             '  normal = normalize(mix(normal, normalize(tbnJ * mapJ), vJoin.z));',
             '}',

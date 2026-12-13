@@ -7,7 +7,7 @@
 import {
   Group, Mesh, InstancedMesh, BufferGeometry, BufferAttribute, Float32BufferAttribute, SphereGeometry,
   MeshLambertMaterial, MeshStandardMaterial, ShaderMaterial, Color, Vector3, Matrix4, Quaternion, Euler, FogExp2,
-  BackSide, DoubleSide, DataTexture, RedFormat, HalfFloatType, LinearFilter, ClampToEdgeWrapping, DataUtils, type Camera
+  BackSide, DoubleSide, DataTexture, RedFormat, HalfFloatType, UnsignedByteType, LinearFilter, ClampToEdgeWrapping, DataUtils, type Camera
 } from 'three'
 import { makeRng, rand, clamp, lerp, smooth, fbm3, hash3 } from './rng'
 import { canvas, tex } from './textures'
@@ -51,7 +51,7 @@ const NEAR = 660
 /** Where the ground falls away behind the first of the far ridges. */
 const EDGE = 600
 /** The house, and how far from it the wood keeps its finer shapes. */
-const HX = 5; const HZ = 4; const R_FINE = 180
+const HX = 5; const HZ = 4; const R_FINE = 150
 const TAU = Math.PI * 2
 
 // ---------------------------------------------------------------- palettes
@@ -128,7 +128,7 @@ const onGround = (x: number, z: number) => heightAt(x, z)
 function nearTrees (): GardenPlanting[] {
   const at = (kind: GardenKind, x: number, z: number, h: number, face: number, lean: [number, number], seed: number, litter = false): GardenPlanting => ({
     kind, x, z, y: heightAt(x, z), h, face, seed, lean: { to: Math.atan2(lean[0], lean[1]), by: Math.hypot(lean[0], lean[1]) },
-    south: seenFromRoom(x, z), info: kind, litter: litter ? onGround : undefined
+    south: seenFromRoom(x, z), info: kind === 'kaede' ? 'momiji' : kind, litter: litter ? onGround : undefined
   })
   return [
     // The great zelkova behind the house, where the hill begins past the north wall: 19 m, its crown as wide.
@@ -301,6 +301,14 @@ export function buildLand (seed: number, assets: TreeAssets): Land {
   const groundLie = new Float32Array(nv)
   groundGeo.setAttribute('aLie', new BufferAttribute(groundLie, 1))
   const groundU = { uLie: { value: 0 } }
+  // The trees' shade on the ground: a map over the valley, each crown splatted into it as a soft ellipse along the sun.
+  const SM = 1024
+  const shadeData = new Uint8Array(SM * SM)
+  const shadeMap = keep(new DataTexture(shadeData, SM, SM, RedFormat, UnsignedByteType))
+  shadeMap.magFilter = LinearFilter; shadeMap.minFilter = LinearFilter
+  shadeMap.wrapS = shadeMap.wrapT = ClampToEdgeWrapping
+  shadeMap.needsUpdate = true
+  const shadeU = { uShadeMap: { value: shadeMap }, uShadeAt: { value: new Vector3(CX, CZ, NEAR * 2) }, uShadeDepth: { value: 0.75 } }
   const groundTex = keep(groundTexture(seed + 1))
   const groundMat = keep(new MeshLambertMaterial({ vertexColors: true, map: groundTex }))
   groundMat.onBeforeCompile = (shader) => {
@@ -308,9 +316,16 @@ export function buildLand (seed: number, assets: TreeAssets): Land {
       .replace('#include <common>', '#include <common>\nvarying vec2 vGround;\nattribute float aLie;\nvarying float vLie;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGround = (modelMatrix * vec4(position, 1.0)).xz;\nvLie = aLie;')
     Object.assign(shader.uniforms, groundU)
+    Object.assign(shader.uniforms, shadeU)
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <opaque_fragment>', [
+        // The shade of the trees, soft and round, from the shade map; the hills' own shade from the vertices.
+        'landSunVis = vLandSun * (1.0 - texture2D(uShadeMap, (vGround - uShadeAt.xy) / uShadeAt.z + 0.5).r * uShadeDepth);',
+        '#include <opaque_fragment>'
+      ].join('\n'))
     shade.apply(shader, { wrap: 0.15, sunlit: 'aSun' })
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vGround;\nvarying float vLie;\nuniform float uLie;')
+      .replace('#include <common>', '#include <common>\nvarying vec2 vGround;\nvarying float vLie;\nuniform float uLie;\nuniform sampler2D uShadeMap;\nuniform vec3 uShadeAt;\nuniform float uShadeDepth;')
       .replace('#include <map_fragment>', [
         // Grass at the scale of a step, and patches the size of a field: paler where it was cut, darker where not.
         // The dry garden has its own ground (garden.ts); this one must not show through its gravel.
@@ -746,27 +761,69 @@ export function buildLand (seed: number, assets: TreeAssets): Land {
     for (let i = 0; i < CN; i++) { floorGrid[j * CN + i] = groundY(CX - NEAR + (i + 0.5) * CELL, CZ - NEAR + (j + 0.5) * CELL) }
   }
   const lastSun = new Vector3()
-  // Bare winter crowns let most of the sun through.
-  let shadeDepth = 0.75
+  // What casts shade: the crown of each tree as an ellipsoid (centre height, radius across, radius up, how dense).
+  interface Caster { x: number, z: number, y: number, r: number, v: number, k: number }
+  const casters: Caster[] = [
+    ...nearList.map(t => ({ x: t.x + (t.lean ? Math.sin(t.lean.to) * t.lean.by * t.h * 0.6 : 0), z: t.z + (t.lean ? Math.cos(t.lean.to) * t.lean.by * t.h * 0.6 : 0), y: t.y + t.h * 0.66, r: t.h * (t.kind === 'sugi' || t.kind === 'hinoki' ? 0.12 : 0.3), v: t.h * 0.25, k: 0.8 })),
+    ...wood.map(t => t.family === 'cedar'
+      ? { x: t.x, z: t.z, y: t.y + t.h * 0.55, r: t.w * 0.36, v: t.h * 0.36, k: 0.85 }
+      : t.family === 'pine'
+        ? { x: t.x, z: t.z, y: t.y + t.h * 0.84, r: t.w * 0.4, v: t.h * 0.08, k: 0.7 }
+        : { x: t.x, z: t.z, y: t.y + t.h * 0.58, r: t.w * 0.48, v: t.h * 0.3, k: 0.8 })
+  ]
+  const shadeAcc = new Float32Array(SM * SM)
   const castShade = () => {
     const L = shade.sunDir
-    if (lastSun.distanceToSquared(L) < 0.0008) { return }
+    if (lastSun.distanceToSquared(L) < 0.0004) { return }
     lastSun.copy(L)
-    const flat = Math.hypot(L.x, L.z) || 1
-    const lx = L.x / flat; const lz = L.z / flat; const rise = L.y / flat
+    const flat = Math.hypot(L.x, L.z) || 1e-4
+    const ux = L.x / flat; const uz = L.z / flat; const rise = L.y / flat
+    const sinE = Math.max(0.08, L.y)
+    // The hills' own shade, at the vertices: the shade of a ridge is large and soft.
     for (let k = 0; k < nv; k++) {
       const x = pos[k * 3] as number; const y = (pos[k * 3 + 1] as number) + 1; const z = pos[k * 3 + 2] as number
       if (Math.abs(x - CX) > EDGE || Math.abs(z - CZ) > EDGE) { groundSun[k] = 1; continue }
       let over = -1e9
-      for (let d = 6; d < 240 && y + d * rise < 140; d += 4) {
-        const i = Math.floor((x + lx * d - CX + NEAR) / CELL); const j = Math.floor((z + lz * d - CZ + NEAR) / CELL)
+      for (let d = 6; d < 240 && y + d * rise < 140; d += 6) {
+        const i = Math.floor((x + ux * d - CX + NEAR) / CELL); const j = Math.floor((z + uz * d - CZ + NEAR) / CELL)
         if (i < 0 || j < 0 || i >= CN || j >= CN) { break }
-        const c = j * CN + i
-        over = Math.max(over, Math.max(wood_[c] as number, floorGrid[c] as number) - (y + d * rise))
+        over = Math.max(over, (floorGrid[j * CN + i] as number) - (y + d * rise))
       }
-      groundSun[k] = 1 - smooth(-10, 14, over) * shadeDepth
+      groundSun[k] = 1 - smooth(-6, 14, over) * 0.75
     }
     groundGeo.getAttribute('aSun').needsUpdate = true
+    // Each crown's shade: an ellipse thrown away from the sun, longer as the sun is lower, softer as it falls further.
+    shadeAcc.fill(0)
+    const texel = NEAR * 2 / SM
+    for (const c of casters) {
+      // Where the line from the crown's middle along the sun meets the ground (twice round, for the slope).
+      let t = (c.y - heightAt(c.x, c.z)) / sinE
+      let gx = c.x - L.x * t; let gz = c.z - L.z * t
+      t = Math.max(0, (c.y - heightAt(gx, gz)) / sinE)
+      gx = c.x - L.x * t; gz = c.z - L.z * t
+      const fall = c.y - heightAt(gx, gz)
+      const across = c.r
+      const along = Math.min(Math.hypot(c.r * sinE, c.v * Math.sqrt(1 - sinE * sinE)) / sinE, c.r * 5)
+      const pen = 0.18 + fall * 0.006
+      const reach = (along * (1 + pen)) / texel
+      const ci = (gx - CX + NEAR) / texel; const cj = (gz - CZ + NEAR) / texel
+      const i0 = Math.max(0, Math.floor(ci - reach)); const i1 = Math.min(SM - 1, Math.ceil(ci + reach))
+      const j0 = Math.max(0, Math.floor(cj - reach)); const j1 = Math.min(SM - 1, Math.ceil(cj + reach))
+      for (let j = j0; j <= j1; j++) {
+        const dz = (j - cj) * texel
+        for (let i = i0; i <= i1; i++) {
+          const dx = (i - ci) * texel
+          const a = (dx * ux + dz * uz) / along; const b = (dz * ux - dx * uz) / across
+          const q = Math.sqrt(a * a + b * b)
+          if (q > 1 + pen) { continue }
+          const val = c.k * smooth(1 + pen, 1 - pen, q)
+          const idx = j * SM + i
+          shadeAcc[idx] = (shadeAcc[idx] as number) + val * (1 - (shadeAcc[idx] as number))
+        }
+      }
+    }
+    for (let i = 0; i < SM * SM; i++) { shadeData[i] = Math.round((shadeAcc[i] as number) * 255) }
+    shadeMap.needsUpdate = true
   }
   const house: HouseShell = buildHouseShell(seed + 70, wind, shade)
   g.add(house.group)
@@ -775,7 +832,7 @@ export function buildLand (seed: number, assets: TreeAssets): Land {
 
   const setSeason = (next: Season) => {
     season = next
-    shadeDepth = next === 'winter' ? 0.35 : 0.75
+    shadeU.uShadeDepth.value = next === 'winter' ? 0.3 : 0.72
     lastSun.set(0, 0, 0)
     castShade()
     paintGround()

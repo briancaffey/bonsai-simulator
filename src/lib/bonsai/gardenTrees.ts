@@ -256,8 +256,8 @@ function grow (kind: GardenKind, lean: Vector3, r: Rng): Grown {
       const leanAmt = tall ? 0.42 : 0.85
       const trunk = trunkTo(root, lean.clone().multiplyScalar(leanAmt).add(UP), MODEL * (tall ? 0.98 : 0.9), 0.085, { up: tall ? 0.04 : 0.32, wander: tall ? 0.06 : 0.1 })
       const n = trunk.length
-      const limbs = tall ? 7 : 9
-      const first = tall ? 0.6 : 0.32
+      const limbs = tall ? 11 : 9
+      const first = tall ? 0.55 : 0.32
       const a0 = Math.atan2(lean.z, lean.x)
       for (let i = 0; i < limbs; i++) {
         const f = (i + rand(r, 0.1, 0.6)) / limbs
@@ -273,7 +273,7 @@ function grow (kind: GardenKind, lean: Vector3, r: Rng): Grown {
       // The crown at the top of the trunk.
       ramify(trunk.slice(Math.floor(n * 0.9)), 0, h, r)
       pipe(root, h.twig, h.pipe)
-      return { root, twig: h.twig, height: MODEL, bark: 'pine', tint: tall ? '#a08070' : '#8a8078', red: '#c0603a', redFrom: tall ? 0.35 : 0.55 }
+      return { root, twig: h.twig, height: MODEL, bark: 'pine', tint: tall ? '#a08070' : '#8a8078', red: '#a8603e', redFrom: tall ? 0.4 : 0.55 }
     }
     case 'ume': {
       // An old plum: a stout trunk, split and leaning, its wood dark and
@@ -646,7 +646,7 @@ export function buildGardenTrees (assets: TreeAssets, plantings: GardenPlanting[
         .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed += gtSway(transformed);\nvLeafOcc = aLeafOcc;\nvRed = aRed;\nvUpW = normalize(mat3(modelMatrix) * objectNormal);')
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', '#include <common>\nuniform float uSnow;\nuniform float uLeafOcc;\nuniform float uSky;\nuniform vec3 uRed;\nvarying float vLeafOcc;\nvarying float vRed;\nvarying vec3 vUpW;')
-        .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, uRed * (0.6 + 0.8 * dot(diffuseColor.rgb, vec3(0.5))), vRed);')
+        .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, uRed * (0.45 + 0.9 * dot(diffuseColor.rgb, vec3(0.5))), vRed * 0.85);')
         .replace('#include <emissivemap_fragment>', [
           '#include <emissivemap_fragment>',
           // Under a full crown the wood is in the leaves' shade.
@@ -699,7 +699,7 @@ export function buildGardenTrees (assets: TreeAssets, plantings: GardenPlanting[
         .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);')
         .replace('#include <color_fragment>', [
           '#include <color_fragment>',
-          'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.92, 0.96), uSnow * uEver * smoothstep(0.15, 0.55, vPadUp));'
+          'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.92, 0.96), uSnow * uEver * 0.85 * smoothstep(0.35, 0.75, vPadUp));'
         ].join('\n'))
         .replace('#include <emissivemap_fragment>', [
           '#include <emissivemap_fragment>',
@@ -950,7 +950,7 @@ export function buildGardenTrees (assets: TreeAssets, plantings: GardenPlanting[
     setSun (v: number) { uSky.value = 0.05 + 0.95 * v },
     setView (v) {
       view = v
-      for (const b of built) { b.g.visible = v !== 'room' || !!b.p.south; if (b.litter) { b.litter.visible = b.g.visible } }
+      for (const b of built) { b.g.visible = v !== 'room' || !!b.p.south; if (b.litter) { b.litter.visible = v === 'out' } }
     },
     update (camera: Camera) {
       for (const b of built) {

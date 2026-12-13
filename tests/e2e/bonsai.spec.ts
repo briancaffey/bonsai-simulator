@@ -12,7 +12,7 @@ import { expect, test, type Page } from '@playwright/test'
 // garden and nine trees a frame takes long enough that clicks time out.
 
 type Hook = {
-  state: { cuts: number, focus: number, trees: Array<{ id: number, species: string, where: string, slot: number }> }
+  state: { cuts: number, focus: number, held: boolean, trees: Array<{ id: number, species: string, where: string, slot: number }> }
   removeTree(id: number): void
   setFocus(id: number, look: boolean): void
   debug: { cutRandom(order: number): boolean, pieces(): number, eye(): { x: number, y: number, z: number } }
@@ -184,6 +184,33 @@ test('bonsai simulator starts, prunes, grows a tree, changes tools and language,
     await page.getByTestId('bonsai-tool-shears').click()
   })
 
+  await test.step('the tool can be put down and taken up again, and the leaves taken off to see the branches', async () => {
+    const put = page.getByTestId('bonsai-put-down')
+    const shears = page.getByTestId('bonsai-tool-shears')
+    const held = () => page.evaluate(() => (window as unknown as { __bonsai: Hook }).__bonsai.state.held)
+    await put.click()
+    await expect(put).toHaveClass(/dock__b--on/)
+    await expect(shears).not.toHaveClass(/dock__b--on/)
+    expect(await held()).toBe(false)
+    // Asking for the tool takes it up again; asking for it while it is held puts it down.
+    await shears.click()
+    await expect(shears).toHaveClass(/dock__b--on/)
+    await shears.click()
+    expect(await held()).toBe(false)
+    await shears.click()
+    expect(await held()).toBe(true)
+
+    const bare = page.getByTestId('bonsai-bare')
+    const nodes = () => page.evaluate(() => (window as unknown as { __bonsai: { debug: { tree(): { nodes: unknown[] } } } }).__bonsai.debug.tree().nodes.length)
+    const before = await nodes()
+    await bare.click()
+    await expect(bare).toHaveClass(/dock__b--on/)
+    // To the eye only: the tree itself is as it was.
+    expect(await nodes()).toBe(before)
+    await bare.click()
+    await expect(bare).not.toHaveClass(/dock__b--on/)
+  })
+
   await test.step('asking about a thing opens its card', async () => {
     await page.getByTestId('bonsai-ask').click()
     const box = await widget.boundingBox()
@@ -200,6 +227,11 @@ test('bonsai simulator starts, prunes, grows a tree, changes tools and language,
     const eye = () => page.evaluate(() => { const p = (window as unknown as { __bonsai: Hook }).__bonsai.debug.eye(); return p.x + p.z * 100 })
     await page.getByTestId('bonsai-walk').click()
     await expect(widget).toHaveClass(/bonsai--walk/)
+    // Up from the table one starts on the knees, and can stand.
+    const kneel = page.getByTestId('bonsai-kneel')
+    await expect(kneel).toHaveClass(/dock__b--on/)
+    await kneel.click()
+    await expect(kneel).not.toHaveClass(/dock__b--on/)
     const before = await eye()
     await widget.hover()
     await page.keyboard.down('s')

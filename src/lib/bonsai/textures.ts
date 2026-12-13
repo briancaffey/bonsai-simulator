@@ -4,6 +4,7 @@
 import { CanvasTexture, RepeatWrapping, SRGBColorSpace, NoColorSpace, LinearMipmapLinearFilter, type Texture } from 'three'
 import { makeRng, rand, clamp, lerp, smooth, pfbm2, pnoise2, pworley2, type Rng } from './rng'
 import type { BarkId } from './species'
+import { barkAt } from './bark'
 
 export type RGB = [number, number, number]
 export const hex = (h: string): RGB => {
@@ -116,131 +117,32 @@ function cavity (p: { c: HTMLCanvasElement, ctx: CanvasRenderingContext2D, heigh
 
 // ---------------------------------------------------------------- bark
 
+/** How each bark is painted: normal strength, roughness, and how much its hollows darken and its ridges lift. */
+const BARK_LOOK: Record<BarkId, { strength: number, roughness: number, dark: number, lift: number }> = {
+  pine: { strength: 9, roughness: 0.95, dark: 1.1, lift: 0.22 },
+  juniper: { strength: 8, roughness: 0.92, dark: 1.2, lift: 0.2 },
+  elm: { strength: 6, roughness: 0.9, dark: 0.8, lift: 0.18 },
+  maple: { strength: 3, roughness: 0.8, dark: 0.3, lift: 0.08 },
+  sakura: { strength: 3.5, roughness: 0.5, dark: 0.45, lift: 0.12 }
+}
+
 export function barkSurface (species: BarkId, seed: number): Surface {
   const W = 512
   const s = seed % 1000
-  let fn: (u: number, v: number) => { c: RGB, h: number }
-  let strength = 3
-  let roughness = 0.95
-  // How much the hollows are darkened and the ridges lit.
-  let dark = 1.2; let lift = 0.25
-  switch (species) {
-    case 'pine': {
-      // Thick plates separated by deep fissures, each plate layered in flakes.
-      const dark = hex('#1a110d'); const a = hex('#6a4a3a'); const b = hex('#94705a'); const g = hex('#665a54'); const rust = hex('#9c5a36')
-      fn = (u, v) => {
-        const wx = u * 5 + 0.35 * pfbm2(u * 4, v * 4, 4, 4, 3, s)
-        const wy = v * 3 + 0.3 * pfbm2(u * 4, v * 4, 4, 4, 3, s + 5)
-        const w1 = pworley2(wx, wy, 5, 3, s)
-        const crack = smooth(0.02, 0.2, w1.f2 - w1.f1)
-        const w2 = pworley2(u * 14 + w1.id * 3, v * 9, 14, 9, s + 9)
-        const flake = smooth(0.0, 0.25, w2.f2 - w2.f1)
-        const fine = pfbm2(u * 48, v * 32, 48, 32, 3, s + 2)
-        const tone = pfbm2(u * 2, v * 2, 2, 2, 3, s + 13)
-        const h = crack * (0.6 + 0.3 * w1.id) + flake * 0.2 * crack + fine * 0.1
-        let c = mix(a, b, w1.id)
-        c = mix(c, g, w2.id * 0.6)
-        // Where a flake has come away the younger bark under it is redder.
-        c = mix(c, rust, (1 - flake) * crack * 0.4 + smooth(0.6, 0.8, tone) * 0.25)
-        c = mix(c, [c[0] * 0.72, c[1] * 0.72, c[2] * 0.74], smooth(0.55, 0.2, tone))
-        c = mix(c, dark, 1 - crack * (0.75 + 0.25 * flake))
-        c = mix(c, [c[0] * 1.25, c[1] * 1.2, c[2] * 1.15], fine * 0.5)
-        return { c, h }
-      }
-      strength = 7.5
-      break
-    }
-    case 'juniper': {
-      // Long stringy fibres that peel in strips.
-      const d = hex('#2a1610'); const a = hex('#6e3e2a'); const b = hex('#a2664a'); const old = hex('#8c8078')
-      fn = (u, v) => {
-        const warp = pfbm2(u * 3, v * 2, 3, 2, 3, s) * 1.4
-        const n = pfbm2(u * 10 + warp, v * 2, 10, 2, 4, s + 1)
-        const ridge = 1 - Math.abs(2 * n - 1)
-        const strip = pfbm2(u * 4 + warp * 0.5, v * 1, 4, 1, 2, s + 4)
-        const fibre = pfbm2(u * 44 + warp * 3, v * 3, 44, 3, 2, s + 9)
-        // Fine cords of fibre with sharp creases between them.
-        const cord = Math.pow(1 - Math.abs(2 * pfbm2(u * 36 + warp * 2.5, v * 2, 36, 2, 3, s + 15) - 1), 2.5)
-        const h = Math.pow(ridge, 1.8) * 0.6 + strip * 0.25 + fibre * 0.1 + cord * 0.22
-        let c = mix(a, b, strip)
-        // Strips that have hung longest weather to grey.
-        c = mix(c, old, smooth(0.52, 0.75, pfbm2(u * 5 + warp, v * 1, 5, 1, 2, s + 7)) * 0.65)
-        c = mix(c, [c[0] * 1.2, c[1] * 1.16, c[2] * 1.1], fibre * 0.5)
-        c = mix(d, c, smooth(0.15, 0.7, ridge))
-        return { c, h }
-      }
-      strength = 7.5
-      dark = 1.5
-      break
-    }
-    case 'maple': {
-      // Smooth, grey-green, faintly striped, with pale lichen.
-      const a = hex('#6f6c5c'); const b = hex('#8e8a78'); const l = hex('#a9ad96'); const d = hex('#4a4a3e')
-      fn = (u, v) => {
-        const stripe = pfbm2(u * 9, v * 1, 9, 1, 3, s)
-        const blotch = pfbm2(u * 4, v * 3, 4, 3, 4, s + 3)
-        const fine = pfbm2(u * 60, v * 60, 60, 60, 2, s + 6)
-        const fis = Math.pow(1 - Math.abs(2 * pfbm2(u * 22, v * 2, 22, 2, 3, s + 9) - 1), 4)
-        const h = stripe * 0.35 + blotch * 0.3 + fine * 0.1 - fis * 0.3
-        let c = mix(a, b, stripe)
-        c = mix(c, l, smooth(0.58, 0.72, blotch) * 0.7)
-        c = mix(c, hex('#77865a'), smooth(0.5, 0.75, pfbm2(u * 3, v * 2, 3, 2, 3, s + 12)) * 0.4)
-        c = mix(c, d, fis * 0.55)
-        c = mix(c, d, smooth(0.6, 0.3, stripe) * 0.4)
-        return { c, h }
-      }
-      strength = 2.8
-      roughness = 0.82
-      dark = 0.45; lift = 0.12
-      break
-    }
-    case 'sakura': {
-      // Glossy red-brown with pale horizontal lenticels.
-      const a = hex('#3e211c'); const b = hex('#6b372c'); const t = hex('#b89a7c')
-      fn = (u, v) => {
-        const band = pfbm2(u * 2, v * 12, 2, 12, 3, s)
-        const w = pworley2(u * 3 + 0.2 * pnoise2(u * 6, v * 30, 6, 30, s), v * 26, 3, 26, s + 2)
-        const len = smooth(0.3, 0.08, Math.hypot((w.f1) * 0.35, w.f1 * 1.0)) * (w.id > 0.35 ? 1 : 0)
-        const fine = pfbm2(u * 40, v * 40, 40, 40, 2, s + 7)
-        const stri = pfbm2(u * 3, v * 64, 3, 64, 2, s + 11)
-        const h = band * 0.25 + len * 0.55 + fine * 0.06 + stri * 0.1
-        let c = mix(a, b, band)
-        c = mix(c, [c[0] * 1.35, c[1] * 1.25, c[2] * 1.2], stri * 0.5)
-        c = mix(c, t, len * 0.75)
-        return { c, h }
-      }
-      strength = 3
-      roughness = 0.58
-      dark = 0.6; lift = 0.15
-      break
-    }
-    default: {
-      // Elm: flaking patches of grey, tan and rust.
-      const cols = [hex('#77736a'), hex('#9c6a45'), hex('#5a4d40'), hex('#8a8172'), hex('#b08455')]
-      const d = hex('#2f261f')
-      fn = (u, v) => {
-        const wx = u * 6 + 0.4 * pfbm2(u * 5, v * 5, 5, 5, 3, s)
-        const wy = v * 5 + 0.4 * pfbm2(u * 5, v * 5, 5, 5, 3, s + 4)
-        const w = pworley2(wx, wy, 6, 5, s)
-        const edge = smooth(0.0, 0.1, w.f2 - w.f1)
-        const fine = pfbm2(u * 40, v * 40, 40, 40, 3, s + 8)
-        const h = edge * (0.4 + 0.5 * w.id) + fine * 0.12 + (1 - smooth(0, 0.55, w.f1)) * 0.16
-        let c = mix(cols[Math.floor(w.id * cols.length) % cols.length] as RGB, [133, 120, 104], 0.45)
-        c = mix(c, [c[0] * 1.2, c[1] * 1.2, c[2] * 1.2], fine)
-        c = mix(d, c, 0.25 + 0.75 * edge)
-        return { c, h }
-      }
-      strength = 4.2
-    }
-  }
-  const p = paint(W, W, fn)
+  const look = BARK_LOOK[species]
+  // Colour and height come from the same shapes (bark.ts), as does the carving of thick wood.
+  const p = paint(W, W, (u, v) => {
+    const c: RGB = [0, 0, 0]
+    const h = barkAt(species, u, v, s, c)
+    return { c, h }
+  })
   const span = p.height.reduce((a, x) => Math.max(a, x), -Infinity) - p.height.reduce((a, x) => Math.min(a, x), Infinity)
-  cavity(p, W, W, dark, lift)
+  cavity(p, W, W, look.dark, look.lift)
   return {
     map: tex(p.c),
     // The height was normalised by the cavity pass; the strength is kept as it was meant.
-    normalMap: tex(normalFromHeight(p.height, W, W, strength * (span || 1)), { srgb: false }),
-    roughness
+    normalMap: tex(normalFromHeight(p.height, W, W, look.strength * (span || 1)), { srgb: false }),
+    roughness: look.roughness
   }
 }
 

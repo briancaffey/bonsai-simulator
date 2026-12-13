@@ -172,7 +172,7 @@ const PALETTE: Record<Season, Record<Sort, Swatch>> = {
   spring: {
     broad: ['#62763a', '#80964a', '#74663a', '#4a5c32'],
     edge: ['#6a7e3e', '#88a050', '#7c6c40', '#526436'],
-    cherry: ['#e6d6d8', '#efe2e2', '#dcc4c8', '#d4c0c0'],
+    cherry: ['#e4b4c2', '#eec4d0', '#d8a6b6', '#dcb2bc'],
     maple: ['#98a054', '#aaa65a', '#8e6040', '#7e8a4a'],
     cedar: ['#3c5444', '#445c4a', '#465440', '#33493c'],
     pine: ['#40553a', '#4a5e40', '#46523a', '#3a4c34']
@@ -186,18 +186,18 @@ const PALETTE: Record<Season, Record<Sort, Swatch>> = {
     pine: ['#3c4f35', '#46583c', '#44503a', '#364830']
   },
   autumn: {
-    broad: ['#6e6436', '#9a8238', '#8a5028', '#525634'],
-    edge: ['#7a6838', '#a6883c', '#94562a', '#5c5c38'],
+    broad: ['#66603a', '#8c7a3a', '#7e5230', '#4e5434'],
+    edge: ['#706438', '#98803c', '#86542e', '#585a38'],
     cherry: ['#9e5630', '#b06a38', '#8e4628', '#84562e'],
-    maple: ['#a8361e', '#c05228', '#922c1a', '#a0642a'],
+    maple: ['#94402a', '#a8582e', '#823424', '#8e6230'],
     cedar: ['#3a4a3a', '#42503e', '#46503a', '#344436'],
     pine: ['#3e4f35', '#48583c', '#4a523a', '#384830']
   },
   winter: {
-    broad: ['#7c7066', '#8a7e72', '#7a6a5e', '#6c6058'],
-    edge: ['#7a6e64', '#887c70', '#786a5e', '#6a5e56'],
-    cherry: ['#6e605a', '#7a6c64', '#6a5c54', '#625650'],
-    maple: ['#76685e', '#84766a', '#74665a', '#665a52'],
+    broad: ['#5e544c', '#6a6056', '#5c5048', '#524840'],
+    edge: ['#5c5249', '#685e54', '#5a4e46', '#50463e'],
+    cherry: ['#54484a', '#5e5052', '#4e4244', '#4a4040'],
+    maple: ['#5a5048', '#665a52', '#584c44', '#4e443e'],
     cedar: ['#33463a', '#3a4c3e', '#3c483a', '#2e4034'],
     pine: ['#3a4a33', '#425239', '#44503a', '#34442f']
   }
@@ -265,8 +265,12 @@ function forestMaterial (fam: Family, shared: Record<string, IUniform>) {
           float h = fN(q) * 0.62 + fN(q * 2.3 + 7.1) * 0.38;
           float clump = smoothstep(0.32, 0.72, h);
           float bare = vBare * uBare;
-          // A bare crown is a haze of twigs: most of it gone, the rest grey-brown.
-          if (bare > 0.5 && fN(vW * 1.1 + 3.0) * 0.6 + h * 0.4 < 0.66) discard;
+          // A bare crown is a haze of twigs: a fine stipple, about as fine on the screen near and far,
+          // thicker toward the middle of the crown where more of it lies along the sightline.
+          // Too fine to draw twig by twig, so a stipple in screen pixels, sparser at the crown's edge.
+          float face0 = abs(dot(n, v));
+          float px = fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453);
+          if (bare > 0.5 && px > (0.2 + 0.45 * face0) * (0.6 + 0.8 * h)) discard;
           // A ragged outline: where the crown turns away, the gaps between clumps let the light through.
           float face = abs(dot(n, v));
           if (bare < 0.5 && face < 0.5 && clump < 0.8 * (1.0 - face * 2.0)) discard;
@@ -291,15 +295,15 @@ function forestMaterial (fam: Family, shared: Record<string, IUniform>) {
             // Lighter at the tips of the tiers.
             col *= mix(0.82, 1.18, smoothstep(0.5, 1.0, vK));
             // Snow on the tiers, thicker where they face up.
-            float lie = uSnow * smoothstep(0.35, 0.75, n.y) * smoothstep(0.35, 0.6, h);
-            col = mix(col, vec3(0.78, 0.8, 0.84), lie * 0.85);
-            ao = mix(ao, 1.0, lie * 0.5);
+            float lie = uSnow * smoothstep(0.6, 0.95, n.y) * smoothstep(0.45, 0.7, h);
+            col = mix(col, vec3(0.74, 0.76, 0.8), lie * 0.7);
+            ao = mix(ao, 1.0, lie * 0.4);
           #endif
           #ifdef FAM_PINE
-            float lie = uSnow * smoothstep(0.4, 0.8, n.y) * smoothstep(0.4, 0.6, h);
-            col = mix(col, vec3(0.78, 0.8, 0.84), lie * 0.8);
+            float lie = uSnow * smoothstep(0.6, 0.95, n.y) * smoothstep(0.45, 0.7, h);
+            col = mix(col, vec3(0.74, 0.76, 0.8), lie * 0.7);
           #endif
-          col = mix(col, vCol * (0.85 + 0.3 * h), bare);
+          col = mix(col, vCol * (0.7 + 0.3 * h), bare);
           c = landLight(col, n, vW, v, mix(0.6, 0.35, bare), ao);
         }
         c = landHaze(c, vW, dist);

@@ -690,6 +690,8 @@ export function buildLand (seed: number, wind: Wind): Land {
     for (let i = 0; i < CN; i++) { floorGrid[j * CN + i] = groundY(CX - NEAR + (i + 0.5) * CELL, CZ - NEAR + (j + 0.5) * CELL) }
   }
   const lastSun = new Vector3()
+  // Bare winter crowns let most of the sun through.
+  let shadeDepth = 0.75
   const castShade = () => {
     const L = shade.sunDir
     if (lastSun.distanceToSquared(L) < 0.0008) { return }
@@ -706,7 +708,7 @@ export function buildLand (seed: number, wind: Wind): Land {
         const c = j * CN + i
         over = Math.max(over, Math.max(wood_[c] as number, floorGrid[c] as number) - (y + d * rise))
       }
-      groundSun[k] = 1 - smooth(-10, 14, over) * 0.75
+      groundSun[k] = 1 - smooth(-10, 14, over) * shadeDepth
     }
     groundGeo.getAttribute('aSun').needsUpdate = true
   }
@@ -717,6 +719,9 @@ export function buildLand (seed: number, wind: Wind): Land {
 
   const setSeason = (next: Season) => {
     season = next
+    shadeDepth = next === 'winter' ? 0.35 : 0.75
+    lastSun.set(0, 0, 0)
+    castShade()
     paintGround()
     laneU.uGrass.value.set(SEASON_GROUND[next].grass)
     forest.setSeason(next)

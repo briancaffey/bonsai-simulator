@@ -7,7 +7,9 @@
 // Options: --shots <file> (a .mjs module exporting shots, or .json), --fps 24|30|60,
 // --size 1920x1080 | --vertical | --4k, --url <running app> (otherwise the
 // build is served here), --build (build first even if dist/ exists),
-// --out <dir> (film-out/ by default), --no-mp4, --check (frame-to-frame motion report).
+// --out <dir> (film-out/ by default), --no-mp4, --check (frame-to-frame motion report),
+// --audio (also render each shot's `sound`, its place's ambience, to ambience.wav),
+// --audio-only (only that: no frames).
 //
 // For each shot it writes, under film-out/<name>/: frames/ (PNG), <name>.mp4
 // (H.264, yuv420p), still.png at the shot's `still` time, and contact.png, a
@@ -36,6 +38,8 @@ const shotsFile = resolve(root, opt('shots', 'scripts/film/shots/reel.mjs'))
 const only = (opt('shot', '') || '').split(',').filter(Boolean)
 const port = Number(opt('port', 4196))
 const check = flag('check')
+const audioOnly = flag('audio-only')
+const audio = audioOnly || flag('audio')
 
 // ---------------------------------------------------------------- tools
 
@@ -99,8 +103,11 @@ try {
     const t0 = Date.now()
     const dir = join(out, shot.name)
     const framesDir = join(dir, 'frames')
-    rmSync(framesDir, { recursive: true, force: true })
-    mkdirSync(framesDir, { recursive: true })
+    if (!audioOnly) {
+      rmSync(framesDir, { recursive: true, force: true })
+      mkdirSync(framesDir, { recursive: true })
+    }
+    mkdirSync(dir, { recursive: true })
     // A fresh page for every shot: the starting garden, the same each time.
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 } })
     const page = await context.newPage()
@@ -109,8 +116,21 @@ try {
     await page.goto(`${url}${url.includes('?') ? '&' : '?'}notour`)
     await page.waitForFunction(() => !!window.__bonsai?.debug.land(), null, { timeout: 120_000 })
     await page.waitForTimeout(1500)
+    if (audio && shot.sound) {
+      // The place's sound, rendered in the page by the simulator's own synthesis, faster than real time.
+      const b64 = await page.evaluate(renderSound, [shot.duration, shot.sound])
+      writeFileSync(join(dir, 'ambience.wav'), Buffer.from(b64, 'base64'))
+      console.log(`${shot.name}: ambience.wav, ${shot.duration} s`)
+    }
+    if (audioOnly) { await context.close(); continue }
+    // Anything the shot does by hand first (a branch cut, say), and the time it is given to settle.
+    if (typeof shot.prepare === 'function') {
+      await page.evaluate(shot.prepare)
+      await page.waitForTimeout((shot.settle ?? 3) * 1000)
+    }
     const t1 = Date.now()
-    await page.evaluate(([s, o]) => window.__bonsai.film.play(s, o), [shot, { paused: true, size, fps }])
+    const { prepare: _p, sound: _s, ...plain } = shot
+    await page.evaluate(([s, o]) => window.__bonsai.film.play(s, o), [plain, { paused: true, size, fps }])
     const n = Math.max(1, Math.round(shot.duration * fps))
     const stillAt = Math.min(n - 1, Math.round((shot.still ?? shot.duration / 2) * fps))
     for (let i = 0; i < n; i++) {
@@ -144,6 +164,26 @@ try {
 }
 writeFileSync(join(out, 'report.json'), JSON.stringify(report, null, 2))
 console.log(`done: ${out}`)
+
+/** In the page: render a place's sound with the simulator's audio and return it as a 16-bit WAV, base64. */
+async function renderSound ([seconds, place]) {
+  const buf = await window.__bonsaiAudio.renderPlace(seconds, place, 48000)
+  const ch = buf.numberOfChannels; const n = buf.length; const rate = buf.sampleRate
+  const data = new DataView(new ArrayBuffer(44 + n * ch * 2))
+  const str = (o, s) => { for (let i = 0; i < s.length; i++) { data.setUint8(o + i, s.charCodeAt(i)) } }
+  str(0, 'RIFF'); data.setUint32(4, 36 + n * ch * 2, true); str(8, 'WAVE'); str(12, 'fmt ')
+  data.setUint32(16, 16, true); data.setUint16(20, 1, true); data.setUint16(22, ch, true)
+  data.setUint32(24, rate, true); data.setUint32(28, rate * ch * 2, true); data.setUint16(32, ch * 2, true); data.setUint16(34, 16, true)
+  str(36, 'data'); data.setUint32(40, n * ch * 2, true)
+  const chans = Array.from({ length: ch }, (_, c) => buf.getChannelData(c))
+  for (let i = 0, o = 44; i < n; i++) {
+    for (let c = 0; c < ch; c++, o += 2) { data.setInt16(o, Math.max(-1, Math.min(1, chans[c][i])) * 32767, true) }
+  }
+  const bytes = new Uint8Array(data.buffer)
+  let bin = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) { bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)) }
+  return btoa(bin)
+}
 
 /**
  * How evenly the picture moves: the mean difference between each frame and

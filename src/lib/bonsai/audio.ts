@@ -904,18 +904,74 @@ export class BonsaiAudio {
   setWorld (w: { season: string, hour: number, rain: number, snow: number, wind: number, inside: number }) {
     Object.assign(this.world, w)
     if (!this.ctx || this.offset) { return }
+    this.applyWorld(this.ctx.currentTime)
+    if (!this.worldTimer) { this.worldTimer = setInterval(() => this.stepWorld(), 250) }
+  }
+
+  /** The steady part of the sound outside, from `world`: gliding there from `t`, or set at once. */
+  private applyWorld (t: number, now = false) {
     if (!this.outdoor) { this.buildOutdoor() }
     const o = this.outdoor
     if (!o) { return }
-    const t = this.ctx.currentTime
+    const w = this.world
+    const to = (p: AudioParam, v: number, tc: number) => { if (now) { p.value = v } else { p.setTargetAtTime(v, t, tc) } }
     // Through screens and walls: quieter and duller.
-    o.dull.frequency.setTargetAtTime(lerpN(9000, 1600, w.inside), t, 0.6)
-    o.bus.gain.setTargetAtTime(lerpN(1, 0.45, w.inside), t, 0.6)
+    to(o.dull.frequency, lerpN(9000, 1600, w.inside), 0.6)
+    to(o.bus.gain, lerpN(1, 0.45, w.inside), 0.6)
     // Rain: a hiss on the leaves and gravel and a soft roar on the tiles, as hard as it falls.
-    o.rain.g.gain.setTargetAtTime(0.05 * w.rain, t, 1.5)
-    o.rain.low.gain.setTargetAtTime(0.06 * w.rain * (0.4 + 0.6 * w.inside), t, 1.5)
-    o.rain.f.frequency.setTargetAtTime(2600 + 1800 * w.rain, t, 2)
-    if (!this.worldTimer) { this.worldTimer = setInterval(() => this.stepWorld(), 250) }
+    to(o.rain.g.gain, 0.05 * w.rain, 1.5)
+    to(o.rain.low.gain, 0.06 * w.rain * (0.4 + 0.6 * w.inside), 1.5)
+    to(o.rain.f.frequency, 2600 + 1800 * w.rain, 2)
+  }
+
+  /**
+   * The sound of one place for `seconds`, rendered faster than real time:
+   * the weather, the birds and insects of its season and hour, and what is
+   * near (the fire, the clock, the pond's trickle, a fish rising), with
+   * `events` laid along it, each `[time, effect, ...its arguments]`. For
+   * filming: the same voices the room makes, on a clock of their own.
+   */
+  static async renderPlace (seconds: number, p: Place, sampleRate = 48000): Promise<AudioBuffer> {
+    const off = new OfflineAudioContext(2, Math.floor(sampleRate * seconds), sampleRate)
+    const a = new BonsaiAudio()
+    a.build(off)
+    Object.assign(a.world, { season: p.season, hour: p.hour, rain: p.rain ?? 0, snow: p.snow ?? 0, wind: p.wind ?? 0.3, inside: p.inside ?? 0 })
+    a.applyWorld(0, true)
+    const events = [...(p.events ?? [])].sort((x, y) => x[0] - y[0])
+    const step = 1 / 30
+    for (let i = 0, t = 0; t < seconds; i++, t = i * step) {
+      a.offset = t
+      if (i % 8 === 0) { a.stepWorld(t) }
+      if (p.fire || p.clock) { a.hearth(p.fire ?? 0, p.clock ?? 0) }
+      if (p.trickle) { a.setTrickle(p.trickle) }
+      if (p.fish && Math.random() < p.fish * step / 60) { a.plop(0.3 + Math.random() * 0.5) }
+      while (events.length && (events[0] as PlaceEvent)[0] <= t) {
+        const [at, name, ...args] = events.shift() as PlaceEvent
+        a.offset = at
+        a.placeEvent(at, name, args)
+      }
+    }
+    return off.startRendering()
+  }
+
+  private placeEvent (t: number, name: PlaceEvent[1], args: unknown[]) {
+    const x = typeof args[0] === 'number' ? args[0] : 0
+    switch (name) {
+      case 'snip': this.snip(x || 0.3); break
+      case 'screen': this.screen(args[0] as 'shoji' | 'fusuma', args[1] !== false); break
+      case 'door': this.door(args[0] as 'koshi' | 'itado' | 'mon', args[1] !== false); break
+      case 'gate': this.gate(args[0] !== false); break
+      case 'chime': this.chime(t); break
+      case 'plop': this.plop(x || 0.5); break
+      case 'uguisu': this.uguisu(t, x); break
+      case 'suzume': this.suzume(t, x); break
+      case 'karasu': this.karasu(t, x); break
+      case 'tobi': this.tobi(t, x); break
+      case 'mushi': this.mushi(t, x); break
+      case 'fukuro': this.fukuro(t, x); break
+      case 'higurashi': this.higurashi(t, x); break
+      case 'semi': this.semi(t, x); break
+    }
   }
 
   private buildOutdoor () {
@@ -937,10 +993,9 @@ export class BonsaiAudio {
     this.outdoor = { bus, dull, rain: { g: hiss.g, f: hiss.f, low: roar.g }, wind }
   }
 
-  private stepWorld () {
+  private stepWorld (at?: number) {
     if (!this.ctx || !this.outdoor) { return }
-    const ctx = this.ctx
-    const t = ctx.currentTime
+    const t = at ?? this.ctx.currentTime
     const w = this.world
     const o = this.outdoor
     const h = w.hour
@@ -1110,5 +1165,28 @@ export class BonsaiAudio {
     this.worldTimer = null
   }
 }
+
+/** One place's sound, for `BonsaiAudio.renderPlace`. */
+export interface Place {
+  season: string
+  hour: number
+  /** Rain, snow and wind, 0..1, as the weather would have them. */
+  rain?: number
+  snow?: number
+  wind?: number
+  /** How far inside the listener is: 0 out in it, 1 in a room with the screens shut. */
+  inside?: number
+  /** How near the stove and the clock are, 0..1. */
+  fire?: number
+  clock?: number
+  /** How near the pond's trickle is, 0..1. */
+  trickle?: number
+  /** Fish rising, about this many a minute. */
+  fish?: number
+  events?: PlaceEvent[]
+}
+
+/** `[seconds, effect, ...arguments]`: a screen or door sliding, the gate, the wind bell, a fish, a bird or an insect (its argument is where, -1 left to 1 right). */
+export type PlaceEvent = [number, 'snip' | 'screen' | 'door' | 'gate' | 'chime' | 'plop' | 'uguisu' | 'suzume' | 'karasu' | 'tobi' | 'mushi' | 'fukuro' | 'higurashi' | 'semi', ...unknown[]]
 
 function lerpN (a: number, b: number, k: number) { return a + (b - a) * Math.max(0, Math.min(1, k)) }

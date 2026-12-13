@@ -134,3 +134,27 @@ shot makes only that again, then the mix and the encode. `--from
 film-out/draft --draft` cuts a quick half-size version from draft frames.
 The first film is 「一枝ずつ」 One Branch at a Time
 (`films/one-branch.mjs`, shots in `shots/one-branch.mjs`).
+
+## Clips made outside the simulator
+
+A clip may be a `video` or an `image` under `film-out/` instead of rendered
+frames: scaled to cover the frame and cropped, a video slowed by `speed`, a
+still pushed in slowly by `push`; it may borrow the sound of the `place` it
+shows, and be lettered in ink (`lettering: 'ink'`, dark words on a paler
+wash) where its ground is pale. `scripts/film/generate.mjs` makes such media
+from a film's description through the `inference-club` CLI (which keeps the
+service's address to itself): `paint` repaints rendered frames, `move` makes
+each painting move a little, `voice` makes and transcribes takes of each
+line, `music` makes candidates; every prompt, seed and model id is in the
+film's file. The second film, 「墨」 Sumi: Ink (`films/sumi.mjs`), is made
+this way from the first film's shots:
+
+```sh
+node scripts/film/generate.mjs paint --film scripts/film/films/sumi.mjs --instance <name>
+node scripts/film/generate.mjs move  --film scripts/film/films/sumi.mjs --instance <name>
+node scripts/film/generate.mjs voice ...; node scripts/film/generate.mjs music ...
+npm run film:cut -- --film scripts/film/films/sumi.mjs
+```
+
+Generated results are not the same twice; what was kept is noted beside
+each prompt.

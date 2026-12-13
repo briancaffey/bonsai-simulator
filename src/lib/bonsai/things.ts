@@ -68,7 +68,13 @@ const en: Record<string, Thing> = {
   hikido: { name: 'Sliding doors', native: '引き戸', text: 'Doors that slide in grooves cut into the sill and the lintel, so they take no room to open. Slide one and two rooms become one; slide them all and the house is open to the garden. Press E, or click one, to slide it.' },
   kutsunugi: { name: 'Shoe stone', native: '沓脱石', text: 'The flat stone below the veranda where shoes are taken off and left. It is the threshold: above it you are inside, below it you are in the garden.' },
   geta: { name: 'Garden clogs', native: '庭下駄', text: 'Wooden sandals left on the shoe stone for stepping into the garden and back.' },
-  niwa: { name: 'The west garden', native: '庭', text: 'Bare earth, raked level. A pond garden is to be made here.' }
+  niwa: { name: 'The west garden', native: '庭', text: 'Bare earth, raked level. A pond garden is to be made here.' },
+  // Spots: where the trees stand, and how they get there.
+  kazari: { name: 'A tree on display', native: '床飾り', text: 'One tree at a time is shown in the alcove, with the scroll and perhaps a small companion plant, and nothing else. It stays a few days, as a guest would, and then goes back outside. A bonsai is not a houseplant: indoors it is only visiting.' },
+  tana: { name: 'Bonsai bench', native: '盆栽棚', text: 'Bonsai live outdoors, in sun, wind and rain, on benches at about waist height, where they can be seen, watered and kept from slugs and splashing mud. They come into the house only to be shown, and only for a few days.' },
+  hakobu: { name: 'Carrying a tree', native: '運ぶ', text: 'A bonsai is carried with both hands under the pot, close to the body, never by the trunk: the roots hold the tree in the soil far less firmly than it looks. Set it down gently, front facing out.' },
+  tebukuro: { name: 'Cotton gloves', native: '軍手', text: 'Work gloves of thick knitted cotton, taken off and left on the bench. The palms are grey with soil.' },
+  hoki: { name: 'Hand broom', native: '手箒', text: 'A small broom of bound straw for sweeping the bench and the soil of the pots after work: needles, clippings, spilled grit.' }
 }
 
 const ja: Record<string, Thing> = {
@@ -133,7 +139,13 @@ const ja: Record<string, Thing> = {
   hikido: { name: '引き戸', text: '敷居と鴨居の溝を滑る戸。開けても場所を取りません。一枚引けば二間がひとつに、すべて引けば家が庭に開きます。E を押すか、クリックで開け閉めできます。' },
   kutsunugi: { name: '沓脱石', text: '縁側の下の平らな石。ここで履物を脱いで置きます。上は内、下は庭、ここが境目です。' },
   geta: { name: '庭下駄', text: '庭へ降りて戻るために、沓脱石に置いてある下駄。' },
-  niwa: { name: '西の庭', text: '平らに均した土。ここに池の庭ができる予定です。' }
+  niwa: { name: '西の庭', text: '平らに均した土。ここに池の庭ができる予定です。' },
+  // 置き場所:樹の居場所と運び方。
+  kazari: { name: '床飾り', text: '床の間に飾るのは一度に一鉢だけ。掛け軸と、添えの小さな草ものくらいで、ほかには何も置きません。客のように数日いて、また外へ戻ります。盆栽は室内の鉢植えではなく、家の中へは訪ねて来るだけです。' },
+  tana: { name: '盆栽棚', text: '盆栽は外で、日と風と雨のなかで暮らします。腰ほどの高さの棚に並べれば、よく見え、水をやりやすく、なめくじや泥はねからも守れます。家に入るのは飾るときだけ、それも数日です。' },
+  hakobu: { name: '運ぶ', text: '盆栽は両手で鉢の底を支え、体に寄せて運びます。幹を持ってはいけません。根が土をつかむ力は、見た目よりずっと弱いのです。正面を外に向けて、そっと置きます。' },
+  tebukuro: { name: '軍手', text: '厚手の木綿の作業手袋。外して棚に置いたまま。手のひらが土で灰色です。' },
+  hoki: { name: '手箒', text: '藁を束ねた小さな箒。作業のあとで棚の上や鉢の土を掃きます。落ち葉、切りくず、こぼれた用土。' }
 }
 
 const zh: Record<string, Thing> = {
@@ -198,7 +210,13 @@ const zh: Record<string, Thing> = {
   hikido: { name: '拉门', native: '引き戸', text: '在门槛和门楣的槽里滑动的门,开合不占地方。拉开一扇,两间变一间;全部拉开,房子就向庭院敞开。按 E 或点击即可推拉。' },
   kutsunugi: { name: '脱鞋石', native: '沓脱石', text: '缘侧下面的平石,在这里脱鞋放鞋。石上是屋内,石下是庭院,它就是门槛。' },
   geta: { name: '庭院木屐', native: '庭下駄', text: '放在脱鞋石上的木屐,下到庭院再回来时穿。' },
-  niwa: { name: '西庭', native: '庭', text: '整平耙过的泥地。这里将来要做一座池泉庭院。' }
+  niwa: { name: '西庭', native: '庭', text: '整平耙过的泥地。这里将来要做一座池泉庭院。' },
+  // 摆放:树放在哪里,怎样搬过去。
+  kazari: { name: '壁龛陈设', native: '床飾り', text: '壁龛里一次只摆一盆树,配上挂轴,或许再加一小盆草,别的什么都不放。它像客人一样住几天,然后回到外面。盆景不是室内盆栽,进屋只是来做客。' },
+  tana: { name: '盆景台', native: '盆栽棚', text: '盆景生活在室外,在阳光、风和雨里,摆在齐腰高的台架上:看得清,浇水方便,也躲得开蛞蝓和溅起的泥。只有陈设时才搬进屋,而且只住几天。' },
+  hakobu: { name: '搬树', native: '運ぶ', text: '搬盆景要用双手托住盆底,贴近身体,绝不能抓树干:根抓住土的力气远比看上去小。轻轻放下,正面朝外。' },
+  tebukuro: { name: '棉线手套', native: '軍手', text: '厚棉线织的劳动手套,摘下来留在台上。手心沾满了土,发灰。' },
+  hoki: { name: '小扫帚', native: '手箒', text: '稻草扎的小扫帚,干完活用来扫台面和盆土:落叶、剪下的碎枝、撒出来的颗粒土。' }
 }
 
 export const THINGS: Record<Lang, Record<string, Thing>> = { en, ja, zh }

@@ -102,7 +102,7 @@
         <section v-if="menu === 'trees'" class="bonsai__pop bonsai__pop--wide panel">
           <h3>{{ L.ui.collection }} <small>{{ s.trees.length }} / {{ maxTrees }}</small></h3>
           <template v-for="group in groups" :key="group.where">
-            <h4 v-if="group.list.length">{{ group.where === 'table' ? L.ui.onTable : L.ui.onShelf }}</h4>
+            <h4 v-if="group.list.length">{{ group.where === 'table' ? L.ui.onTable : group.where === 'shelf' ? L.ui.onShelf : L.spots.elsewhere }}</h4>
             <ul class="trees">
               <li v-for="t in group.list" :key="t.id" class="tree" :class="{ 'tree--on': t.id === s.focus }">
                 <button class="tree__pic" :title="L.ui.look" @click="game?.setFocus(t.id, true)">
@@ -113,6 +113,7 @@
                 <div class="tree__body">
                   <div class="tree__name">{{ L.species[t.species].name }}</div>
                   <div class="tree__sub">{{ L.styles[t.style].name }} · {{ fill(L.ui.age, { n: t.age }) }}</div>
+                  <div v-if="group.where === 'away'" class="tree__sub" :data-testid="'bonsai-where-' + t.id">{{ L.spots.name[t.where] }}</div>
                   <div class="tree__bars">
                     <span class="mini" :title="L.ui.water"><i :style="{ width: Math.min(1, t.moisture) * 100 + '%', background: '#78b4d6' }" /></span>
                     <span class="mini" :title="L.ui.health"><i :style="{ width: t.health * 100 + '%', background: '#86b85e' }" /></span>
@@ -125,7 +126,7 @@
                     <button :title="L.ui.turn" @click="game?.rotate(t.id, -0.5)">↺</button>
                     <button :title="L.ui.turn" @click="game?.rotate(t.id, 0.5)">↻</button>
                   </template>
-                  <button class="tree__move" :data-testid="'bonsai-move-' + t.where" @click="game?.moveTree(t.id, t.where === 'table' ? 'shelf' : 'table')">
+                  <button class="tree__move" :data-testid="'bonsai-move-' + t.where" :disabled="t.id === s.carrying" @click="game?.moveTree(t.id, t.where === 'table' ? 'shelf' : 'table')">
                     {{ t.where === 'table' ? L.ui.toShelf : L.ui.toTable }}
                   </button>
                   <button :class="{ 'tree__open': detail === t.id }" :title="L.ui.details" :data-testid="'bonsai-info-' + t.id" @click="openDetail(t.id)">ⓘ</button>
@@ -152,6 +153,11 @@
                     <button @click="copy(codeOf(t, info.seed))">{{ copied === codeOf(t, info.seed) ? L.ui.copied : L.ui.copy }}</button>
                   </p>
                   <button class="btnb btnb--quiet" :data-testid="'bonsai-roots-' + t.id" @click="game?.setGlass(t.id, !t.glass)">{{ t.glass ? L.ui.hideRoots : L.ui.seeRoots }}</button>
+                  <!-- Spots: the places with room for it, to send it to without walking. -->
+                  <p v-if="placesFor(t).length" class="places">
+                    <span>{{ L.spots.moveTo }}</span>
+                    <button v-for="p in placesFor(t)" :key="p" class="btnb btnb--quiet" :data-testid="'bonsai-send-' + p" @click="game?.sendTree(t.id, p)">{{ L.spots.name[p] }}</button>
+                  </p>
                 </div>
               </li>
             </ul>
@@ -278,7 +284,7 @@
           <article v-for="r in rows" :key="r.t.id" class="stat" :class="{ 'stat--on': r.t.id === s.focus }" @click="game?.setFocus(r.t.id, false)">
             <header>
               <strong>{{ L.species[r.t.species].name }}</strong>
-              <span>{{ r.t.where === 'table' ? L.ui.onTable : L.ui.onShelf }}</span>
+              <span>{{ r.t.where === 'table' ? L.ui.onTable : r.t.where === 'shelf' ? L.ui.onShelf : L.spots.name[r.t.where] }}</span>
             </header>
             <div class="stat__grid">
               <div>
@@ -351,7 +357,7 @@
           v-for="(t, i) in ordered"
           :key="t.id"
           class="strip__b"
-          :class="{ 'strip__b--on': t.id === s.focus, 'strip__b--shelf': t.where === 'shelf' }"
+          :class="{ 'strip__b--on': t.id === s.focus, 'strip__b--shelf': t.where !== 'table' }"
           :title="L.species[t.species].name"
           @click="game?.setFocus(t.id, true)"
         ><b>{{ i + 1 }}</b>{{ allSpecies[t.species].kanji.slice(0, 1) }}</button>
@@ -404,7 +410,7 @@
 
       <!-- On foot: how to move, and a pad for fingers. -->
       <template v-if="s.walk">
-        <p class="panel walk__help">{{ narrow ? L.ui.walkTouch : L.ui.walkHelp }}<!-- The house: sliding doors. --><template v-if="!narrow"> · {{ L.ui.doorHelp }}</template></p>
+        <p class="panel walk__help">{{ narrow ? L.ui.walkTouch : L.ui.walkHelp }}<!-- The house: sliding doors. --><template v-if="!narrow"> · {{ L.ui.doorHelp }}</template><!-- Spots: carrying trees. --><template v-if="!narrow"> · {{ L.spots.carryHelp }}</template></p>
         <div class="walk__pad" data-testid="bonsai-pad">
           <button v-for="d in pad" :key="d.k" :class="'pad pad--' + d.k" :aria-label="d.k" @pointerdown.prevent="press(d.k, true)" @pointerup="press(d.k, false)" @pointerleave="press(d.k, false)" @pointercancel="press(d.k, false)">{{ d.glyph }}</button>
         </div>
@@ -459,6 +465,7 @@ import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { SPECIES, STYLES, SPECIES_ORDER, STYLE_ORDER, SEASONS, type SpeciesId, type StyleId, type Season } from '~/lib/bonsai/species'
 import { STRINGS, LANGS, fill, type Lang } from '~/lib/bonsai/i18n'
 import type { BonsaiGame, GameState, TreeInfo, Event as FeedEvent } from '~/lib/bonsai/game'
+import type { PlaceId } from '~/lib/bonsai/spots'
 import type { Outlook } from '~/lib/bonsai/care'
 import type { ToolId, TableWood } from '~/lib/bonsai/store'
 import { THINGS, type Thing } from '~/lib/bonsai/things'
@@ -539,12 +546,17 @@ const toolGlyph: Record<ToolId, string> = {
 
 const L = computed(() => STRINGS[lang.value])
 const focus = computed<TreeInfo | null>(() => s.value?.trees.find(t => t.id === s.value?.focus) ?? null)
-/** The table from left to right, then the shelf: the order the number keys use. */
+/** Spots: the places in the order of PLACES in spots.ts (kept here so the page does not load the scene's code). */
+const PLACE_ORDER: PlaceId[] = ['table', 'shelf', 'toko', 'jiita', 'south', 'west', 'bench']
+/** The table from left to right, then the shelf, then the rest of the house: the order the number keys use. */
 const ordered = computed(() => {
   const all = s.value?.trees ?? []
-  return [...all.filter(t => t.where === 'table').sort((a, b) => a.slot - b.slot), ...all.filter(t => t.where === 'shelf').sort((a, b) => a.slot - b.slot)]
+  const rank = (t: TreeInfo) => PLACE_ORDER.indexOf(t.where) * 100 + t.slot
+  return [...all].sort((a, b) => rank(a) - rank(b))
 })
-const groups = computed(() => (['table', 'shelf'] as const).map(where => ({ where, list: ordered.value.filter(t => t.where === where) })))
+const groups = computed(() => (['table', 'shelf', 'away'] as const).map(where => ({ where, list: ordered.value.filter(t => where === 'away' ? t.where !== 'table' && t.where !== 'shelf' : t.where === where) })))
+/** Where a tree could be sent from the list. Read again whenever the state changes. */
+const placesFor = (t: TreeInfo): PlaceId[] => (s.value && game ? game.freePlaces(t.id) : [])
 const numberOf = (id: number) => ordered.value.findIndex(t => t.id === id) + 1
 const pct = (v: number) => Math.round(v * 100) + '%'
 
@@ -565,9 +577,12 @@ const named = (args?: Record<string, string | number>) => {
   const t = L.value
   if (typeof out.species === 'string') { out.species = t.species[out.species as SpeciesId]?.name ?? out.species }
   if (typeof out.season === 'string') { out.season = t.seasons[out.season as Season] ?? out.season }
+  if (typeof out.place === 'string') { out.place = t.spots.at[out.place as PlaceId] ?? out.place }
   return out
 }
-const eventText = (e: FeedEvent) => fill(L.value.event[e.key as keyof typeof L.value.event] ?? e.key, named(e.args))
+/** Spots: their events are kept with their other strings. */
+const spotEvent = (key: string) => key === 'sent' || key === 'placed' || key === 'tooBig' ? L.value.spots[key] : undefined
+const eventText = (e: FeedEvent) => fill(spotEvent(e.key) ?? L.value.event[e.key as keyof typeof L.value.event] ?? e.key, named(e.args))
 const recent = computed(() => (s.value?.events ?? []).slice(-4))
 const hintText = computed(() => {
   const v = s.value
@@ -591,6 +606,9 @@ const hoverText = computed(() => {
   }
   if (h.kind === 'tool') { return fill(h.down ? t.toolDown : t.tool, { tool: L.value.tools[h.tool].name }) }
   if (h.kind === 'tree') { return fill(t.tree, { species: L.value.species[h.species].name }) }
+  // Spots: on foot, with a tree in the hands or one within reach.
+  if (h.kind === 'lift' || h.kind === 'carry') { return fill(t[h.kind], { species: L.value.species[h.species].name }) }
+  if (h.kind === 'set' || h.kind === 'big') { return fill(t[h.kind], { place: L.value.spots.at[h.place] }) }
   return t[h.kind]
 })
 
@@ -1078,6 +1096,8 @@ function onKey (e: KeyboardEvent) {
     if (zen.value) { setZen(false); return }
     if (step.value >= 0) { endTour(); return }
     if (asking.value) { askMode(); return }
+    // Spots: a tree in the hands goes back where it was before anything else.
+    if (s.value?.walk && s.value.carrying >= 0) { game?.putBack(); return }
     if (s.value?.walk) { game?.setWalk(false); return }
     // With nothing else open, Escape puts the tool down.
     if (s.value?.held && (inside.value || full.value)) { game?.putDown(); return }
@@ -1103,7 +1123,8 @@ function onKey (e: KeyboardEvent) {
   if (s.value.walk && walkKey[k]) { press(walkKey[k], true); e.preventDefault(); return }
   if (k === 'c' && s.value.walk) { game.setKneel(!s.value.kneel); e.preventDefault(); return }
   // The house: on foot, E slides the screen in front of you.
-  if (k === 'e' && s.value.walk) { if (!e.repeat) { game.useDoor() } e.preventDefault(); return }
+  // Spots: and picks up or sets down a tree, which comes first.
+  if (k === 'e' && s.value.walk) { if (!e.repeat) { game.interact() } e.preventDefault(); return }
   if (k === 'l') {
     if (!e.repeat) { bareKey = performance.now(); game.setBare(!s.value.bare) }
     e.preventDefault()
@@ -1436,6 +1457,9 @@ kbd {
 .tree__body { min-width: 0; }
 .tree__name { font-size: 0.86rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tree__sub { font-size: 0.72rem; opacity: 0.65; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.places { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; margin: 0.5rem 0 0; font-size: 0.78rem; }
+.places > span { opacity: 0.65; margin-right: 0.2rem; }
+.places .btnb { width: auto; white-space: nowrap; padding: 0.25rem 0.6rem; margin: 0; }
 .tree__bars { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-top: 3px; max-width: 120px; }
 .tree__bars .mini { height: 3px; }
 .tree__acts { display: flex; gap: 3px; }

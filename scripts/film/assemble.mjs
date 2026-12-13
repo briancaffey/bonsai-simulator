@@ -5,12 +5,16 @@
 //   npm run film:cut -- --film scripts/film/films/x.mjs
 //   npm run film:cut -- --from film-out/draft --draft  a quick cut from draft frames (half size, 15 fps)
 //   npm run film:cut -- --music path/to/music.wav     lay music under it (or `music` in the film)
+//   npm run film:cut -- --no-music                    without it, as <film>-nomusic.mp4
 //
 // The film is a module: clips in order with in and out points and how each
 // joins the one before, the narrated lines timed within their clips, the
 // titles, and the levels (see scripts/film/films/one-branch.mjs). The shots
 // come from `npm run film -- --audio --shots ...`: film-out/<shot>/frames
 // and ambience.wav. Each line's voice is film-out/<film>/voice-raw/<id>.wav.
+// A clip may instead be made outside the simulator: `video` or `image`, a
+// path under film-out, scaled to cover the frame and cropped (a still may be
+// pushed in slowly, `push`), with the sound of a `place` (see films/sumi.mjs).
 //
 // Writes film-out/<film>/: <film>.mp4 (H.264 high, yuv420p, AAC 192k,
 // faststart), <film>.ja.srt and <film>.en.srt, contact.png (a frame every
@@ -83,15 +87,37 @@ const clipOf = name => {
 
 // ---------------------------------------------------------------- picture: one file a clip
 
+/** Scaled to cover the frame and cropped to it, never stretched. */
+const cover = `scale=${W}:${H}:force_original_aspect_ratio=increase:flags=lanczos,crop=${W}:${H},setsar=1`
 for (const [i, c] of clips.entries()) {
+  const g = c.grade ?? {}
+  const eq = Object.keys(g).length ? `,eq=${Object.entries(g).map(([k, v]) => `${k}=${v}`).join(':')}` : ''
+  if (c.video || c.image) {
+    // A clip or a still made outside the simulator (film-out/<path>): a video from c.in to c.out,
+    // or a still held for c.out - c.in seconds, pushed in by `push` (0.03 is 3 %) across them.
+    const src = join(from, c.video ?? c.image)
+    if (!existsSync(src)) { throw new Error(`${c.shot}: no ${src}`) }
+    const n = Math.round(c.len * fps)
+    const push = c.push ? `,zoompan=z='1+${c.push}*on/${n}':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s=${W}x${H}:fps=${fps}` : ''
+    // A video may be slowed (`speed` 0.8 plays it at four fifths); `in` and `out` are as it plays slowed.
+    const slow = c.speed ? `setpts=PTS/${c.speed},` : ''
+    // Or played backwards (`reverse`), so that a clip that drifted from its first frame comes back to it.
+    const back = c.reverse ? 'reverse,setpts=PTS-STARTPTS,' : ''
+    const key = hash({ src: c.video ?? c.image, in: c.in, n, W, H, fps, eq, push, slow, back, a: stamp(src) })
+    c.file = join(cache, `clip-${String(i).padStart(2, '0')}-${c.shot}-${key}.mp4`)
+    if (existsSync(c.file)) { continue }
+    console.log(`picture: ${c.shot} ${c.video ? `${f2(c.in)}-${f2(c.out)}` : `still ${f2(c.len)} s`}`)
+    const input = c.video ? [...(c.reverse ? [] : ['-ss', f2(c.in * (c.speed ?? 1))]), '-i', src] : ['-loop', '1', '-framerate', String(fps), '-i', src]
+    ff([...input, '-frames:v', String(n), '-an', '-vf', `${back}${slow}fps=${fps},${cover}${push}${eq},tpad=stop_mode=clone:stop=${n}`,
+      '-c:v', 'libx264', '-preset', 'fast', '-crf', '10', '-pix_fmt', 'yuv420p', '-r', String(fps), c.file])
+    continue
+  }
   const dir = join(from, c.shot, 'frames')
   if (!existsSync(dir)) { throw new Error(`${c.shot}: no frames in ${dir}; film it first (npm run film -- --audio --shots ...)`) }
   const frames = readdirSync(dir).filter(f => f.endsWith('.png')).sort()
   const first = Math.round(c.in * fps)
   const n = Math.round(c.len * fps)
   if (first + n > frames.length) { throw new Error(`${c.shot}: needs frames ${first}..${first + n - 1}, has ${frames.length}`) }
-  const g = c.grade ?? {}
-  const eq = Object.keys(g).length ? `,eq=${Object.entries(g).map(([k, v]) => `${k}=${v}`).join(':')}` : ''
   const key = hash({ shot: c.shot, first, n, W, H, fps, eq, a: stamp(join(dir, frames[first])), b: stamp(join(dir, frames[first + n - 1])) })
   c.file = join(cache, `clip-${String(i).padStart(2, '0')}-${c.shot}-${key}.mp4`)
   if (existsSync(c.file)) { continue }
@@ -139,16 +165,19 @@ const xf = amb.crossfade ?? 1.5
 const inputs = []
 const chains = []
 for (const [i, c] of clips.entries()) {
-  const src = join(from, c.shot, 'ambience.wav')
+  // A clip made outside the simulator may borrow the sound of the place it shows: `place`, a
+  // shot, from `placeIn` seconds into it.
+  const src = join(from, c.place ?? c.shot, 'ambience.wav')
   if (!existsSync(src)) { console.warn(`  ${c.shot}: no ambience.wav, left quiet`); continue }
+  const cin = c.placeIn ?? c.in; const cout = cin + c.len
   const lufsFile = join(cache, `amb-${c.shot}-${hash(stamp(src))}.json`)
   const I = existsSync(lufsFile) ? JSON.parse(readFileSync(lufsFile, 'utf8')).I : loudness(src).I
   writeFileSync(lufsFile, JSON.stringify({ I }))
   const dur = seconds(src)
   // Each place a little longer than its picture, so one gives way slowly to the next across the join.
-  const pre = i === 0 ? 0 : Math.min(xf / 2 + c.xfade / 2, c.in)
-  const post = i === clips.length - 1 ? 0 : Math.min(xf / 2, dur - c.out)
-  const t0 = c.in - pre; const t1 = c.out + post
+  const pre = i === 0 ? 0 : Math.min(xf / 2 + c.xfade / 2, cin)
+  const post = i === clips.length - 1 ? 0 : Math.max(0, Math.min(xf / 2, dur - cout))
+  const t0 = cin - pre; const t1 = Math.min(dur, cout + post)
   const at = c.start - pre
   const fin = i === 0 ? film.fadeIn ?? 2 : Math.min(xf, pre * 2 || 0.3)
   const fout = i === clips.length - 1 ? film.fadeOut ?? 3 : Math.min(xf, post * 2 || 0.3)
@@ -161,14 +190,14 @@ for (const l of lines) {
   inputs.push(l.file)
   chains.push(`[${inputs.length - 1}]adelay=${Math.round(l.start * 1000)}:all=1`)
 }
-const music = opt('music', '') ? { file: opt('music', '') } : film.music
+const music = flag('no-music') ? null : opt('music', '') ? { file: opt('music', '') } : film.music
 if (music?.file) {
   inputs.push(resolve(root, music.file))
   const mAt = music.at ?? 0
   const mLen = total - mAt
   chains.push(`[${inputs.length - 1}]aresample=48000,aformat=channel_layouts=stereo,atrim=0:${f2(mLen)},volume=${music.gain ?? -14}dB,afade=t=in:d=${music.fadeIn ?? 4},afade=t=out:st=${f2(mLen - (music.fadeOut ?? 5))}:d=${music.fadeOut ?? 5},adelay=${Math.round(mAt * 1000)}:all=1`)
 }
-const mix = join(cache, 'mix.wav')
+const mix = join(cache, flag('no-music') ? 'mix-nomusic.wav' : 'mix.wav')
 const graph = chains.map((ch, i) => `${ch}[a${i}]`).join(';') +
   `;${chains.map((_, i) => `[a${i}]`).join('')}amix=inputs=${chains.length}:normalize=0:duration=longest,atrim=0:${f2(total)},alimiter=limit=0.84:level=false:attack=3:release=80[mix]`
 console.log('sound: mixing')
@@ -207,6 +236,10 @@ const ass = [
   style('ja', JA, 40, 5), style('en', EN, 33, 2.5),
   style('ja-shadow', JA, 40, 5, 0, '&H60000000'), style('en-shadow', EN, 33, 2.5, 0, '&H60000000'),
   style('shade', JA, 20, 0, 0, '&H00000000'),
+  // Lettering for a pale ground (an ink painting on paper): ink-dark words on a paler wash of the paper.
+  style('ja-ink', JA, 40, 5, 0, '&H0020242A'), style('en-ink', EN, 33, 2.5, 0, '&H0020242A'),
+  style('ja-ink-shadow', JA, 40, 5, 0, '&H30E6F0F5'), style('en-ink-shadow', EN, 33, 2.5, 0, '&H30E6F0F5'),
+  style('wash', JA, 20, 0, 0, '&H00DDEAF0'),
   style('title', JA, 88, 26), style('title-shadow', JA, 88, 26, 0, '&H70000000'),
   style('title-en', EN, 40, 9), style('title-en-shadow', EN, 40, 9, 0, '&H70000000'),
   style('small', JA, 26, 7), style('small-shadow', JA, 26, 7, 0, '&H70000000'),
@@ -219,16 +252,19 @@ const put = (a, b, st, x, y, text, fade) => {
 }
 /** A feathered darkening of the frame, `opacity` 0..1, over a rectangle; under everything else. */
 const alpha = o => Math.round((1 - Math.max(0, Math.min(1, o))) * 255).toString(16).padStart(2, '0').toUpperCase()
-const shade = (a, b, o, [x0, y0, x1, y1], blur, fade) => {
-  if (o > 0) { ass.push(`Dialogue: 0,${ts(a)},${ts(b)},shade,,0,0,0,,{\\an7\\pos(0,0)\\1a&H${alpha(o)}&\\blur${blur}\\fad(${fade},${fade})\\p1}m ${x0} ${y0} l ${x1} ${y0} ${x1} ${y1} ${x0} ${y1}{\\p0}`) }
+const shade = (a, b, o, [x0, y0, x1, y1], blur, fade, st = 'shade') => {
+  if (o > 0) { ass.push(`Dialogue: 0,${ts(a)},${ts(b)},${st},,0,0,0,,{\\an7\\pos(0,0)\\1a&H${alpha(o)}&\\blur${blur}\\fad(${fade},${fade})\\p1}m ${x0} ${y0} l ${x1} ${y0} ${x1} ${y1} ${x0} ${y1}{\\p0}`) }
 }
 const scrim = film.scrim ?? 0.3
 for (const l of lines) {
-  // Behind the words, the picture darkened a little, more where the clip asks (a bright ground).
+  // Behind the words, the picture darkened a little, more where the clip asks (a bright ground);
+  // on a clip lettered in ink, the words are dark and the paper behind them a little paler.
+  const c = clipOf(l.clip)
+  const ink = c.lettering === 'ink' ? '-ink' : ''
   const half = Math.min(900, Math.max(l.ja.length * 45, l.en.length * 18) / 2 + 170)
-  shade(l.on, l.off, clipOf(l.clip).scrim ?? scrim, [Math.round(960 - half), 872, Math.round(960 + half), 1012], 45, 700)
-  put(l.on, l.off, 'ja', 960, 918, l.ja, 700)
-  put(l.on, l.off, 'en', 960, 972, l.en, 700)
+  shade(l.on, l.off, c.scrim ?? scrim, [Math.round(960 - half), 872, Math.round(960 + half), 1012], 45, 700, ink ? 'wash' : 'shade')
+  put(l.on, l.off, `ja${ink}`, 960, 918, l.ja, 700)
+  put(l.on, l.off, `en${ink}`, 960, 972, l.en, 700)
 }
 for (const t of film.titles ?? []) {
   const c = clipOf(t.clip)
@@ -267,7 +303,7 @@ const last = `[v${clips.length - 1}]`
 const fadeOut = film.fadeOut ?? 3
 const assPath = assFile.replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "\\'")
 steps.push(`${last}fade=t=in:d=${film.fadeIn ?? 2},fade=t=out:st=${f2(total - fadeOut)}:d=${fadeOut},ass='${assPath}',format=yuv420p[vout]`)
-const mp4 = join(out, `${film.name}.mp4`)
+const mp4 = join(out, `${film.name}${flag('no-music') ? '-nomusic' : ''}.mp4`)
 console.log(`picture: cutting ${clips.length} clips, ${f2(total)} s`)
 ff([...vin, '-i', mix, '-filter_complex', steps.join(';'), '-map', '[vout]', '-map', `${clips.length}:a`,
   '-c:v', 'libx264', '-profile:v', 'high', '-preset', draft ? 'veryfast' : 'slow', '-crf', draft ? '22' : '17', '-pix_fmt', 'yuv420p', '-r', String(fps),

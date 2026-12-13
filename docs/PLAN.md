@@ -4,8 +4,8 @@ Read `PHILOSOPHY.md` first. This file is the current shape of the tree: what
 is growing, what comes next, and what has been decided. It is pruned as work
 lands; finished pieces are deleted from here, not ticked.
 
-Scale of the world: about 2 units to a metre (the lintel is 3.6 units above
-the floor, the table top 0.8).
+Scale of the world: a unit is about 40 cm, 2.5 units to a metre. The floor is
+at y = -0.8 and the table top at y = 0.
 
 ## Branches
 
@@ -17,7 +17,9 @@ the floor, the table top 0.8).
   jumping to the next cut.
 - Bare branches: one control that takes the leaves off the tree being worked
   on (to the eye only), so the structure can be read and a cut chosen.
-- On foot: a lower, human eye height, a way to kneel, a gentler start and stop.
+- On foot: a way to kneel at the height of the table, a gentler start and stop.
+- Looking around: turning the view and moving between trees is already good.
+  Small cues only, one at a time, showing what a click or drag will do.
 
 ### 2. Wood: bark and joints
 
@@ -58,8 +60,12 @@ its rooms. Design in `docs/PROPERTY.md` (to be written before any building).
 
 - Camera moves that are smooth and repeatable, for filming scenes.
 - Stills and clips from the simulator as the source for generated images
-  and video in other styles (a person at the bench, ink, anime, realistic).
-  Depends on Brian's image and video services; details not yet known here.
+  and video in other styles (ink, anime, realistic).
+- Short films about the philosophy: shot in the simulator across seasons,
+  weather and places, cut with care, narrated in Japanese with English and
+  Japanese subtitles, with generated music. Several, then more ideas.
+- The generating services are Brian's own and are reached through settings
+  kept outside the repository; no address or token is ever committed.
 
 ### 6. Teaching
 
@@ -74,7 +80,3 @@ its rooms. Design in `docs/PROPERTY.md` (to be written before any building).
 3. Sky, once there is an outside worth weather. Snow on a bonsai last.
 4. Lens, alongside, when the services are known.
 
-## Open questions for Brian
-
-- Which host runs the image and video services, and how are they reached?
-- "Navigation of the page": what is awkward today?

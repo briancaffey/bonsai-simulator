@@ -71,6 +71,16 @@ export class Specimen {
   private foliageBase: Float32Array = new Float32Array(0)
   look: FoliageLook
   private hiNode: TNode | null = null
+  private hiStrength = 1
+  /**
+   * Bare branches: how much of the foliage is shown, 1 all of it, 0 none,
+   * and where it is heading. The leaves are drawn in to their twigs rather
+   * than faded, because their material is shared with every other tree.
+   */
+  private leafShow = 1
+  private leafGoal = 1
+  /** The foliage's own placement, kept while it is drawn in. */
+  private leafBase: Float32Array | null = null
   /** Days of growth owed, and whether the mesh is behind the skeleton. */
   pending = 0
   /** Growth the care conditions allow at the moment. */
@@ -179,6 +189,7 @@ export class Specimen {
 
   /** Advance a move and any settling of the trunk. Returns true while the tree is being carried. */
   update (dt: number): boolean {
+    this.stepLeaves(dt)
     // An unwired tree with its weight far out slowly leans that way.
     const want = this.loose ? Math.min(0.17, (this.lean - 0.55) * 0.5) : 0
     if (Math.abs(want - this.tilt) > 1e-4) {
@@ -302,6 +313,8 @@ export class Specimen {
     }
     this.foliageBase = f && f.instanceColor ? Float32Array.from((f.instanceColor.array as Float32Array).subarray(0, f.count * 3)) : new Float32Array(0)
     this.hiNode = null
+    this.leafBase = null
+    if (this.leafShow < 1) { this.drawLeaves() }
     this.drawWire()
     if (this.glass) { this.growRoots() }
   }
@@ -348,13 +361,18 @@ export class Specimen {
     this.tree.bend(node, r.clone().invert().multiply(turn).multiply(r))
   }
 
-  /** Light up everything that would come away if `node` were cut. */
+  /**
+   * Light up everything that would come away if `node` were cut. With the
+   * leaves off, the wood is lit more strongly, since it is all there is to read.
+   */
   highlight (node: TNode | null) {
-    if (node === this.hiNode) { return }
+    const strength = this.leafGoal < 1 ? 1.7 : 1
+    if (node === this.hiNode && strength === this.hiStrength) { return }
     this.hiNode = node
+    this.hiStrength = strength
     const wood = this.wood
-    const mark = new Uint8Array(wood.nodes.length)
-    if (node) { for (const n of subtree(node)) { mark[n.index] = 1 } }
+    const mark = new Float32Array(wood.nodes.length)
+    if (node) { for (const n of subtree(node)) { mark[n.index] = strength } }
     const tint = wood.geometry.getAttribute('aTint')
     for (let v = 0; v < wood.vertNode.length; v++) { tint.setX(v, mark[wood.vertNode[v] as number] as number) }
     tint.needsUpdate = true
@@ -370,6 +388,45 @@ export class Specimen {
       }
       f.instanceColor.needsUpdate = true
     }
+  }
+
+  /** Take the leaves off to the eye, or put them back. The tree itself is not changed. */
+  setBare (on: boolean) { this.leafGoal = on ? 0 : 1 }
+  get bare () { return this.leafGoal < 1 }
+
+  private stepLeaves (dt: number) {
+    if (this.leafShow === this.leafGoal) { return }
+    // A quarter of a second either way.
+    const step = dt / 0.25
+    this.leafShow = this.leafGoal > this.leafShow ? Math.min(this.leafGoal, this.leafShow + step) : Math.max(this.leafGoal, this.leafShow - step)
+    this.drawLeaves()
+  }
+
+  /** Draw every leaf cluster in toward the point where it is attached, by how far the leaves are hidden. */
+  private drawLeaves () {
+    const f = this.foliage
+    if (!f) { return }
+    const arr = f.instanceMatrix.array as Float32Array
+    const n = f.count * 16
+    if (this.leafShow >= 1) {
+      if (this.leafBase) { arr.set(this.leafBase.subarray(0, n)); f.instanceMatrix.needsUpdate = true }
+      this.leafBase = null
+      f.visible = true
+      return
+    }
+    if (!this.leafBase) { this.leafBase = Float32Array.from(arr.subarray(0, n)) }
+    const e = this.leafShow
+    const k = e * e * (3 - 2 * e)
+    f.visible = k > 0.001
+    if (!f.visible) { return }
+    const base = this.leafBase
+    for (let i = 0; i < n; i += 16) {
+      for (let c = 0; c < 12; c++) {
+        // The three axes shrink; where the cluster sits stays.
+        arr[i + c] = (base[i + c] as number) * ((c & 3) === 3 ? 1 : k)
+      }
+    }
+    f.instanceMatrix.needsUpdate = true
   }
 
   /** Share of the tree's foliage that sits beyond `node`. */

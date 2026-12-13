@@ -53,7 +53,22 @@ const en: Record<string, Thing> = {
   stone: { name: 'Stone', native: '石', text: 'A stone on the soil suggests a landscape around the tree. Place and lift them with the tweezers.' },
   ishizuki: { name: 'Root-over-rock stone', native: '石付き', text: 'The tree was grown with its roots tied over this stone until they gripped it. It takes years.' },
   weed: { name: 'Weed', native: '雑草', text: 'A seed that blew in. Pull it with the tweezers before it takes water and food from the tree.' },
-  cakes: { name: 'Fertiliser cakes', native: '玉肥', text: 'Cakes of pressed rapeseed meal. Each watering washes a little of them down to the roots. They last about a month.' }
+  cakes: { name: 'Fertiliser cakes', native: '玉肥', text: 'Cakes of pressed rapeseed meal. Each watering washes a little of them down to the roots. They last about a month.' },
+  // The house: the living room, the west veranda, the sliding doors.
+  chanoma: { name: 'Living room', native: '茶の間', text: 'The room the household actually lives in: six mats, a low table, the brazier, the tea chest. Meals, tea, the paper, the radio. The good room next door is kept for guests and for the trees.' },
+  hibachi: { name: 'Long brazier', native: '長火鉢', text: 'A wooden box with a copper-lined pit of ash, where a little charcoal is kept alight all day. It warms the hands rather than the room, keeps the kettle hot, and is where the master of the house sits.' },
+  tetsubin: { name: 'Iron kettle', native: '鉄瓶', text: 'Cast iron, with a pattern of small bumps called hail. Water boiled in it is said to taste softer. It sits on the trivet over the charcoal and never quite stops murmuring.' },
+  chadansu: { name: 'Tea chest', native: '茶箪笥', text: 'A cupboard for the tea things: caddies and cups behind sliding doors, and an open middle with two half shelves at different heights, the same staggered shelves as in an alcove.' },
+  chabudai: { name: 'Low table', native: 'ちゃぶ台', text: 'A round table with folding legs. The family eats at it, then folds the legs and stands it against the wall, and the room is empty again.' },
+  yunomi: { name: 'Teacup', native: '湯呑み', text: 'A tall everyday cup without a handle, for green tea. This one is half drunk and still warm.' },
+  shinbun: { name: 'Newspaper', native: '新聞', text: 'The morning paper, opened where someone was reading. Japanese type runs down the page in columns, read from right to left.' },
+  megane: { name: 'Reading glasses', native: '老眼鏡', text: 'Folded on the page and put down for a moment.' },
+  jiita: { name: 'Display board', native: '地板', text: 'A slab of wood with its natural edge, laid on the mats. One tree is brought in from the shelves and shown here alone, for a few days, as a guest would be.' },
+  oshiire: { name: 'Closet', native: '押入れ', text: 'Deep cupboards behind plain fusuma, where the bedding is folded away in the morning so the room can be used by day.' },
+  hikido: { name: 'Sliding doors', native: '引き戸', text: 'Doors that slide in grooves cut into the sill and the lintel, so they take no room to open. Slide one and two rooms become one; slide them all and the house is open to the garden. Press E, or click one, to slide it.' },
+  kutsunugi: { name: 'Shoe stone', native: '沓脱石', text: 'The flat stone below the veranda where shoes are taken off and left. It is the threshold: above it you are inside, below it you are in the garden.' },
+  geta: { name: 'Garden clogs', native: '庭下駄', text: 'Wooden sandals left on the shoe stone for stepping into the garden and back.' },
+  niwa: { name: 'The west garden', native: '庭', text: 'Bare earth, raked level. A pond garden is to be made here.' }
 }
 
 const ja: Record<string, Thing> = {
@@ -103,7 +118,22 @@ const ja: Record<string, Thing> = {
   stone: { name: '石', text: '用土に置いた石は、樹のまわりに景色を感じさせます。ピンセットで置いたり外したりします。' },
   ishizuki: { name: '石付きの石', text: '根をこの石に縛りつけて育て、根が石をつかむまで待ちました。何年もかかります。' },
   weed: { name: '雑草', text: '飛んできた種から生えたもの。樹の水と肥料を取られる前に、ピンセットで抜きます。' },
-  cakes: { name: '玉肥', text: '油かすを固めた肥料。水やりのたびに少しずつ溶けて根に届きます。およそひと月もちます。' }
+  cakes: { name: '玉肥', text: '油かすを固めた肥料。水やりのたびに少しずつ溶けて根に届きます。およそひと月もちます。' },
+  // 家:茶の間、西の縁側、引き戸。
+  chanoma: { name: '茶の間', text: '家の者が実際に暮らす部屋。六畳に、ちゃぶ台、長火鉢、茶箪笥。食事も、お茶も、新聞も、ここで。隣の座敷は客と樹のために取ってあります。' },
+  hibachi: { name: '長火鉢', text: '銅を張った灰の穴に、炭を一日じゅう絶やさず埋けておく木の箱。部屋より手を温め、鉄瓶の湯を沸かしておく、主の座る場所です。' },
+  tetsubin: { name: '鉄瓶', text: '霰と呼ばれる小さな粒の文様の、鋳鉄の湯沸かし。鉄瓶の湯はまろやかだと言われます。五徳の上で、いつも小さく鳴っています。' },
+  chadansu: { name: '茶箪笥', text: '茶道具をしまう戸棚。引き戸の奥に茶筒や湯呑み、中ほどは床の間と同じ、高さをずらした違い棚です。' },
+  chabudai: { name: 'ちゃぶ台', text: '脚を畳める丸い座卓。家族で食事をして、脚を畳んで壁に立てかければ、部屋はまた空になります。' },
+  yunomi: { name: '湯呑み', text: '取っ手のない、背の高い普段の茶碗。半分飲んで、まだ温かい。' },
+  shinbun: { name: '新聞', text: '朝刊。読みかけのところで開いてあります。縦書きで、右の段から左へ読みます。' },
+  megane: { name: '老眼鏡', text: '紙面の上に畳んで、ちょっと置いてあります。' },
+  jiita: { name: '地板', text: '耳を残した木の厚板を畳に置いたもの。棚から一鉢だけ運んで、客を迎えるように、数日ここに飾ります。' },
+  oshiire: { name: '押入れ', text: '無地の襖の奥の深い物入れ。朝、布団を畳んでしまえば、昼は部屋を広く使えます。' },
+  hikido: { name: '引き戸', text: '敷居と鴨居の溝を滑る戸。開けても場所を取りません。一枚引けば二間がひとつに、すべて引けば家が庭に開きます。E を押すか、クリックで開け閉めできます。' },
+  kutsunugi: { name: '沓脱石', text: '縁側の下の平らな石。ここで履物を脱いで置きます。上は内、下は庭、ここが境目です。' },
+  geta: { name: '庭下駄', text: '庭へ降りて戻るために、沓脱石に置いてある下駄。' },
+  niwa: { name: '西の庭', text: '平らに均した土。ここに池の庭ができる予定です。' }
 }
 
 const zh: Record<string, Thing> = {
@@ -153,7 +183,22 @@ const zh: Record<string, Thing> = {
   stone: { name: '石头', native: '石', text: '盆土上的一块石头,让树的周围有了山水的意味。用镊子摆放或取走。' },
   ishizuki: { name: '附石', native: '石付き', text: '把根绑在这块石头上培养,直到根把石头抱紧,要好多年。' },
   weed: { name: '杂草', native: '雑草', text: '风吹来的种子长出来的。趁它还没抢走树的水和肥,用镊子拔掉。' },
-  cakes: { name: '玉肥', native: '玉肥', text: '菜籽饼压成的肥料,每次浇水溶下一点到根部,大约能用一个月。' }
+  cakes: { name: '玉肥', native: '玉肥', text: '菜籽饼压成的肥料,每次浇水溶下一点到根部,大约能用一个月。' },
+  // 房屋:茶之间、西侧缘侧、拉门。
+  chanoma: { name: '茶之间', native: '茶の間', text: '一家人真正起居的房间:六张榻榻米,一张矮桌,长火钵,茶柜。吃饭、喝茶、看报都在这里。隔壁的座敷留给客人,也留给树。' },
+  hibachi: { name: '长火钵', native: '長火鉢', text: '木箱里嵌一个铜衬的灰坑,炭火整天埋着不灭。它暖的是手而不是屋子,让铁壶一直热着,也是家主坐的位置。' },
+  tetsubin: { name: '铁壶', native: '鉄瓶', text: '铸铁烧水壶,表面布满叫作“霰”的小颗粒。据说用它烧的水更柔。它坐在炭火上的三脚架上,总在轻轻作响。' },
+  chadansu: { name: '茶柜', native: '茶箪笥', text: '收放茶具的柜子:拉门后面是茶罐和茶杯,中间敞开,两块半截搁板高低错开,和壁龛里的“违棚”一样。' },
+  chabudai: { name: '矮桌', native: 'ちゃぶ台', text: '桌腿能折起的圆形矮桌。一家人围着吃饭,饭后折起桌腿靠在墙边,房间又空了出来。' },
+  yunomi: { name: '茶杯', native: '湯呑み', text: '没有把手的高身日常茶杯,用来喝绿茶。这杯喝了一半,还温着。' },
+  shinbun: { name: '报纸', native: '新聞', text: '早报,在读到的地方摊开着。日文竖排,从右栏读到左栏。' },
+  megane: { name: '老花镜', native: '老眼鏡', text: '折好放在报纸上,只是暂时放下。' },
+  jiita: { name: '地板', native: '地板', text: '留着自然树边的厚木板,平放在榻榻米上。从架子上搬来一盆树,单独摆在这里几天,像招待客人一样。' },
+  oshiire: { name: '壁橱', native: '押入れ', text: '素面袄门后面的深柜。早上把被褥叠好收进去,白天房间就宽敞了。' },
+  hikido: { name: '拉门', native: '引き戸', text: '在门槛和门楣的槽里滑动的门,开合不占地方。拉开一扇,两间变一间;全部拉开,房子就向庭院敞开。按 E 或点击即可推拉。' },
+  kutsunugi: { name: '脱鞋石', native: '沓脱石', text: '缘侧下面的平石,在这里脱鞋放鞋。石上是屋内,石下是庭院,它就是门槛。' },
+  geta: { name: '庭院木屐', native: '庭下駄', text: '放在脱鞋石上的木屐,下到庭院再回来时穿。' },
+  niwa: { name: '西庭', native: '庭', text: '整平耙过的泥地。这里将来要做一座池泉庭院。' }
 }
 
 export const THINGS: Record<Lang, Record<string, Thing>> = { en, ja, zh }

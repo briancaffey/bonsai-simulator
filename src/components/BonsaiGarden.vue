@@ -404,7 +404,7 @@
 
       <!-- On foot: how to move, and a pad for fingers. -->
       <template v-if="s.walk">
-        <p class="panel walk__help">{{ narrow ? L.ui.walkTouch : L.ui.walkHelp }}</p>
+        <p class="panel walk__help">{{ narrow ? L.ui.walkTouch : L.ui.walkHelp }}<!-- The house: sliding doors. --><template v-if="!narrow"> · {{ L.ui.doorHelp }}</template></p>
         <div class="walk__pad" data-testid="bonsai-pad">
           <button v-for="d in pad" :key="d.k" :class="'pad pad--' + d.k" :aria-label="d.k" @pointerdown.prevent="press(d.k, true)" @pointerup="press(d.k, false)" @pointerleave="press(d.k, false)" @pointercancel="press(d.k, false)">{{ d.glyph }}</button>
         </div>
@@ -412,7 +412,7 @@
 
       <!-- The tour: one card at a time, and a ring round whatever it is talking about. -->
       <div v-if="ring" class="tour__ring" :style="ring" />
-      <transition name="rise">
+      <transition name="rise" @before-leave="retire">
         <article v-if="step >= 0" :key="step" class="tour" :class="{ 'tour--first': step === 0 }" data-testid="bonsai-tour">
           <span class="tour__seal">{{ tourSeal }}</span>
           <div class="tour__body">
@@ -684,6 +684,16 @@ function goStep (n: number) {
   if (n > 0) { game.audio.click() }
   tourPlan[n]?.go?.(game)
   nextTick(placeRing)
+}
+/**
+ * A tour card on its way out stays on screen while it fades, beside the
+ * next one: it is no longer the card, so it gives up its names and cannot
+ * be pressed or read out.
+ */
+function retire (el: Element) {
+  for (const n of [el, ...el.querySelectorAll('[data-testid]')]) { n.removeAttribute('data-testid') }
+  el.setAttribute('aria-hidden', 'true')
+  ;(el as HTMLElement).inert = true
 }
 function startTour (from = 0) {
   if (zen.value) { setZen(false) }
@@ -1092,6 +1102,8 @@ function onKey (e: KeyboardEvent) {
   if (k === 'v') { game.setWalk(!s.value.walk); e.preventDefault(); return }
   if (s.value.walk && walkKey[k]) { press(walkKey[k], true); e.preventDefault(); return }
   if (k === 'c' && s.value.walk) { game.setKneel(!s.value.kneel); e.preventDefault(); return }
+  // The house: on foot, E slides the screen in front of you.
+  if (k === 'e' && s.value.walk) { if (!e.repeat) { game.useDoor() } e.preventDefault(); return }
   if (k === 'l') {
     if (!e.repeat) { bareKey = performance.now(); game.setBare(!s.value.bare) }
     e.preventDefault()

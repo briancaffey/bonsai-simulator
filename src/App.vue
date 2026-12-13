@@ -1,5 +1,5 @@
 <template>
-  <BonsaiGarden fill />
+  <BonsaiGarden page />
 </template>
 
 <script setup lang="ts">

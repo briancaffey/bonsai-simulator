@@ -18,9 +18,11 @@ npm run dev        # http://localhost:5180
 | Task | Command |
 |---|---|
 | Dev server | `npm run dev` |
+| Lint | `npm run lint` |
 | Typecheck | `npm run typecheck` |
 | Production build | `npm run build` (output in `dist/`) |
 | Preview the build | `npm run preview` |
+| End-to-end tests | `npm run build && npm run test:e2e` (add `CHROME=1` to use installed Chrome) |
 
 Node version is in `.nvmrc`.
 
@@ -30,7 +32,7 @@ Node version is in `.nvmrc`.
   meshing (`treeMesh.ts`), the room, garden and tools, physics, audio, saving
   (`store.ts`), tree codes (`code.ts`), and its interface text in English,
   Japanese and Chinese (`i18n.ts`, `things.ts`). `game.ts` ties it together.
-- `src/components/BonsaiGarden.vue` is the interface. With the `fill` prop it
+- `src/components/BonsaiGarden.vue` is the interface. With the `page` prop it
   takes the whole page; without it, it is a figure that can sit in an article.
 - `src/App.vue` and `src/main.ts` are the page around it.
 

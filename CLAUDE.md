@@ -6,8 +6,14 @@ briancaffey.github.io.
 
 ## Commands
 
-- `npm run dev` (port 5180), `npm run typecheck`, `npm run build`.
-- There is no linter or test suite yet. Typecheck and build must pass.
+- `npm run dev` (port 5180), `npm run lint`, `npm run typecheck`, `npm run build`.
+- `npm run test:e2e` runs the Playwright tests against the production build
+  (run `npm run build` first). `CHROME=1 npm run test:e2e` uses the installed
+  Google Chrome when Playwright's own Chromium is missing. The tests that
+  drive the scene need a real graphics card and skip themselves on CI.
+- `npm run check` runs lint, build and tests in turn. All must pass.
+- Tests run one at a time on purpose: several WebGL pages at once starve
+  each other and time out.
 
 ## Rules
 

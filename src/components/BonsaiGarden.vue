@@ -2,7 +2,7 @@
   <div
     ref="frame"
     class="bonsai"
-    :class="{ 'bonsai--fill': fill, 'bonsai--full': full, 'bonsai--compact': compact, 'bonsai--narrow': narrow, 'bonsai--walk': s?.walk, 'bonsai--asking': asking, 'bonsai--zen': zen, 'bonsai--edge': nearEdge, 'bonsai--tour': step >= 0, 'bonsai--keys': s?.settings.keys }"
+    :class="{ 'bonsai--fill': page, 'bonsai--full': full, 'bonsai--compact': compact, 'bonsai--narrow': narrow, 'bonsai--walk': s?.walk, 'bonsai--asking': asking, 'bonsai--zen': zen, 'bonsai--edge': nearEdge, 'bonsai--tour': step >= 0, 'bonsai--keys': s?.settings.keys }"
     :lang="lang === 'zh' ? 'zh-Hans' : lang"
     data-testid="bonsai"
     @pointerenter="inside = true"
@@ -461,8 +461,8 @@ import type { ToolId, TableWood } from '~/lib/bonsai/store'
 import { THINGS, type Thing } from '~/lib/bonsai/things'
 import { treeCode, parseCode, newSeed } from '~/lib/bonsai/code'
 
-/** `fill`: the widget is the whole page, not a figure in an article. */
-defineProps<{ fill?: boolean }>()
+/** `page`: the widget is the whole page, not a figure in an article. */
+defineProps<{ page?: boolean }>()
 
 type Menu = '' | 'trees' | 'care' | 'stats' | 'photos' | 'guide'
 interface Shot { id: number, day: number, url: string, blob: Blob }

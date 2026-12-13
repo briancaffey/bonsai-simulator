@@ -7,15 +7,17 @@
 import {
   Group, Mesh, InstancedMesh, BufferGeometry, BufferAttribute, Float32BufferAttribute, SphereGeometry,
   MeshLambertMaterial, MeshStandardMaterial, ShaderMaterial, Color, Vector3, Matrix4, Quaternion, Euler, FogExp2,
-  BackSide, DoubleSide, DataTexture, RedFormat, HalfFloatType, LinearFilter, ClampToEdgeWrapping, DataUtils, type Camera
+  BackSide, DoubleSide, DataTexture, RedFormat, HalfFloatType, UnsignedByteType, LinearFilter, ClampToEdgeWrapping, DataUtils, type Camera
 } from 'three'
 import { makeRng, rand, clamp, lerp, smooth, fbm3, hash3 } from './rng'
 import { canvas, tex } from './textures'
 import { lump } from './pot'
 import type { Season } from './species'
-import type { Wind } from './garden'
+import { WEST_WALL, GARDEN_BOUNDS } from './garden'
+import { MAPLE, PINE, PLUM, pondSdf, WATER_Y } from './pond'
+import { buildGardenTrees, type GardenTrees, type GardenPlanting, type GardenKind } from './gardenTrees'
+import type { TreeAssets } from './assets'
 import { heightAt, cover, nearest, along, STREAM, LANE, laneHeight, SHELF, PLOT, GATE } from './landform'
-import { buildBigTrees, type BigTrees, type Planting, type Kind } from './bigTrees'
 import { buildForest, type Forest, type Stand, type Sort } from './forest'
 import { buildHouseShell, type HouseShell } from './houseShell'
 import { makeLandShade } from './landShade'
@@ -37,6 +39,8 @@ export interface Land {
   /** Draw more or less: 'room' when seen through the screens, 'aerial' from above. */
   setView (view: 'room' | 'out' | 'aerial'): void
   update (time: number, dt: number, camera: Camera): void
+  /** The garden's trees as drawn now, for checks. */
+  treeStats (): Array<{ kind: string, tris: number, lo: boolean }>
   dispose (): void
 }
 
@@ -47,7 +51,7 @@ const NEAR = 660
 /** Where the ground falls away behind the first of the far ridges. */
 const EDGE = 600
 /** The house, and how far from it the wood keeps its finer shapes. */
-const HX = 5; const HZ = 4; const R_FINE = 180
+const HX = 5; const HZ = 4; const R_FINE = 110
 const TAU = Math.PI * 2
 
 // ---------------------------------------------------------------- palettes
@@ -117,20 +121,25 @@ function flowTexture (seed: number) {
 
 // ---------------------------------------------------------------- trees
 
-/** The near trees, each placed by hand: what the house is seen among. */
-function nearTrees (): Planting[] {
-  const at = (kind: Kind, x: number, z: number, h: number, yaw: number, lean?: [number, number], seed?: number): Planting =>
-    ({ kind, x, z, y: heightAt(x, z), h, yaw, lean, seed })
+/** Fallen leaves outside the walls lie on the ground. */
+const onGround = (x: number, z: number) => heightAt(x, z)
+
+/** The near trees, each placed by hand: what the house is seen among. `lean` is [x, z] per unit of height. */
+function nearTrees (): GardenPlanting[] {
+  const at = (kind: GardenKind, x: number, z: number, h: number, face: number, lean: [number, number], seed: number, litter = false): GardenPlanting => ({
+    kind, x, z, y: heightAt(x, z), h, face, seed, lean: { to: Math.atan2(lean[0], lean[1]), by: Math.hypot(lean[0], lean[1]) },
+    south: seenFromRoom(x, z), info: kind === 'kaede' ? 'momiji' : kind, litter: litter ? onGround : undefined
+  })
   return [
-    // The great zelkova behind the house, where the hill begins past the north wall: 22 m, its crown as wide.
+    // The great zelkova behind the house, where the hill begins past the north wall: 19 m, its crown as wide.
     at('keyaki', 44, -26, 48, 0.4, [0.04, 0.02], 11),
     // The persimmon by the kitchen door.
-    at('kaki', 17.5, 11.5, 17, 1.2, [0.05, 0.08], 12),
+    at('kaki', 17.5, 11.5, 17, 1.2, [0.05, 0.08], 12, true),
     // A red pine leaning in over the south wall of the dry garden.
     at('akamatsu', -17.2, -4.5, 28, 0.2, [0.42, 0.06], 13),
     // A wild cherry down the slope in front, and maples by the stream and the west wall.
     at('yamazakura', -44, 18, 34, 2.1, [-0.06, 0.04], 14),
-    at('momiji', 24, 40, 20, 1.8, [0.04, 0.16], 16),
+    at('kaede', 24, 40, 20, 1.8, [0.04, 0.1], 16, true),
     at('konara', 44, 26, 40, 2.6, [0, 0.05], 17),
     // Cedars and a cypress where the lane comes round under the hill to the gate.
     at('sugi', 34, -50, 58, 0, [0.01, 0], 18),
@@ -139,11 +148,26 @@ function nearTrees (): Planting[] {
   ]
 }
 
+/** Where fallen leaves lie in the pond garden: on the moss, or afloat. */
+function pondLitter (x: number, z: number): number | null {
+  if (x < WEST_WALL.x0 + 0.3 || x > WEST_WALL.x1 - 0.3 || z < 7.1 || z > WEST_WALL.z1 - 0.3) { return null }
+  return pondSdf(x, z) < -0.05 ? WATER_Y + 0.004 : GARDEN_BOUNDS.y
+}
+
+/** The garden's own trees: the maple over the pond, the pine on its mound, the plum by the wicket gate. */
+function gardenPlantings (): GardenPlanting[] {
+  return [
+    { kind: 'momiji', x: MAPLE.x, y: MAPLE.y, z: MAPLE.z, h: 10, face: MAPLE.face, lean: { to: MAPLE.lean, by: 0.42 }, seed: 3, litter: pondLitter, info: 'momiji' },
+    { kind: 'matsu', x: PINE.x, y: PINE.y, z: PINE.z, h: 8.5, face: PINE.face, lean: { to: PINE.face + 1.2, by: 0.5 }, seed: 5, litter: pondLitter, info: 'matsu' },
+    { kind: 'ume', x: PLUM.x, y: PLUM.y, z: PLUM.z, h: 7, face: PLUM.face, lean: { to: PLUM.face - 0.8, by: 0.35 }, seed: 7, litter: pondLitter, info: 'ume' }
+  ]
+}
+
 /** Whether a tree can be seen from the room through its open screens (south, -x). */
 const seenFromRoom = (x: number, z: number) => x < -14 && Math.abs(z) < (-x) * 1.25 + 6
 
 /** The wood, tree by tree, on every hillside; trees along the stream and the edge of the meadow. */
-function plantWood (seed: number, nearList: Planting[]): Stand[] {
+function plantWood (seed: number, nearList: GardenPlanting[]): Stand[] {
   const r = makeRng(seed)
   const out: Stand[] = []
   const free = (x: number, z: number) => {
@@ -225,7 +249,8 @@ function groundY (x: number, z: number) {
   return rr < EDGE ? h : lerp(h, -90, smooth(EDGE, NEAR, rr))
 }
 
-export function buildLand (seed: number, wind: Wind): Land {
+export function buildLand (seed: number, assets: TreeAssets): Land {
+  const wind = assets.uniforms
   const g = new Group()
   g.name = 'land'
   const r = makeRng(seed)
@@ -276,6 +301,14 @@ export function buildLand (seed: number, wind: Wind): Land {
   const groundLie = new Float32Array(nv)
   groundGeo.setAttribute('aLie', new BufferAttribute(groundLie, 1))
   const groundU = { uLie: { value: 0 } }
+  // The trees' shade on the ground: a map over the valley, each crown splatted into it as a soft ellipse along the sun.
+  const SM = 1024
+  const shadeData = new Uint8Array(SM * SM)
+  const shadeMap = keep(new DataTexture(shadeData, SM, SM, RedFormat, UnsignedByteType))
+  shadeMap.magFilter = LinearFilter; shadeMap.minFilter = LinearFilter
+  shadeMap.wrapS = shadeMap.wrapT = ClampToEdgeWrapping
+  shadeMap.needsUpdate = true
+  const shadeU = { uShadeMap: { value: shadeMap }, uShadeAt: { value: new Vector3(CX, CZ, NEAR * 2) }, uShadeDepth: { value: 0.75 } }
   const groundTex = keep(groundTexture(seed + 1))
   const groundMat = keep(new MeshLambertMaterial({ vertexColors: true, map: groundTex }))
   groundMat.onBeforeCompile = (shader) => {
@@ -283,9 +316,16 @@ export function buildLand (seed: number, wind: Wind): Land {
       .replace('#include <common>', '#include <common>\nvarying vec2 vGround;\nattribute float aLie;\nvarying float vLie;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGround = (modelMatrix * vec4(position, 1.0)).xz;\nvLie = aLie;')
     Object.assign(shader.uniforms, groundU)
+    Object.assign(shader.uniforms, shadeU)
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <opaque_fragment>', [
+        // The shade of the trees, soft and round, from the shade map; the hills' own shade from the vertices.
+        'landSunVis = vLandSun * (1.0 - texture2D(uShadeMap, (vGround - uShadeAt.xy) / uShadeAt.z + 0.5).r * uShadeDepth);',
+        '#include <opaque_fragment>'
+      ].join('\n'))
     shade.apply(shader, { wrap: 0.15, sunlit: 'aSun' })
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vGround;\nvarying float vLie;\nuniform float uLie;')
+      .replace('#include <common>', '#include <common>\nvarying vec2 vGround;\nvarying float vLie;\nuniform float uLie;\nuniform sampler2D uShadeMap;\nuniform vec3 uShadeAt;\nuniform float uShadeDepth;')
       .replace('#include <map_fragment>', [
         // Grass at the scale of a step, and patches the size of a field: paler where it was cut, darker where not.
         // The dry garden has its own ground (garden.ts); this one must not show through its gravel.
@@ -684,8 +724,8 @@ export function buildLand (seed: number, wind: Wind): Land {
 
   // ------------------------------------------------------------ trees and the house
   const nearList = nearTrees()
-  const big: BigTrees = buildBigTrees(seed + 50, wind, shade, nearList, p => seenFromRoom(p.x, p.z))
-  g.add(big.group)
+  const garden: GardenTrees = buildGardenTrees(assets, [...gardenPlantings(), ...nearList])
+  g.add(garden.group)
   const wood = plantWood(seed + 51, nearList)
   const forest: Forest = buildForest(seed + 52, wind, shade, wood, [HX, HZ], s => seenFromRoom(s.x, s.z), s => Math.hypot(s.x - HX, s.z - HZ) < R_FINE)
   g.add(forest.group)
@@ -721,27 +761,69 @@ export function buildLand (seed: number, wind: Wind): Land {
     for (let i = 0; i < CN; i++) { floorGrid[j * CN + i] = groundY(CX - NEAR + (i + 0.5) * CELL, CZ - NEAR + (j + 0.5) * CELL) }
   }
   const lastSun = new Vector3()
-  // Bare winter crowns let most of the sun through.
-  let shadeDepth = 0.75
+  // What casts shade: the crown of each tree as an ellipsoid (centre height, radius across, radius up, how dense).
+  interface Caster { x: number, z: number, y: number, r: number, v: number, k: number }
+  const casters: Caster[] = [
+    ...nearList.map(t => ({ x: t.x + (t.lean ? Math.sin(t.lean.to) * t.lean.by * t.h * 0.6 : 0), z: t.z + (t.lean ? Math.cos(t.lean.to) * t.lean.by * t.h * 0.6 : 0), y: t.y + t.h * 0.66, r: t.h * (t.kind === 'sugi' || t.kind === 'hinoki' ? 0.12 : 0.3), v: t.h * 0.25, k: 0.8 })),
+    ...wood.map(t => t.family === 'cedar'
+      ? { x: t.x, z: t.z, y: t.y + t.h * 0.55, r: t.w * 0.36, v: t.h * 0.36, k: 0.85 }
+      : t.family === 'pine'
+        ? { x: t.x, z: t.z, y: t.y + t.h * 0.84, r: t.w * 0.4, v: t.h * 0.08, k: 0.7 }
+        : { x: t.x, z: t.z, y: t.y + t.h * 0.58, r: t.w * 0.48, v: t.h * 0.3, k: 0.8 })
+  ]
+  const shadeAcc = new Float32Array(SM * SM)
   const castShade = () => {
     const L = shade.sunDir
-    if (lastSun.distanceToSquared(L) < 0.0008) { return }
+    if (lastSun.distanceToSquared(L) < 0.0004) { return }
     lastSun.copy(L)
-    const flat = Math.hypot(L.x, L.z) || 1
-    const lx = L.x / flat; const lz = L.z / flat; const rise = L.y / flat
+    const flat = Math.hypot(L.x, L.z) || 1e-4
+    const ux = L.x / flat; const uz = L.z / flat; const rise = L.y / flat
+    const sinE = Math.max(0.08, L.y)
+    // The hills' own shade, at the vertices: the shade of a ridge is large and soft.
     for (let k = 0; k < nv; k++) {
       const x = pos[k * 3] as number; const y = (pos[k * 3 + 1] as number) + 1; const z = pos[k * 3 + 2] as number
       if (Math.abs(x - CX) > EDGE || Math.abs(z - CZ) > EDGE) { groundSun[k] = 1; continue }
       let over = -1e9
-      for (let d = 6; d < 240 && y + d * rise < 140; d += 4) {
-        const i = Math.floor((x + lx * d - CX + NEAR) / CELL); const j = Math.floor((z + lz * d - CZ + NEAR) / CELL)
+      for (let d = 6; d < 240 && y + d * rise < 140; d += 6) {
+        const i = Math.floor((x + ux * d - CX + NEAR) / CELL); const j = Math.floor((z + uz * d - CZ + NEAR) / CELL)
         if (i < 0 || j < 0 || i >= CN || j >= CN) { break }
-        const c = j * CN + i
-        over = Math.max(over, Math.max(wood_[c] as number, floorGrid[c] as number) - (y + d * rise))
+        over = Math.max(over, (floorGrid[j * CN + i] as number) - (y + d * rise))
       }
-      groundSun[k] = 1 - smooth(-10, 14, over) * shadeDepth
+      groundSun[k] = 1 - smooth(-6, 14, over) * 0.75
     }
     groundGeo.getAttribute('aSun').needsUpdate = true
+    // Each crown's shade: an ellipse thrown away from the sun, longer as the sun is lower, softer as it falls further.
+    shadeAcc.fill(0)
+    const texel = NEAR * 2 / SM
+    for (const c of casters) {
+      // Where the line from the crown's middle along the sun meets the ground (twice round, for the slope).
+      let t = (c.y - heightAt(c.x, c.z)) / sinE
+      let gx = c.x - L.x * t; let gz = c.z - L.z * t
+      t = Math.max(0, (c.y - heightAt(gx, gz)) / sinE)
+      gx = c.x - L.x * t; gz = c.z - L.z * t
+      const fall = c.y - heightAt(gx, gz)
+      const across = c.r
+      const along = Math.min(Math.hypot(c.r * sinE, c.v * Math.sqrt(1 - sinE * sinE)) / sinE, c.r * 5)
+      const pen = 0.18 + fall * 0.006
+      const reach = (along * (1 + pen)) / texel
+      const ci = (gx - CX + NEAR) / texel; const cj = (gz - CZ + NEAR) / texel
+      const i0 = Math.max(0, Math.floor(ci - reach)); const i1 = Math.min(SM - 1, Math.ceil(ci + reach))
+      const j0 = Math.max(0, Math.floor(cj - reach)); const j1 = Math.min(SM - 1, Math.ceil(cj + reach))
+      for (let j = j0; j <= j1; j++) {
+        const dz = (j - cj) * texel
+        for (let i = i0; i <= i1; i++) {
+          const dx = (i - ci) * texel
+          const a = (dx * ux + dz * uz) / along; const b = (dz * ux - dx * uz) / across
+          const q = Math.sqrt(a * a + b * b)
+          if (q > 1 + pen) { continue }
+          const val = c.k * smooth(1 + pen, 1 - pen, q)
+          const idx = j * SM + i
+          shadeAcc[idx] = (shadeAcc[idx] as number) + val * (1 - (shadeAcc[idx] as number))
+        }
+      }
+    }
+    for (let i = 0; i < SM * SM; i++) { shadeData[i] = Math.round((shadeAcc[i] as number) * 255) }
+    shadeMap.needsUpdate = true
   }
   const house: HouseShell = buildHouseShell(seed + 70, wind, shade)
   g.add(house.group)
@@ -750,13 +832,13 @@ export function buildLand (seed: number, wind: Wind): Land {
 
   const setSeason = (next: Season) => {
     season = next
-    shadeDepth = next === 'winter' ? 0.35 : 0.75
+    shadeU.uShadeDepth.value = next === 'winter' ? 0.3 : 0.72
     lastSun.set(0, 0, 0)
     castShade()
     paintGround()
     laneU.uGrass.value.set(SEASON_GROUND[next].grass)
     forest.setSeason(next)
-    big.setSeason(next)
+    garden.setSeason(next)
     house.setSeason(next)
     // Snow on the far ridges in winter, a little paler.
     ridgeU.uRidge.value.set(next === 'winter' ? '#5a6464' : next === 'autumn' ? '#4a4a3c' : '#36453c')
@@ -793,7 +875,7 @@ export function buildLand (seed: number, wind: Wind): Land {
     mistU.uColor.value.copy(skyU.uHorizon.value).lerp(new Color('#ffffff'), 0.3)
     if (w) { mistU.uColor.value.lerp(skyU.uGreyCol.value, grey * 0.5) }
     mistU.uWarm.value.set('#ff9a50').multiplyScalar(0.35 * a * (1 - b) * (1 - grey))
-    big.setSun(v)
+    garden.setSun(v)
     house.setSun(v)
   }
   const setSun = (v: number) => { setLight(v) }
@@ -812,7 +894,7 @@ export function buildLand (seed: number, wind: Wind): Land {
       lieNow.snow = s.snow; lieNow.season = season
       groundU.uLie.value = s.snow
       forest.setSnow(s.snow)
-      big.setSnow(s.snow)
+      garden.setSnow(s.snow)
       house.setSnow(s.snow)
       ridgeU.uRidge.value.set(season === 'autumn' ? '#4a4a3c' : '#36453c').lerp(new Color('#5a6464'), season === 'winter' ? 0.4 + 0.6 * s.snow : s.snow)
     }
@@ -832,15 +914,16 @@ export function buildLand (seed: number, wind: Wind): Land {
       const room = next === 'room'
       groundGeo.setDrawRange(0, room ? southCols * N * 6 : Infinity)
       forest.setView(next)
-      big.setView(next)
+      garden.setView(next)
       house.setView(next)
     },
+    treeStats: () => garden.stats(),
     update (time: number, dt: number, camera: Camera) {
-      big.update(time, dt, camera)
+      garden.update(camera)
       house.update(time, dt)
     },
     dispose () {
-      forest.dispose(); big.dispose(); house.dispose()
+      forest.dispose(); garden.dispose(); house.dispose()
       for (const d of disposables) { d.dispose() }
       stones.dispose()
     }

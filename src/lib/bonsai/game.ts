@@ -220,8 +220,8 @@ const AERIAL = {
   house: new Vector3(5, -2, 3),
   /** The lens from above, and how far below the middle of the picture the house sits (a share of half the lens). */
   fov: 45, low: 0.62,
-  /** Where the flight up ends: south-west of the house, looking up the valley. */
-  end: new Vector3(-131, 83, 135),
+  /** Where the flight up ends: south-west of the house, near enough that the house and its gardens fill the lower middle. */
+  end: new Vector3(-90, 59, 86),
   roof: new Box(new Vector3(-9.5, -2, -8.5), new Vector3(20.5, 12.5, 10))
 }
 
@@ -440,7 +440,7 @@ export class BonsaiGame {
     if (this.disposed || this.land) { return }
     const { buildLand } = await import('./land')
     if (this.disposed) { return }
-    this.land = buildLand(31, this.assets.uniforms)
+    this.land = buildLand(31, this.assets)
     this.land.setSeason(this.state.season)
     this.land.setSky(this.sky)
     this.scene.add(this.land.group)

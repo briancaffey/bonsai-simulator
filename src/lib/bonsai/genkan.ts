@@ -318,7 +318,7 @@ export function buildGenkan (kit: HouseKit): Genkan {
     const hx = 16.25; const hy = 2.25; const hz = -PART
     add(hat, new CylinderGeometry(0.02, 0.02, 0.16, 6), kit.post, hx, hy + 0.32, hz - 0.08, { rx: Math.PI / 2 })
     const cone = lathe([[0.004, 0.33], [0.06, 0.3], [0.28, 0.16], [0.5, 0.02], [0.53, 0], [0.5, 0.008], [0.28, 0.15], [0.06, 0.29], [0, 0.32]], 28)
-    const straw = matte(kit, '#bfa874', { roughness: 0.95, normalScale: new Vector2(2.2, 2.2), side: DoubleSide })
+    const straw = matte(kit, '#c8b282', { roughness: 0.95, normalScale: new Vector2(0.7, 0.7), side: DoubleSide })
     const hm = add(hat, cone, straw, hx, hy, hz - 0.2, { cast: true })
     hm.rotation.set(-Math.PI / 2 + 0.12, 0, 0.1)
     add(hat, tube([new Vector3(hx - 0.2, hy - 0.05, hz - 0.18), new Vector3(hx - 0.05, hy - 0.42, hz - 0.12), new Vector3(hx + 0.18, hy - 0.08, hz - 0.18)], () => 0.006, 4), kit.cord)

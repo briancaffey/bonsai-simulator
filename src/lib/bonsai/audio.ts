@@ -464,6 +464,43 @@ export class BonsaiAudio {
   }
 
   /**
+   * A potted tree set down after being carried, `delay` seconds from now: the
+   * feet of its stand meet the surface, the weight settles, and the glazed
+   * pot rings once, faintly. On wood a low hollow knock; on stone a harder,
+   * shorter one with a little grit; on a mat almost nothing but the weight.
+   */
+  potDown (on: 'wood' | 'stone' | 'mat', delay = 0) {
+    if (!this.ctx) { return }
+    const t = this.now() + delay
+    const r = () => 0.94 + Math.random() * 0.12
+    // A breath of the stand's feet finding their place, just before.
+    this.noiseVoice(Math.max(this.now(), t - 0.06), 0.08, { type: 'bandpass', f: on === 'stone' ? 2400 : 1300, q: 0.9, gain: on === 'mat' ? 0.02 : 0.035, env: this.curve('swell', 0.6, 1.3), lp: 5000 })
+    if (on === 'wood') {
+      const f = 165 * r()
+      this.strike(t, [[f, 4, 0.7], [f * 2.4, 6, 0.32], [f * 6.1, 8, 0.1]], 0.42, { tone: 1400, thud: 200 })
+      // One foot lands a moment after the other.
+      this.strike(t + 0.035 + Math.random() * 0.02, [[f * 1.1, 5, 0.6], [f * 2.6, 6, 0.25]], 0.18, { tone: 1200, thud: 180 })
+    } else if (on === 'stone') {
+      const f = 620 * r()
+      this.strike(t, [[f, 8, 0.6], [f * 2.3, 10, 0.3], [f * 4.4, 9, 0.12]], 0.2, { tone: 3200, thud: 260 })
+      this.noiseVoice(t, 0.07, { type: 'bandpass', f: 3200, f1: 2200, q: 1.1, gain: 0.03, env: this.curve('hit', 0.1, 2.5) })
+    } else {
+      this.strike(t, [[110 * r(), 2, 0.7], [210, 3, 0.25]], 0.3, { tone: 600, thud: 150 })
+    }
+    // The pot itself: fired clay answers with a short, high ring.
+    const c = 1850 * r()
+    this.strike(t + 0.004, [[c, 34, 0.25], [c * 2.71, 40, 0.12]], 0.045, { tone: 9000 })
+  }
+
+  /** A potted tree lifted: the stand's feet leave the surface with a soft scrape. */
+  potUp () {
+    if (!this.ctx) { return }
+    const t = this.now()
+    this.noiseVoice(t, 0.14, { type: 'bandpass', f: 900, f1: 1500, q: 0.8, gain: 0.035, env: this.curve('swell', 0.4, 1.2), lp: 4000 })
+    this.strike(t + 0.03, [[240 * (0.94 + Math.random() * 0.12), 5, 0.5], [610, 7, 0.2]], 0.08, { tone: 1600, thud: 200 })
+  }
+
+  /**
    * A sliding screen run along its track: wood on wood, a soft long hiss
    * that swells and fades, the paper drumming faintly, and a small knock as
    * it comes to rest. Fusuma are heavier: lower, longer, a duller knock.

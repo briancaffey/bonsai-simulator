@@ -3,8 +3,8 @@
 
 import {
   WebGLRenderer, Scene, PerspectiveCamera, Group, Mesh, Vector2, Vector3, Color, Ray, Plane, MOUSE, TOUCH, Raycaster, Quaternion, Euler, Box3,
-  PCFShadowMap, ACESFilmicToneMapping, SRGBColorSpace, PMREMGenerator, CanvasTexture,
-  type Material, type WebGLRenderTarget, type InstancedMesh, type Object3D
+  PCFShadowMap, ACESFilmicToneMapping, SRGBColorSpace, PMREMGenerator, CanvasTexture, InstancedMesh, RingGeometry, MeshBasicMaterial, Matrix4,
+  type Material, type WebGLRenderTarget, type Object3D
 } from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
@@ -16,7 +16,9 @@ import { dropTexture } from './textures'
 import { newSeed } from './code'
 import * as roomParts from './room'
 import { House } from './house'
-import { clear as standable, floorAt, type Surface } from './plan'
+import { clear as standable, floorAt, zoneAt, walled, SOLID_GAP, type Surface } from './plan'
+import { SPOTS, PLACES, VIEW_BOX, spotAt, spotsOf, parseSpot, type PlaceId, type Spot } from './spots'
+import { BENCH } from './bench'
 import { buildRoom, tableSpot, FLOOR, TABLE, BASKET, CAN_REST, SHELF, MAX_TABLE, TOOL_ROLL, type Room } from './room'
 import { Body, type World } from './physics'
 import { BonsaiAudio } from './audio'
@@ -26,7 +28,7 @@ import { Specimen, type SpecimenData } from './specimen'
 import { disposePotSurfaces } from './pot'
 import { Thumbnailer } from './thumbs'
 import {
-  stepCare, runSchedule, pour, feed, waterUse, lightScore, outlook, newCare, defaultSchedule, seasonOf,
+  stepCare, runSchedule, pour, feed, waterUse, lightScore, sunAt, outlook, newCare, defaultSchedule, seasonOf,
   SEASON_DAYS, YEAR_DAYS, DRY_AT, type Schedule, type Outlook
 } from './care'
 import {
@@ -41,7 +43,8 @@ export interface TreeInfo {
   id: number
   species: SpeciesId
   style: StyleId
-  where: 'table' | 'shelf'
+  /** The place it stands (see spots.ts), and its number there. */
+  where: PlaceId
   slot: number
   moisture: number
   nutrients: number
@@ -74,6 +77,9 @@ export type HoverInfo =
   | { kind: 'shelf' | 'turn' | 'can' | 'piece' | 'soil' | 'stone' | 'weed' | 'wire' | 'book' }
   | { kind: 'tool', tool: ToolId, down: boolean }
   | { kind: 'tree', species: SpeciesId }
+  // On foot: a tree within reach to pick up, a spot to set the one carried down on (or one too small for it), or just carrying.
+  | { kind: 'lift' | 'carry', species: SpeciesId }
+  | { kind: 'set' | 'big', place: PlaceId }
 
 export interface GameState {
   day: number
@@ -109,6 +115,8 @@ export interface GameState {
   bare: boolean
   /** On foot and kneeling, at the height of someone sitting at the table. */
   kneel: boolean
+  /** The tree being carried on foot, or -1. Not saved: a tree in the hands is saved where it was picked up. */
+  carrying: number
 }
 
 interface Piece {
@@ -138,6 +146,9 @@ type Hover =
   | { kind: 'book' }
   | { kind: 'tree', spec: Specimen }
 
+/** On foot: a tree to pick up, or a spot to set the carried one on (or one too small for it). */
+type Aim = { kind: 'lift', spec: Specimen } | { kind: 'set' | 'big', spot: Spot, at: Vector3 } | null
+
 const DAY_SECONDS = 12
 /** The thickest limb that training wire will bend, as a radius. */
 const WIRE_REACH = 0.028
@@ -154,12 +165,20 @@ const KNEEL_PACE = 1.1
 const STRIDE = 1.3
 const KNEEL_STRIDE = 0.55
 const UP = new Vector3(0, 1, 0)
+/** How far from the feet a tree can be picked up or set down, along the floor (about 1.4 m). */
+const REACH = 3.4
+/** Walking with a tree in the hands is slower. */
+const CARRY_PACE = 0.7
+/** Seconds a tree takes from the hands to its spot. */
+const SET_DOWN = 0.55
+// Scratch for the hands, reused every frame.
+const RING_M = new Matrix4(); const RING_C = new Color(); const HOLD = new Vector3()
 /**
  * The garden a newcomer walks into: nine trees, each a different species,
  * each chosen by eye from its seed. Three stand on the table, left to right,
  * with the pine in the middle; six fill the shelf.
  */
-const STARTERS: Array<{ species: SpeciesId, style: StyleId, seed: number, where: 'table' | 'shelf', slot: number }> = [
+const STARTERS: Array<{ species: SpeciesId, style: StyleId, seed: number, where: PlaceId, slot: number }> = [
   { species: 'maple', style: 'moyogi', seed: 49169, where: 'table', slot: 0 },
   { species: 'pine', style: 'moyogi', seed: 41119, where: 'table', slot: 1 },
   { species: 'juniper', style: 'hankengai', seed: 9836, where: 'table', slot: 2 },
@@ -247,6 +266,14 @@ export class BonsaiGame {
   private disposed = false
   /** The lens at the table, for the shape of the frame. */
   private lens = 36
+  /** A tree in the hands, on foot: where it is held, which way it is turned, and how far through a stride the walker is. */
+  private carry: { spec: Specimen, pos: Vector3, turn: number, phase: number } | null = null
+  /** What the walker is aiming at: a tree to pick up, or a spot to set the carried one down on. */
+  private aimAt: Aim = null
+  /** Quiet rings on the empty spots, shown only while a tree is carried. */
+  private rings: InstancedMesh
+  /** The spot of the tree the camera circles, when it stands away from the bonsai room's table and shelf. */
+  private viewSpot: Spot | null = null
 
   /** Read what was saved, then build the room. */
   static async create (container: HTMLElement, onState: (s: GameState) => void): Promise<BonsaiGame> {
@@ -261,7 +288,7 @@ export class BonsaiGame {
     this.onState = onState
     this.state = {
       day: 0, season: 'spring', sun: 0.75, speed: 1, music: false, focus: -1, trees: [], onTable: 0, cuts: 0, tidied: 0, clippings: 0,
-      hint: null, events: [], hover: null, canUndo: false, schedule: defaultSchedule(), settings: defaultSettings(), wallPhoto: -1, kept: false, walk: false, about: null, guide: 0, held: true, bare: false, kneel: false
+      hint: null, events: [], hover: null, canUndo: false, schedule: defaultSchedule(), settings: defaultSettings(), wallPhoto: -1, kept: false, walk: false, about: null, guide: 0, held: true, bare: false, kneel: false, carrying: -1
     }
 
     const renderer = this.renderer = new WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
@@ -311,6 +338,15 @@ export class BonsaiGame {
     this.can = new WateringCan(CAN_REST, dropTexture())
     this.thumbs = new Thumbnailer(renderer, this.assets)
     this.scene.add(this.room.group, this.kit.hand, this.kit.roll, this.kit.sawdust, this.marker, this.can.group, this.can.spray)
+    // The rings: a thin line, a little lighter than what it lies on, never blinking.
+    const ring = new RingGeometry(0.93, 1, 56)
+    ring.rotateX(-Math.PI / 2)
+    this.rings = new InstancedMesh(ring, new MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.34, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }), SPOTS.length)
+    this.rings.count = 0
+    this.rings.frustumCulled = false
+    this.rings.renderOrder = 2
+    this.rings.raycast = () => {}
+    this.scene.add(this.rings)
 
     const el = renderer.domElement
     el.addEventListener('pointermove', this.onMove)
@@ -369,11 +405,12 @@ export class BonsaiGame {
   }
 
   private plantStarters () {
-    for (const t of STARTERS) { this.adopt(this.fresh(t.species, t.style, t.where, t.slot, t.seed)) }
+    for (const t of STARTERS) { this.adopt(this.fresh(t.species, t.style, `${t.where}:${t.slot}`, t.seed)) }
   }
 
   /** Give every tree away and begin again with the nine the garden starts with, on the first day of spring. */
   startOver () {
+    this.carry = null; this.aimAt = null; this.state.carrying = -1
     for (const t of this.trees) { t.dispose() }
     this.trees = []
     this.undos = []
@@ -404,15 +441,12 @@ export class BonsaiGame {
     if (!spec) { return }
     this.controls.autoRotate = false
     this.camTree = spec.id
+    if (this.away(spec)) { this.viewAway(spec, glide); return }
     const target = spec.mid(new Vector3())
     target.y += 0.08
     const az = 0.42; const polar = 1.3; const dist = 3.35
     const pos = new Vector3(target.x + dist * Math.sin(polar) * Math.sin(az), target.y + dist * Math.cos(polar), target.z + dist * Math.sin(polar) * Math.cos(az))
-    if (glide) { this.camGoal = { target, pos }; return }
-    this.camGoal = null
-    this.controls.target.copy(target)
-    this.camera.position.copy(pos)
-    this.controls.update()
+    this.goTo(target, pos, null, glide)
   }
 
   private pickStyle (species: SpeciesId, seed: number): StyleId {
@@ -431,42 +465,109 @@ export class BonsaiGame {
     return style === 'random' ? this.pickStyle(species, seed) : style
   }
 
-  private fresh (species: SpeciesId, style: StyleId | 'random', where: 'table' | 'shelf', slot: number, seed = newSeed()): SpecimenData {
+  private fresh (species: SpeciesId, style: StyleId | 'random', spot: string, seed = newSeed()): SpecimenData {
     const care = newCare()
     care.lastWater = care.lastFeed = this.state.day
-    return { id: this.nextId++, species, style: this.styleFor(species, style, seed), seed, yaw: 0, where, slot, care, cuts: 0, born: this.state.day }
+    return { id: this.nextId++, species, style: this.styleFor(species, style, seed), seed, yaw: 0, spot, care, cuts: 0, born: this.state.day }
   }
 
   private adopt (d: SpecimenData): Specimen {
-    const spec = new Specimen(this.assets, d, this.state.season, this.room.blob)
+    // A spot this version does not know is read as the shelf's first; `layout` finds it room.
+    const at = parseSpot(d.spot)
+    const spec = new Specimen(this.assets, { ...d, spot: `${at.place}:${at.slot}` }, this.state.season, this.room.blob)
     this.trees.push(spec)
     this.scene.add(spec.group)
     return spec
   }
 
   private spec (id: number) { return this.trees.find(t => t.id === id) }
-  private table () { return this.trees.filter(t => t.where === 'table').sort((a, b) => a.slot - b.slot) }
+  /** The trees on the table, left to right. One being carried is not on it. */
+  private table () { return this.trees.filter(t => t.where === 'table' && t !== this.carry?.spec).sort((a, b) => a.slot - b.slot) }
 
   /**
    * Put every tree where it belongs. `sides` says which way a tree's path
    * should bow, so that two changing places go round each other.
    */
-  private layout (animate: boolean, sides?: Map<Specimen, number>) {
-    const table = this.table()
-    table.forEach((t, i) => {
-      t.slot = i
-      const side = sides?.get(t) ?? 0
-      t.place(tableSpot(i, table.length), animate, side, side ? 0.3 : 0)
-    })
+  private layout (animate: boolean, sides?: Map<Specimen, number>, ease?: { spec: Specimen, dur: number }) {
+    // Two trees on one spot (from an old or edited save): the second finds the next free one.
+    const taken = new Set<string>()
     for (const t of this.trees) {
-      if (t.where === 'shelf') {
-        const side = sides?.get(t) ?? 0
-        t.place(SHELF[t.slot] as Vector3, animate, side, side ? 0.3 : 0)
-      }
+      if (t.where === 'table' || t === this.carry?.spec) { continue }
+      let sp = spotAt(t.where, t.slot)
+      if (!sp || taken.has(sp.id)) { sp = SPOTS.find(o => o.place !== 'table' && !taken.has(o.id) && !this.trees.some(u => u !== t && u.where === o.place && u.slot === o.slot)) }
+      if (!sp) { t.where = 'table'; t.slot = 99; continue }
+      t.where = sp.place; t.slot = sp.slot
+      taken.add(sp.id)
     }
-    this.state.onTable = table.length
+    const put = (t: Specimen, pos: Vector3, face: number, zone: string) => {
+      const side = sides?.get(t) ?? 0
+      // A tree going to another part of the house does not pass through the walls: it is simply there.
+      const near = zoneAt(t.group.position.x, t.group.position.z, 'zashiki') === zone
+      if (ease?.spec === t) {
+        t.place(pos, ease.dur > 0, 0, 0.12, 0, ease.dur)
+      } else {
+        t.place(pos, animate && near, side, side ? 0.3 : 0)
+      }
+      t.setFace(face, (animate || ease?.spec === t) && near)
+    }
+    const all = [...this.table()]
+    all.forEach((t, i) => { t.slot = i; put(t, tableSpot(i, all.length), 0, 'zashiki') })
+    for (const t of this.trees) {
+      if (t.where === 'table' || t === this.carry?.spec) { continue }
+      const sp = spotAt(t.where, t.slot) as Spot
+      put(t, sp.at, sp.face, sp.zone)
+    }
+    this.room.setAlcoveTree(this.trees.some(t => t.where === 'toko' && t !== this.carry?.spec))
+    this.state.onTable = all.length
     this.worldDirty = true
     this.saveSoon()
+  }
+
+  /** Whether a tree stands somewhere other than the table and the shelf. */
+  private away (t: Specimen) { return t.where !== 'table' && t.where !== 'shelf' }
+
+  /** The spot a tree stands on. On the table, the one its number names (the layout spreads them out). */
+  private spotOf (t: Specimen): Spot { return spotAt(t.where, Math.min(t.slot, MAX_TABLE - 1)) ?? SPOTS[MAX_TABLE] as Spot }
+
+  /** Whether a stand of this tree's size fits a spot. */
+  private fits (sp: Spot, t: Specimen) { return Math.max(t.pot.stand.hx, t.pot.stand.hz) <= sp.size + 1e-6 }
+
+  /** Whether a spot has room, not counting `except` (the tree that would go there). The table has room while it holds fewer than three. */
+  private spotFree (sp: Spot, except?: Specimen): boolean {
+    if (sp.place === 'table') { return this.trees.filter(t => t.where === 'table' && t !== except && t !== this.carry?.spec).length < MAX_TABLE }
+    return !this.trees.some(t => t !== except && t.where === sp.place && t.slot === sp.slot)
+  }
+
+  /** The first spot in a place where this tree could go now, or null. */
+  private freeSpot (place: PlaceId, t: Specimen): Spot | null {
+    return spotsOf(place).find(sp => this.fits(sp, t) && this.spotFree(sp, t)) ?? null
+  }
+
+  /** The places a tree could be sent to now: each has room for it, and it is not there already. */
+  freePlaces (id: number): PlaceId[] {
+    const t = this.spec(id)
+    if (!t || t === this.carry?.spec) { return [] }
+    return PLACES.filter(p => p !== t.where && this.freeSpot(p, t) !== null)
+  }
+
+  /**
+   * Send a tree to a place, from the table view: it goes the way trees go
+   * between the table and the shelf, and nobody has to walk.
+   */
+  sendTree (id: number, place: PlaceId) {
+    const t = this.spec(id)
+    if (!t || t.moving || t === this.carry?.spec || t.where === place) { return }
+    if (place === 'table' || place === 'shelf') { this.moveTree(id, place); return }
+    const sp = this.freeSpot(place, t)
+    if (!sp) { return }
+    const wasTable = t.where === 'table'
+    t.where = sp.place; t.slot = sp.slot
+    if (wasTable) { t.stale = true }
+    if (this.camTree === id) { this.camTree = -1 }
+    this.audio.start(); this.audio.slide()
+    this.layout(true, new Map([[t, 1]]))
+    this.log('sent', { species: t.speciesId, place })
+    this.pushState()
   }
 
   private freeShelf (): number {
@@ -480,7 +581,7 @@ export class BonsaiGame {
   addTree (opts: { species?: SpeciesId, style?: StyleId | 'random', seed?: number }): boolean {
     if (this.trees.length >= MAX_TREES) { this.log('full'); return false }
     const onTable = this.table().length < MAX_TABLE
-    const d = this.fresh(opts.species ?? 'pine', opts.style ?? 'random', onTable ? 'table' : 'shelf', onTable ? 99 : this.freeShelf(), opts.seed)
+    const d = this.fresh(opts.species ?? 'pine', opts.style ?? 'random', onTable ? 'table:99' : `shelf:${this.freeShelf()}`, opts.seed)
     const spec = this.adopt(d)
     // It is carried in from the alcove side.
     spec.group.position.set(-3.5, 0.2, -3.2)
@@ -506,10 +607,10 @@ export class BonsaiGame {
     this.pushState()
   }
 
-  /** Carry a tree between the shelf and the table. */
+  /** Carry a tree to the table or the shelf, from wherever it stands. */
   moveTree (id: number, to: 'table' | 'shelf') {
     const spec = this.spec(id)
-    if (!spec || spec.where === to || spec.moving) { return }
+    if (!spec || spec.where === to || spec.moving || spec === this.carry?.spec) { return }
     const sides = new Map<Specimen, number>([[spec, 1]])
     if (to === 'shelf') {
       const slot = this.freeShelf()
@@ -522,7 +623,10 @@ export class BonsaiGame {
         // The table is full: the tree being worked on changes places with it,
         // each going round the other.
         const out = this.spec(this.state.focus)?.where === 'table' ? this.spec(this.state.focus) as Specimen : table[table.length - 1] as Specimen
-        out.where = 'shelf'; const s = spec.slot; spec.slot = out.slot; out.slot = s
+        out.where = spec.where; const s = spec.slot; spec.slot = out.slot; out.slot = s
+        // It takes the other's place, if its stand fits there; otherwise the shelf.
+        const there = spotAt(out.where, out.slot)
+        if (there && !this.fits(there, out)) { const free = this.freeShelf(); if (free >= 0) { out.where = 'shelf'; out.slot = free } }
         out.stale = true
         sides.set(out, 1)
       } else {
@@ -558,23 +662,66 @@ export class BonsaiGame {
     const spec = this.spec(id)
     if (!spec) { return }
     this.state.focus = id
-    if (look) {
+    if (look && spec !== this.carry?.spec) {
       this.controls.autoRotate = false
-      this.camTree = id
-      const target = spec.mid(new Vector3())
-      if (spec.where === 'shelf') {
-        this.camGoal = { target, pos: new Vector3(target.x - 0.9, target.y + 0.9, target.z + 3.6) }
+      if (this.away(spec)) {
+        this.viewAway(spec, true)
       } else {
-        const off = this.camera.position.clone().sub(this.controls.target).setLength(2.7)
-        this.camGoal = { target, pos: target.clone().add(off) }
+        this.camTree = id
+        const target = spec.mid(new Vector3())
+        if (spec.where === 'shelf') {
+          this.goTo(target, new Vector3(target.x - 0.9, target.y + 0.9, target.z + 3.6))
+        } else {
+          const off = this.viewSpot ? new Vector3(0.9, 0.9, 2.4) : this.camera.position.clone().sub(this.controls.target)
+          this.goTo(target, target.clone().add(off.setLength(2.7)))
+        }
       }
+      this.worldDirty = true
     }
     this.pushState()
   }
 
-  /** Look at the nth tree: 1 to 3 across the table, then the shelf. */
+  /**
+   * Go and look at a tree that stands elsewhere in the house: from the side
+   * it is meant to be seen from, far enough off to see it whole, circling it
+   * only on that side so the walls stay behind the camera.
+   */
+  private viewAway (spec: Specimen, glide: boolean) {
+    const sp = this.spotOf(spec)
+    this.camTree = spec.id
+    const target = spec.mid(new Vector3())
+    target.y += 0.05
+    const dist = clamp(spec.radius * 3.8, 2.4, 4.0)
+    const polar = 1.22
+    const pos = new Vector3(target.x + dist * Math.sin(polar) * Math.sin(sp.face), target.y + dist * Math.cos(polar), target.z + dist * Math.sin(polar) * Math.cos(sp.face))
+    this.goTo(target, pos, sp.zone === 'zashiki' ? null : sp, glide)
+  }
+
+  /**
+   * Send the camera to look at `target` from `pos`. Looking at a tree that
+   * stands outside the bonsai room, `spot` keeps it on that tree's side.
+   * Between two parts of the house the camera cuts rather than flying
+   * through a wall.
+   */
+  private goTo (target: Vector3, pos: Vector3 | null, spot: Spot | null = null, glide = true) {
+    this.viewSpot = spot
+    const c = this.controls
+    c.minAzimuthAngle = spot ? spot.face - 1.25 : -Infinity
+    c.maxAzimuthAngle = spot ? spot.face + 1.25 : Infinity
+    const p = this.camera.position
+    const from = zoneAt(p.x, p.z, this.house.here)
+    const cut = !!pos && zoneAt(pos.x, pos.z, from) !== from
+    if (glide && !cut) { this.camGoal = { target, pos }; return }
+    this.camGoal = null
+    c.target.copy(target)
+    if (pos) { p.copy(pos) }
+    c.update()
+  }
+
+  /** Look at the nth tree: 1 to 3 across the table, then the shelf, then the rest of the house. */
   focusNumber (n: number) {
-    const order = [...this.table(), ...this.trees.filter(t => t.where === 'shelf').sort((a, b) => a.slot - b.slot)]
+    const rank = (t: Specimen) => PLACES.indexOf(t.where) * 100 + t.slot
+    const order = [...this.table(), ...this.trees.filter(t => t.where !== 'table').sort((a, b) => rank(a) - rank(b))]
     const t = order[n - 1]
     if (t) { this.setFocus(t.id, true) }
   }
@@ -592,27 +739,23 @@ export class BonsaiGame {
     }
     const target = new Vector3(0, y, -0.2)
     const dist = [3.0, 4.1, 5.2][n - 1] as number
-    const off = this.camera.position.clone().sub(this.controls.target).setLength(dist)
-    if (animate) {
-      this.camGoal = { target, pos: target.clone().add(off) }
-    } else {
-      this.controls.target.copy(target)
-      this.camera.position.copy(target).add(off)
-    }
+    // Coming back from elsewhere in the house, the table is seen from the front.
+    const off = (this.viewSpot ? new Vector3(0.6, 0.55, 1) : this.camera.position.clone().sub(this.controls.target)).setLength(dist)
+    this.goTo(target, target.clone().add(off), null, animate)
   }
 
   /** Turn to look at the shelf, or out at the garden. */
   viewShelf () {
     this.camTree = -1
     this.controls.autoRotate = false
-    this.camGoal = { target: new Vector3(2.6, 0.75, -3.7), pos: new Vector3(1.2, 1.9, 2.4) }
+    this.goTo(new Vector3(2.6, 0.75, -3.7), new Vector3(1.2, 1.9, 2.4))
   }
 
   viewGarden () {
     this.camTree = -1
     this.controls.autoRotate = false
     // Stand at the near corner of the table, clear of the trees on it, and look out.
-    this.camGoal = { target: new Vector3(-4.6, 0.5, -0.6), pos: new Vector3(-1.2, 1.3, 1.6) }
+    this.goTo(new Vector3(-4.6, 0.5, -0.6), new Vector3(-1.2, 1.3, 1.6))
   }
 
   rotate (id: number, by: number) {
@@ -754,7 +897,7 @@ export class BonsaiGame {
     const spec = this.spec(id ?? this.state.focus)
     if (!spec) { return }
     this.audio.start()
-    if (spec.where === 'table' && this.state.settings.waterAnim) {
+    if (spec.where === 'table' && spec !== this.carry?.spec && this.state.settings.waterAnim) {
       if (!this.can.busy) { this.can.pour([spec.id], this.camera) }
     } else {
       pour(spec.care, this.state.day)
@@ -769,7 +912,7 @@ export class BonsaiGame {
     this.audio.start()
     const table = this.table()
     for (const t of this.trees) {
-      if (t.where === 'shelf' || !this.state.settings.waterAnim) { pour(t.care, this.state.day) }
+      if (t.where !== 'table' || t === this.carry?.spec || !this.state.settings.waterAnim) { pour(t.care, this.state.day) }
     }
     if (this.state.settings.waterAnim && !this.can.busy) { this.can.pour(table.map(t => t.id), this.camera) }
     this.log('watered', { n: this.trees.length })
@@ -830,7 +973,7 @@ export class BonsaiGame {
   /** What a year under the current schedule holds for each tree. */
   outlooks (): Record<number, Outlook> {
     const out: Record<number, Outlook> = {}
-    for (const t of this.trees) { out[t.id] = outlook(t.care, t.species, this.state.sun, t.fill, this.state.schedule, this.state.day) }
+    for (const t of this.trees) { out[t.id] = outlook(t.care, t.species, this.state.sun, t.fill, this.state.schedule, this.state.day, this.spotOf(t).exposure) }
     return out
   }
 
@@ -931,7 +1074,7 @@ export class BonsaiGame {
   private snapshot (): SaveData {
     const s = this.state
     return {
-      v: 2, at: Date.now(), day: this.dayF, sun: s.sun, speed: s.speed, focus: s.focus, nextId: this.nextId, tidied: s.tidied,
+      v: 3, at: Date.now(), day: this.dayF, sun: s.sun, speed: s.speed, focus: s.focus, nextId: this.nextId, tidied: s.tidied,
       schedule: s.schedule, settings: s.settings, wallPhoto: s.wallPhoto, trees: this.trees.map(t => t.data())
     }
   }
@@ -971,6 +1114,7 @@ export class BonsaiGame {
     this.assets.dispose()
     disposePotSurfaces()
     this.kit.dispose(); this.can.dispose()
+    this.rings.geometry.dispose(); (this.rings.material as Material).dispose(); this.rings.dispose()
     this.marker.geometry.dispose(); (this.marker.material as Material).dispose()
     this.env?.dispose()
     this.pmrem.dispose()
@@ -1108,17 +1252,25 @@ export class BonsaiGame {
     },
     view: (az: number, polar: number, dist: number, target?: [number, number, number]) => {
       this.controls.autoRotate = false
-      this.camGoal = null
-      const t = this.controls.target
-      if (target) { t.set(...target) }
-      this.camera.position.set(t.x + dist * Math.sin(polar) * Math.sin(az), t.y + dist * Math.cos(polar), t.z + dist * Math.sin(polar) * Math.cos(az))
-      this.controls.update()
+      const t = target ? new Vector3(...target) : this.controls.target.clone()
+      this.goTo(t, new Vector3(t.x + dist * Math.sin(polar) * Math.sin(az), t.y + dist * Math.cos(polar), t.z + dist * Math.sin(polar) * Math.cos(az)), null, false)
     },
     /** Glide the camera to a view, for filming. */
     fly: (az: number, polar: number, dist: number, target: [number, number, number]) => {
       this.controls.autoRotate = false
       const t = new Vector3(...target)
-      this.camGoal = { target: t, pos: new Vector3(t.x + dist * Math.sin(polar) * Math.sin(az), t.y + dist * Math.cos(polar), t.z + dist * Math.sin(polar) * Math.cos(az)) }
+      this.goTo(t, new Vector3(t.x + dist * Math.sin(polar) * Math.sin(az), t.y + dist * Math.cos(polar), t.z + dist * Math.sin(polar) * Math.cos(az)))
+    },
+    /** Spots: which tree stands on each, for checks. */
+    spots: () => SPOTS.map(sp => ({ id: sp.id, zone: sp.zone, tree: this.trees.find(t => t !== this.carry?.spec && t.where === sp.place && t.slot === sp.slot)?.id ?? -1 })),
+    /** The tree in the hands, or -1. */
+    carrying: () => this.carry?.spec.id ?? -1,
+    /** What the walker is aiming at. */
+    aim: () => this.aimAt ? (this.aimAt.kind === 'lift' ? { kind: 'lift', id: this.aimAt.spec.id } : { kind: this.aimAt.kind, spot: this.aimAt.spot.id }) : null,
+    /** Where a spot is on the screen. */
+    spot: (id: string) => {
+      const sp = SPOTS.find(o => o.id === id)
+      return sp ? this.toScreen(sp.at.clone().add(new Vector3(0, 0.3, 0))) : null
     },
     orbit: (speed: number) => { this.camGoal = null; this.controls.autoRotate = speed !== 0; this.controls.autoRotateSpeed = speed },
     piece: () => {
@@ -1156,14 +1308,32 @@ export class BonsaiGame {
     const w = this.world
     w.boxes = [{ x: 0, z: 0, hx: TABLE.hx, hz: TABLE.hz, top: 0 }]
     w.pots = []; w.limbs = []
+    w.floor = FLOOR
     this.pots = []
-    for (const t of table) {
-      const p = t.group.position
-      w.boxes.push({ x: p.x, z: p.z, hx: t.pot.stand.hx, hz: t.pot.stand.hz, top: t.pot.standTop })
-      w.pots.push({ x: p.x, z: p.z, hx: t.pot.hx, hz: t.pot.hz, power: t.pot.power, yaw: t.yaw, top: t.pot.rimY - 0.02 })
-      t.limbs(w.limbs)
-      this.pots.push({ id: t.id, x: p.x, z: p.z, r: Math.min(t.pot.hx, t.pot.hz), rim: t.pot.rimY, soil: t.pot.soilY })
+    // A tree being worked on where it stands, away from the table: clippings fall round it, to the floor or the ground there.
+    const there = this.spec(this.camTree)
+    const work = there && this.workable(there) && there.where !== 'table' ? [there] : []
+    if (work.length) {
+      const p = (work[0] as Specimen).group.position
+      w.floor = floorAt(p.x, p.z)?.y ?? FLOOR
+      if ((work[0] as Specimen).where === 'bench') { w.boxes.push({ x: (BENCH.x0 + BENCH.x1) / 2, z: (BENCH.z0 + BENCH.z1) / 2, hx: (BENCH.x1 - BENCH.x0) / 2, hz: (BENCH.z1 - BENCH.z0) / 2, top: BENCH.top }) }
     }
+    for (const t of [...table, ...work]) {
+      const p = t.group.position
+      // Stands are square to the world only on the table; elsewhere they may be turned, so the box is the larger way.
+      const hw = t.where === 'table' ? t.pot.stand.hx : Math.max(t.pot.stand.hx, t.pot.stand.hz)
+      const hd = t.where === 'table' ? t.pot.stand.hz : hw
+      w.boxes.push({ x: p.x, z: p.z, hx: hw, hz: hd, top: p.y + t.pot.standTop })
+      w.pots.push({ x: p.x, z: p.z, hx: t.pot.hx, hz: t.pot.hz, power: t.pot.power, yaw: t.yaw + t.group.rotation.y, top: p.y + t.pot.rimY - 0.02 })
+      t.limbs(w.limbs)
+      if (t.where === 'table') { this.pots.push({ id: t.id, x: p.x, z: p.z, r: Math.min(t.pot.hx, t.pot.hz), rim: t.pot.rimY, soil: t.pot.soilY }) }
+    }
+  }
+
+  /** Whether the tools reach a tree: one on the table, or one the camera has gone to where it stands. Not the shelf, and not on foot. */
+  private workable (t: Specimen) {
+    if (t === this.carry?.spec || t.moving) { return false }
+    return t.where === 'table' || (this.away(t) && this.camTree === t.id && !this.state.walk)
   }
 
   private applySeason () {
@@ -1205,6 +1375,8 @@ export class BonsaiGame {
   }
 
   private updateHover () {
+    // With a tree in the hands nothing else is taken up: no tool, no pot, no clipping.
+    if (this.carry) { this.hover = null; this.showHover(); return }
     this.setRay()
     const O = this.ray.origin; const D = this.ray.direction
     const tool = this.state.settings.tool
@@ -1231,7 +1403,7 @@ export class BonsaiGame {
     // is meant, whatever foliage hangs in front of it.
     if (tool === 'tweezers' && !empty) {
       for (const spec of this.trees) {
-        if (spec.where !== 'table' || spec.moving) { continue }
+        if (!this.workable(spec)) { continue }
         const hit = this.hitSoil(spec)
         if (hit && hit.hover.kind !== 'soil' && hit.s < bestScore + 100) { best = hit.hover; bestScore = -1e6 }
       }
@@ -1244,7 +1416,7 @@ export class BonsaiGame {
     const snap = [0, 0.011, 0.03][this.state.settings.snap] as number
     if (!empty) {
       for (const spec of this.trees) {
-        if (spec.where !== 'table' || spec.moving) { continue }
+        if (!this.workable(spec)) { continue }
         if (this.hitSphere(spec.mid(c), spec.radius + 0.05) < 0) { continue }
         spec.toLocalRay(O, D, lo, ld)
         for (const n of spec.wood.nodes) {
@@ -1300,7 +1472,7 @@ export class BonsaiGame {
       }
       for (const spec of this.trees) {
         if (spec.moving) { continue }
-        if (spec.where === 'table') {
+        if (this.workable(spec)) {
           // The soil, for the tweezers: weeds to pull, stones to lift or set down.
           if (tool === 'tweezers' && !empty) {
             const hit = this.hitSoil(spec)
@@ -1310,13 +1482,14 @@ export class BonsaiGame {
           if (s > 0 && s < near) { near = s; best = tool === 'wire' && !empty ? { kind: 'wire', spec } : { kind: 'turn', spec } }
         } else {
           const s = this.hitSphere(spec.mid(c), spec.radius * 0.75)
-          if (s > 0 && s < near) { near = s; best = { kind: 'shelf', spec } }
+          // On the shelf a click brings it to the table; anywhere else it is gone to and looked at.
+          if (s > 0 && s < near) { near = s; best = spec.where === 'shelf' ? { kind: 'shelf', spec } : { kind: 'tree', spec } }
         }
       }
       // With nothing in the hand a tree on the table is only looked at: the round of its crown is near enough.
       if (empty && !best && !this.state.walk) {
         for (const spec of this.trees) {
-          if (spec.where !== 'table' || spec.moving) { continue }
+          if (!this.workable(spec)) { continue }
           const s = this.hitSphere(spec.mid(c), spec.radius * 0.8)
           if (s > 0 && s < near) { near = s; best = { kind: 'tree', spec } }
         }
@@ -1441,13 +1614,15 @@ export class BonsaiGame {
     el.style.cursor = cursor
     // Tell the interface what is under the pointer.
     const prev = this.state.hover
-    const next: HoverInfo | null = !h
+    const plain: HoverInfo | null = !h
       ? null
       : h.kind === 'cut'
         ? { kind: 'cut', share: h.spec.leafShare(h.node), ok: this.reaches(h), saw: this.sawing ? this.sawing.progress : 0, look: this.elsewhere(h.spec) }
         : h.kind === 'tool'
           ? { kind: 'tool', tool: h.tool, down: h.tool === this.state.settings.tool && !this.empty }
           : h.kind === 'tree' ? { kind: 'tree', species: h.spec.speciesId } : { kind: h.kind }
+    // On foot, what the hands would do comes first.
+    const next = this.state.walk && (this.aimAt || this.carry) ? this.aimInfo() : plain
     const same = JSON.stringify(prev) === JSON.stringify(next)
     const spec = h && 'spec' in h ? h.spec : null
     if (spec && h && h.kind !== 'shelf' && spec.id !== this.state.focus) { this.state.focus = spec.id; this.state.hover = next; this.pushState(); return }
@@ -1622,12 +1797,10 @@ export class BonsaiGame {
     }
     if (this.looking) {
       this.looking = null
-      // A click, not a drag, on a screen slides it.
+      // A click, not a drag: on a tree within reach it is picked up, on a spot the tree in the hands is set down, on a screen the screen slides.
       if (d && Math.hypot(ev.clientX - d.x, ev.clientY - d.y) < 8) {
         this.setPointer(ev)
-        this.caster.setFromCamera(this.pointer, this.camera)
-        const door = this.house.pick(this.caster, this.camera.position)
-        if (door) { this.slideDoor(door.plan.id) }
+        this.interact(true)
       }
       return
     }
@@ -1668,6 +1841,9 @@ export class BonsaiGame {
       if (t.moved) {
         this.worldDirty = true
         this.saveSoon()
+      } else if (this.state.walk) {
+        // On foot a click on a pot picks the tree up.
+        this.interact(true)
       } else {
         // A click on a pot, without turning it: look at that tree and circle it.
         this.setFocus(t.spec.id, true)
@@ -1691,9 +1867,11 @@ export class BonsaiGame {
     if (d && d.hover && still && !this.strip) {
       const h = d.hover
       if (h.kind === 'cut') { if (this.elsewhere(h.spec)) { this.setFocus(h.spec.id, true) } else { this.tryCut(h, false) } }
-      if (h.kind === 'shelf') { this.moveTree(h.spec.id, 'table') }
+      if (h.kind === 'shelf' || h.kind === 'tree') {
+        // On foot a tree is picked up; from the table, one on the shelf is brought over and one elsewhere is gone to.
+        if (this.state.walk) { this.setPointer(ev); this.interact(true) } else if (h.kind === 'shelf') { this.moveTree(h.spec.id, 'table') } else { this.setFocus(h.spec.id, true) }
+      }
       if (h.kind === 'tool') { this.setTool(h.tool) }
-      if (h.kind === 'tree') { this.setFocus(h.spec.id, true) }
       if (h.kind === 'book') { this.state.guide++; this.audio.slide(); this.pushState() }
       if (h.kind === 'wire') { this.toggleWire(h.spec) }
       if (h.kind === 'weed') { this.pullWeed(h.spec, h.index) }
@@ -1738,7 +1916,14 @@ export class BonsaiGame {
         if (typeof o.userData.info === 'string') { key = o.userData.info }
       }
       // The nearest thing with a name answers; nameless helpers in front of it are looked through.
-      if (key) { break }
+      if (key) {
+        // Spots: the pot of a tree in the hands is about carrying; of one in the alcove, about showing a tree there.
+        const owner = this.trees.find(t => { for (let o: Object3D | null = first; o; o = o.parent) { if (o === t.group) { return true } } return false })
+        if (owner && (key === 'pot' || key === 'stand')) {
+          if (owner === this.carry?.spec) { key = 'hakobu' } else if (owner.where === 'toko' || owner.where === 'jiita') { key = 'kazari' }
+        }
+        break
+      }
     }
     this.state.about = key
     if (key) { this.audio.click() }
@@ -1762,8 +1947,11 @@ export class BonsaiGame {
       // Stand up where the camera is, facing the way it faces.
       const p = this.camera.position
       const f = this.feet
-      f.x = clamp(p.x, -4.3, 4.3); f.z = clamp(p.z, -4.3, 4.3)
-      if (!this.clear(f.x, f.z, FLOOR)) { f.x = 0.2; f.z = 2.9 }
+      f.x = p.x; f.z = p.z
+      if (!this.viewSpot) { f.x = clamp(p.x, -4.3, 4.3); f.z = clamp(p.z, -4.3, 4.3) }
+      const under = floorAt(f.x, f.z)
+      if (!under || !this.clear(f.x, f.z, under.y)) { f.x = 0.2; f.z = 2.9 }
+      this.goTo(this.controls.target.clone(), null, null, false)
       const d = this.camera.getWorldDirection(new Vector3())
       f.yaw = Math.atan2(-d.x, -d.z); f.pitch = clamp(Math.asin(clamp(d.y, -1, 1)), -0.6, 0.4)
       f.fwd = f.side = 0; f.vx = f.vz = 0
@@ -1774,6 +1962,10 @@ export class BonsaiGame {
       this.state.kneel = true
       f.eye = clamp(p.y - f.y, KNEEL * 0.8, EYE * 1.2)
     } else {
+      // Sitting down again, a tree still in the hands goes back where it came from.
+      if (this.carry) { this.putBack() }
+      this.aimAt = null
+      this.rings.count = 0
       this.state.kneel = false
       this.underfoot = null
       this.frameAll(false)
@@ -1793,7 +1985,14 @@ export class BonsaiGame {
 
   /** Whether a person standing on a floor at height `from` can stand at a point: the plan of the house says. */
   private clear (x: number, z: number, from: number): boolean {
-    return standable(x, z, from, this.house.open)
+    if (!standable(x, z, from, this.house.open)) { return false }
+    // Trees set down on the verandas are walked round; the other spots stand on furniture that already is.
+    for (const t of this.trees) {
+      if ((t.where !== 'south' && t.where !== 'west') || t === this.carry?.spec) { continue }
+      const p = t.group.position
+      if (Math.hypot(x - p.x, z - p.z) < Math.max(t.pot.stand.hx, t.pot.stand.hz) + SOLID_GAP) { return false }
+    }
+    return true
   }
 
   /** Slide the door the walker is facing, if one is near enough. Returns whether one moved. */
@@ -1804,6 +2003,248 @@ export class BonsaiGame {
     if (!d) { return false }
     this.slideDoor(d.plan.id)
     return true
+  }
+
+  // ------------------------------------------------------------ carrying a tree
+
+  /**
+   * What E does on foot, and a click: pick up the tree aimed at, set the one
+   * in the hands down on the spot aimed at, or slide the door in front. With
+   * a tree in the hands and nothing to set it on or slide, it goes back
+   * where it came from. `byPointer`: a click, aimed where the pointer is.
+   */
+  interact (byPointer = false): boolean {
+    if (!this.state.walk) { return false }
+    this.audio.start()
+    const aim = this.findAim(byPointer)
+    if (aim?.kind === 'lift') { this.lift(aim.spec); return true }
+    if (aim?.kind === 'set') { this.setDown(aim.spot); return true }
+    if (aim?.kind === 'big') { this.log('tooBig', { place: aim.spot.place }); return true }
+    // Nothing for the hands: the door in front, if there is one.
+    if (byPointer) {
+      this.caster.setFromCamera(this.pointer, this.camera)
+      const door = this.house.pick(this.caster, this.camera.position)
+      if (door) { this.slideDoor(door.plan.id); return true }
+    } else if (this.useDoor()) {
+      return true
+    }
+    if (this.carry) { this.putBack(); return true }
+    return false
+  }
+
+  /** Put the tree in the hands back where it was picked up. */
+  putBack () {
+    const c = this.carry
+    if (!c) { return }
+    this.carry = null; this.aimAt = null
+    this.state.carrying = -1
+    const t = c.spec
+    t.setCarried(false)
+    t.group.rotation.x = t.group.rotation.z = 0
+    // Within sight it is carried back; from another part of the house it is simply there again.
+    const sp = this.spotOf(t)
+    const near = this.house.shown.includes(sp.zone)
+    this.layout(true, undefined, { spec: t, dur: near ? 0.7 : 0 })
+    if (near) { this.audio.potDown(sp.rest, 0.7) }
+    this.showHover()
+    this.pushState()
+  }
+
+  private lift (t: Specimen) {
+    if (t.moving || this.carry) { return }
+    this.carry = { spec: t, pos: t.group.position.clone(), turn: t.group.rotation.y, phase: 0 }
+    this.aimAt = null
+    this.state.carrying = t.id
+    this.state.focus = t.id
+    if (this.camTree === t.id) { this.camTree = -1 }
+    t.setCarried(true)
+    this.hover = null
+    this.audio.potUp()
+    // The others on the table stay where they are until this one is set down somewhere.
+    this.worldDirty = true
+    this.room.setAlcoveTree(this.trees.some(o => o.where === 'toko' && o !== t))
+    this.showHover()
+    this.pushState()
+  }
+
+  private setDown (sp: Spot) {
+    const c = this.carry
+    if (!c) { return }
+    const t = c.spec
+    this.carry = null; this.aimAt = null
+    this.state.carrying = -1
+    t.setCarried(false)
+    t.group.rotation.x = t.group.rotation.z = 0
+    const wasTable = t.where === 'table'
+    t.where = sp.place; t.slot = sp.place === 'table' ? 99 : sp.slot
+    // Only a tree on the table casts a shadow; its meshes are redrawn when that changes.
+    if (wasTable !== (sp.place === 'table')) { t.stale = true }
+    this.layout(true, undefined, { spec: t, dur: SET_DOWN })
+    this.audio.potDown(sp.rest, SET_DOWN)
+    this.log('placed', { species: t.speciesId, place: sp.place })
+    this.showHover()
+    this.pushState()
+  }
+
+  /** Where a tree may be set down now: the empty spots, and the table's next place if it has one. */
+  private targets (): Array<{ spot: Spot, at: Vector3 }> {
+    const out: Array<{ spot: Spot, at: Vector3 }> = []
+    const onTable = this.table().length
+    if (onTable < MAX_TABLE) { out.push({ spot: SPOTS[0] as Spot, at: tableSpot(onTable, onTable + 1) }) }
+    for (const sp of SPOTS) {
+      if (sp.place !== 'table' && this.spotFree(sp, this.carry?.spec)) { out.push({ spot: sp, at: sp.at }) }
+    }
+    return out
+  }
+
+  /** The ray from the eye along the pointer, or straight ahead. */
+  private aimRay (byPointer: boolean) {
+    if (byPointer) { this.setRay(); return }
+    this.ray.origin.setFromMatrixPosition(this.camera.matrixWorld)
+    this.camera.getWorldDirection(this.ray.direction)
+  }
+
+  /**
+   * What the walker is aiming at with the pointer (or, for a key, the
+   * pointer if it is over the picture, else straight ahead): within reach,
+   * not through a wall, the nearest along the ray.
+   */
+  private findAim (byPointer: boolean): Aim {
+    const rays = byPointer ? [true] : this.pointerInside ? [true, false] : [false]
+    for (const r of rays) {
+      this.aimRay(r)
+      const hit = this.aimAlong()
+      if (hit) { return hit }
+    }
+    // Nothing under the eye: the nearest within reach in the way the walker faces, so a tree in the hands need not be looked past.
+    return byPointer ? null : this.aimAhead()
+  }
+
+  /** The tree or spot within reach most nearly straight ahead, within a narrow fan. */
+  private aimAhead (): Aim {
+    const f = this.feet
+    const fx = -Math.sin(f.yaw); const fz = -Math.cos(f.yaw)
+    let best: Aim = null; let bestS = Infinity
+    const score = (p: Vector3) => {
+      const dx = p.x - f.x; const dz = p.z - f.z
+      const d = Math.hypot(dx, dz)
+      if (d > REACH || d < 0.3 || walled(f.x, f.z, p.x, p.z)) { return Infinity }
+      const cos = (dx * fx + dz * fz) / d
+      // About thirty degrees either side.
+      return cos < 0.86 ? Infinity : d * (2 - cos)
+    }
+    if (this.carry) {
+      const held = this.carry.spec
+      for (const { spot, at } of this.targets()) {
+        if (!this.house.shown.includes(spot.zone)) { continue }
+        const s = score(at)
+        if (s < bestS) { bestS = s; best = { kind: this.fits(spot, held) ? 'set' : 'big', spot, at } }
+      }
+    } else {
+      for (const t of this.trees) {
+        if (t.moving || !t.group.visible) { continue }
+        const s = score(t.group.position)
+        if (s < bestS) { bestS = s; best = { kind: 'lift', spec: t } }
+      }
+    }
+    return best
+  }
+
+  private aimAlong (): Aim {
+    const f = this.feet
+    const c = new Vector3()
+    let best: Aim = null; let bestS = Infinity
+    const within = (p: Vector3) => Math.hypot(p.x - f.x, p.z - f.z) <= REACH && !walled(f.x, f.z, p.x, p.z)
+    if (this.carry) {
+      const held = this.carry.spec
+      for (const { spot, at } of this.targets()) {
+        if (!within(at) || !this.house.shown.includes(spot.zone)) { continue }
+        // Where the pot would stand, generously: a ball resting on the spot.
+        const r = Math.max(0.5, spot.size)
+        const s = this.hitSphere(c.set(at.x, at.y + r * 0.6, at.z), r)
+        if (s > 0 && s < bestS) { bestS = s; best = { kind: this.fits(spot, held) ? 'set' : 'big', spot, at } }
+      }
+    } else {
+      for (const t of this.trees) {
+        if (t.moving || !t.group.visible || !within(t.group.position)) { continue }
+        const a = this.hitSphere(t.mid(c), Math.max(t.radius * 0.8, 0.35))
+        const b = this.hitBase(t, true)
+        const s = a > 0 && b > 0 ? Math.min(a, b) : Math.max(a, b)
+        if (s > 0 && s < bestS) { bestS = s; best = { kind: 'lift', spec: t } }
+      }
+    }
+    return best
+  }
+
+  /** What the line at the foot of the picture says about the hands. */
+  private aimInfo (): HoverInfo | null {
+    const a = this.aimAt
+    if (a?.kind === 'lift') { return { kind: 'lift', species: a.spec.speciesId } }
+    if (a) { return { kind: a.kind, place: a.spot.place } }
+    return this.carry ? { kind: 'carry', species: this.carry.spec.speciesId } : null
+  }
+
+  /** Each frame on foot: what is aimed at, the rings on the empty spots, and the tree in the hands. */
+  private stepHands (dt: number) {
+    if (!this.state.walk) { return }
+    const was = this.aimAt
+    // What E would take: under the pointer, else under the eye, else straight ahead.
+    this.aimAt = this.looking || this.down ? null : this.findAim(false)
+    const same = was === this.aimAt || (!!was && !!this.aimAt && was.kind === this.aimAt.kind &&
+      (was.kind === 'lift' ? was.spec === (this.aimAt as { spec: Specimen }).spec : was.spot === (this.aimAt as { spot: Spot }).spot))
+    if (!same) { this.showHover() }
+    this.drawRings()
+    this.holdTree(dt)
+  }
+
+  /** A faint ring on each empty spot in sight, while a tree is carried; the one aimed at a little brighter. */
+  private drawRings () {
+    const rings = this.rings
+    rings.count = 0
+    if (!this.carry) { return }
+    const m = RING_M; const col = RING_C
+    const aimed = this.aimAt && this.aimAt.kind !== 'lift' ? this.aimAt.at : null
+    const f = this.feet
+    for (const { spot, at } of this.targets()) {
+      if (!this.house.shown.includes(spot.zone) || Math.hypot(at.x - f.x, at.z - f.z) > 16) { continue }
+      const r = spot.place === 'table' ? 0.62 : Math.min(spot.size, 0.62)
+      m.makeScale(r, 1, r).setPosition(at.x, at.y + 0.004, at.z)
+      rings.setMatrixAt(rings.count, m)
+      const fit = this.fits(spot, this.carry.spec)
+      rings.setColorAt(rings.count, col.set(at === aimed ? (fit ? '#fff6e0' : '#b9a89a') : fit ? '#9c9686' : '#5e5850'))
+      rings.count++
+    }
+    rings.instanceMatrix.needsUpdate = true
+    if (rings.instanceColor) { rings.instanceColor.needsUpdate = true }
+  }
+
+  /**
+   * The tree in the hands: carried in front, low and a little to the right so
+   * the way ahead stays clear, turning with the walker a moment behind, and
+   * rocking a little with each step.
+   */
+  private holdTree (dt: number) {
+    const c = this.carry
+    if (!c) { return }
+    const f = this.feet
+    const kneeling = f.eye < (EYE + KNEEL) / 2
+    const ahead = kneeling ? 1.05 : 1.25; const right = kneeling ? 0.55 : 0.62; const below = kneeling ? 0.95 : 1.2
+    const sy = Math.sin(f.yaw); const cy = Math.cos(f.yaw)
+    const pace = Math.min(1, Math.hypot(f.vx, f.vz) / PACE)
+    const stride = this.state.kneel ? KNEEL_STRIDE : STRIDE
+    c.phase = this.stepGone / stride * Math.PI * 2
+    const bob = Math.abs(Math.sin(c.phase)) * 0.035 * pace
+    const goal = HOLD.set(f.x - sy * ahead + cy * right, f.y + f.eye - below - bob, f.z - cy * ahead - sy * right)
+    c.pos.lerp(goal, 1 - Math.exp(-dt * 9))
+    const turn = Math.atan2(Math.sin(f.yaw - c.turn), Math.cos(f.yaw - c.turn))
+    c.turn += turn * (1 - Math.exp(-dt * 7))
+    const t = c.spec
+    t.group.position.copy(c.pos)
+    t.setFace(c.turn, false)
+    // A sway from side to side with the steps, and a lean into a turn.
+    t.group.rotation.z = Math.sin(c.phase) * 0.035 * pace - clamp(turn, -0.4, 0.4) * 0.12
+    t.group.rotation.x = -0.02 * pace
+    t.group.updateMatrixWorld(true)
   }
 
   /** Slide a door open or shut, by its id; `open` says which, or it goes the other way. */
@@ -1825,7 +2266,7 @@ export class BonsaiGame {
     // The pace wanted, which the feet reach, and leave, over a moment rather than at once.
     let wx = 0; let wz = 0
     if (f.fwd || f.side) {
-      const sp = (kneel ? KNEEL_PACE : PACE) / Math.hypot(f.fwd, f.side)
+      const sp = (kneel ? KNEEL_PACE : PACE) * (this.carry ? CARRY_PACE : 1) / Math.hypot(f.fwd, f.side)
       wx = (-Math.sin(f.yaw) * f.fwd + Math.cos(f.yaw) * f.side) * sp
       wz = (-Math.cos(f.yaw) * f.fwd - Math.sin(f.yaw) * f.side) * sp
     }
@@ -2073,7 +2514,8 @@ export class BonsaiGame {
     }
 
     for (const t of this.trees) {
-      const g = stepCare(t.care, t.species, { sun: s.sun, season, fill: t.fill }, days)
+      // Where it stands decides how much of the sun reaches it and how fast its soil dries.
+      const g = stepCare(t.care, t.species, { sun: s.sun, season, fill: t.fill, exposure: this.spotOf(t).exposure }, days)
       t.pending = Math.min(t.pending + days, 8)
       t.pot.setMoisture(t.care.moisture)
       if (s.day !== before) { t.pot.setCakes(t.care.cakes) }
@@ -2091,7 +2533,7 @@ export class BonsaiGame {
       }
     }
     // One mesh at most is rebuilt per frame; the table goes first.
-    const stale = this.trees.find(t => t.stale && t.where === 'table' && !t.moving) ?? this.trees.find(t => t.stale && !t.moving)
+    const stale = this.trees.find(t => t.stale && t.where === 'table' && !t.moving) ?? this.trees.find(t => t.stale && !t.moving && t !== this.carry?.spec)
     if (stale && !this.sawing) {
       stale.rebuild(s.settings.guide)
       if (stale.where === 'table') {
@@ -2105,14 +2547,15 @@ export class BonsaiGame {
     s.hint = null
     if (f) {
       const c = f.care; const sp = f.species
-      const light = lightScore(sp, s.sun)
+      const sun = sunAt(s.sun, this.spotOf(f).exposure)
+      const light = lightScore(sp, sun)
       const dry = this.trees.filter(t => t !== f && t.care.moisture < 0.18).length
       s.hint = c.moisture < 0.2
         ? { key: 'dry' }
         : c.soggy > 0.45
           ? { key: 'wet' }
           : light < 0.6
-            ? { key: s.sun > sp.light ? 'lessLight' : 'moreLight', args: { species: f.speciesId } }
+            ? { key: sun > sp.light ? 'lessLight' : 'moreLight', args: { species: f.speciesId } }
             : c.nutrients > 1.15
               ? { key: 'rich' }
               : c.nutrients < 0.12 && season !== 'winter'
@@ -2173,12 +2616,13 @@ export class BonsaiGame {
     const s = this.state
     const season = s.season
     s.trees = this.trees.map((t): TreeInfo => {
-      const use = waterUse(t.species, { sun: s.sun, season, fill: t.fill })
+      const exposure = this.spotOf(t).exposure
+      const use = waterUse(t.species, { sun: s.sun, season, fill: t.fill, exposure })
       return {
         id: t.id, species: t.speciesId, style: t.styleId, where: t.where, slot: t.slot,
         moisture: t.care.moisture, nutrients: t.care.nutrients, cakes: t.care.cakes, health: t.care.health, soggy: t.care.soggy,
         fill: t.fill, age: s.day - t.born, cuts: t.cuts, use, dryIn: Math.max(0, (t.care.moisture - DRY_AT) / Math.max(1e-5, use)),
-        light: lightScore(t.species, s.sun), loose: t.loose, tied: t.tied, weeds: t.weeds.length, glass: t.glass,
+        light: lightScore(t.species, sunAt(s.sun, exposure)), loose: t.loose, tied: t.tied, weeds: t.weeds.length, glass: t.glass,
         stamp: `${t.cuts}/${t.tree.nodes.length}/${t.look.texture}/${Math.round(t.care.health * 10)}`
       }
     })
@@ -2214,16 +2658,20 @@ export class BonsaiGame {
       if (goal.pos) { this.camera.position.lerp(goal.pos, k) }
       if (this.controls.target.distanceToSquared(goal.target) < 1e-5 && (!goal.pos || this.camera.position.distanceToSquared(goal.pos) < 1e-4)) { this.camGoal = null }
     }
-    // The point the camera circles may be slid about, but not out of the room.
+    // The point the camera circles may be slid about, but not out of the room,
+    // or, at a tree elsewhere in the house, not far from it.
     const t = this.controls.target
-    const cx = clamp(t.x, ROOM.x0, ROOM.x1); const cy = clamp(t.y, ROOM.y0, ROOM.y1); const cz = clamp(t.z, ROOM.z0, ROOM.z1)
+    const sp = this.viewSpot
+    const box = sp ? { x0: sp.at.x - 2, x1: sp.at.x + 2, y0: sp.at.y - 0.5, y1: sp.at.y + 2.5, z0: sp.at.z - 2, z1: sp.at.z + 2 } : ROOM
+    const cx = clamp(t.x, box.x0, box.x1); const cy = clamp(t.y, box.y0, box.y1); const cz = clamp(t.z, box.z0, box.z1)
     if (cx !== t.x || cy !== t.y || cz !== t.z) {
       this.camera.position.x += cx - t.x; this.camera.position.y += cy - t.y; this.camera.position.z += cz - t.z
       t.set(cx, cy, cz)
     }
     this.controls.update()
     const p = this.camera.position
-    p.x = clamp(p.x, -4.5, 4.6); p.z = clamp(p.z, -4.5, 4.6); p.y = clamp(p.y, FLOOR + 0.25, 4.6)
+    const v = VIEW_BOX[sp ? sp.zone : 'zashiki']
+    p.x = clamp(p.x, v.x0, v.x1); p.z = clamp(p.z, v.z0, v.z1); p.y = clamp(p.y, v.y0, v.y1)
   }
 
   private frame = (now: number) => {
@@ -2288,6 +2736,9 @@ export class BonsaiGame {
       if (show.t >= T) { this.showing = null; this.showHover() }
     }
     this.house.update(this.camera, this.clock, dt)
+    this.stepHands(dt)
+    // A tree is drawn only when the part of the house it stands in is; the one in the hands always is.
+    for (const t of this.trees) { t.group.visible = t === this.carry?.spec || this.house.shown.includes(this.spotOf(t).zone) }
     this.thumbs.step()
     this.renderer.shadowMap.needsUpdate = this.frameNo % this.shadowEvery === 0
     this.renderer.render(this.scene, this.camera)

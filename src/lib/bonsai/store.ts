@@ -5,6 +5,10 @@
 // can store photographs as they are. A second copy of the collection goes to
 // localStorage, because that write is synchronous and so still succeeds when
 // a tab is closed in a hurry. On load, whichever copy is newer wins.
+//
+// Version 3 puts each tree on a spot ("shelf:2", see spots.ts). Version 2
+// had `where` ('table' or 'shelf') and `slot`; those are read as the spot
+// of the same name and number.
 
 import type { SpecimenData } from './specimen'
 import type { Schedule } from './care'
@@ -31,7 +35,7 @@ export interface Settings {
 export const defaultSettings = (): Settings => ({ waterAnim: true, waterSound: true, showCan: true, guide: false, tableWood: 'walnut', tool: 'shears', keys: true, snap: 1 })
 
 export interface SaveData {
-  v: 2
+  v: 3
   /** When this copy was written, in milliseconds. */
   at: number
   day: number
@@ -104,11 +108,22 @@ function fromLocal (): SaveData | null {
 
 const valid = (d: SaveData | null | undefined): d is SaveData => !!d && Array.isArray(d.trees) && d.trees.length > 0
 
+/** Bring a garden saved by an earlier version up to this one. */
+function upgrade (d: SaveData): SaveData {
+  if ((d.v as number) >= 3) { return d }
+  const trees = d.trees.map((t) => {
+    const old = t as SpecimenData & { where?: string, slot?: number }
+    const { where, slot, ...rest } = old
+    return { ...rest, spot: old.spot ?? `${where === 'table' ? 'table' : 'shelf'}:${slot ?? 0}` }
+  })
+  return { ...d, v: 3, trees }
+}
+
 export async function loadGame (): Promise<SaveData | null> {
   const a = await run<SaveData>('state', 'readonly', s => s.get('game'))
   const b = fromLocal()
-  if (valid(a) && valid(b)) { return (b.at ?? 0) > (a.at ?? 0) ? b : a }
-  return valid(a) ? a : valid(b) ? b : null
+  const pick = valid(a) && valid(b) ? ((b.at ?? 0) > (a.at ?? 0) ? b : a) : valid(a) ? a : valid(b) ? b : null
+  return pick ? upgrade(pick) : null
 }
 
 /** The quick copy. Safe to call while the page is closing. */

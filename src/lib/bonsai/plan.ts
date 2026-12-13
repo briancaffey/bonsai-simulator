@@ -12,6 +12,7 @@ import { GARDEN_BOUNDS, GARDEN_FLOORS } from './garden'
 import { CHANOMA, CHANOMA_DOORS, CHANOMA_SOLIDS } from './chanoma'
 import { ENGAWA, ENGAWA_FLOORS, ENGAWA_SOLIDS } from './engawa'
 import { gapOf, type DoorPlan, type ZoneId } from './doors'
+import { BENCH } from './bench'
 
 export type { ZoneId } from './doors'
 export type Surface = 'tatami' | 'boards' | 'earth' | 'gravel' | 'stone' | 'moss'
@@ -99,7 +100,9 @@ export const SOLIDS: Solid[] = [
   { x: -6.75, z: -4.3, r: 0.12 }, { x: -6.75, z: 3.1, r: 0.12 },
   ...g.solids,
   ...CHANOMA_SOLIDS,
-  ...ENGAWA_SOLIDS
+  ...ENGAWA_SOLIDS,
+  // The bench for trees against the dry garden's west wall.
+  { x0: BENCH.x0, x1: BENCH.x1, z0: BENCH.z0, z1: BENCH.z1 }
 ]
 
 export const ZONES: Zone[] = [

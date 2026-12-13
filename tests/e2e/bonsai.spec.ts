@@ -268,3 +268,83 @@ test('bonsai simulator starts, prunes, grows a tree, changes tools and language,
 
   expect(errors).toEqual([])
 })
+
+// Spots: trees stand about the house, are carried there on foot or sent from
+// the list, and are where they were left after a reload.
+type Spots = {
+  state: { trees: Array<{ id: number, where: string, slot: number }> }
+  debug: {
+    stand(x: number, z: number, yaw: number, pitch?: number, kneel?: boolean): void
+    aim(): { kind: string, id?: number, spot?: string } | null
+    carrying(): number
+    spots(): Array<{ id: string, tree: number }>
+  }
+}
+
+test('a tree is picked up on foot, set down in the alcove, sent to the garden bench, and stays there after a reload', async ({ page }) => {
+  test.skip(!!process.env.CI, 'needs a real graphics card')
+  test.setTimeout(150_000)
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.goto('./?notour')
+  const webgl = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl2'))
+  test.skip(!webgl, 'no WebGL here')
+  await expect(page.getByTestId('bonsai-water')).toBeVisible({ timeout: 90_000 })
+  const view = page.viewportSize() ?? { width: 1280, height: 720 }
+  const stand = (x: number, z: number, yaw: number, pitch: number) =>
+    page.evaluate(([x, z, yaw, pitch]) => (window as unknown as { __bonsai: Spots }).__bonsai.debug.stand(x, z, yaw, pitch), [x, z, yaw, pitch] as const)
+  const aim = () => page.evaluate(() => (window as unknown as { __bonsai: Spots }).__bonsai.debug.aim())
+  const carrying = () => page.evaluate(() => (window as unknown as { __bonsai: Spots }).__bonsai.debug.carrying())
+  const on = (spot: string) => page.evaluate(s => (window as unknown as { __bonsai: Spots }).__bonsai.debug.spots().find(o => o.id === s)?.tree ?? -1, spot)
+  const where = (id: number) => page.evaluate(i => (window as unknown as { __bonsai: Spots }).__bonsai.state.trees.find(t => t.id === i)?.where, id)
+
+  let id = -1
+  await test.step('on foot at the table, E picks up the tree in front', async () => {
+    await stand(0, 2.3, 0, -0.7)
+    await page.mouse.move(view.width / 2, view.height / 2)
+    await expect.poll(async () => (await aim())?.kind ?? '').toBe('lift')
+    id = (await aim())?.id ?? -1
+    await page.keyboard.press('e')
+    await expect.poll(carrying).toBe(id)
+    // The line at the foot says what the hands will do: it is carried, and the table has a place for it again.
+    await expect(page.getByTestId('bonsai-line').last()).toContainText(/Carrying|set it down/)
+  })
+
+  await test.step('at the alcove, E sets it down there; Escape with it in the hands puts it back', async () => {
+    await stand(-1.7, -2.0, 0.1, -0.3)
+    await expect.poll(async () => (await aim())?.spot ?? '').toBe('toko:0')
+    await page.keyboard.press('e')
+    await expect.poll(carrying).toBe(-1)
+    await expect.poll(() => on('toko:0')).toBe(id)
+    await expect.poll(() => where(id)).toBe('toko')
+    // Picked up again and let go of: it goes back to the alcove.
+    await stand(-1.5, -2.2, 0, -0.5)
+    await expect.poll(async () => (await aim())?.kind ?? '').toBe('lift')
+    await page.keyboard.press('e')
+    await expect.poll(carrying).toBe(id)
+    await page.keyboard.press('Escape')
+    await expect.poll(carrying).toBe(-1)
+    await expect.poll(() => on('toko:0')).toBe(id)
+    await page.keyboard.press('Escape')
+    await expect(page.getByTestId('bonsai')).not.toHaveClass(/bonsai--walk/)
+  })
+
+  const shelved = await page.evaluate(() => (window as unknown as { __bonsai: Spots }).__bonsai.state.trees.find(t => t.where === 'shelf')?.id ?? -1)
+  await test.step('from the list, a tree on the shelf is sent to the bench in the garden', async () => {
+    await page.getByTestId('bonsai-tree').click()
+    await page.getByTestId('bonsai-info-' + shelved).click()
+    await page.getByTestId('bonsai-send-bench').click()
+    await expect.poll(() => where(shelved)).toBe('bench')
+    await expect(page.getByTestId('bonsai-where-' + shelved)).toBeVisible()
+  })
+
+  await test.step('after a reload both are where they were left', async () => {
+    await page.reload()
+    await expect(page.getByTestId('bonsai-water')).toBeVisible({ timeout: 90_000 })
+    await expect.poll(() => where(id)).toBe('toko')
+    await expect.poll(() => where(shelved)).toBe('bench')
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('bonsai-garden-v2') ?? '{}') as { v?: number })
+    expect(saved.v).toBe(3)
+  })
+  expect(errors).toEqual([])
+})

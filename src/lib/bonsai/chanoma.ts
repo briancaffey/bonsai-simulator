@@ -30,7 +30,8 @@ const H = CEIL - FLOOR
 const TABLE_AT = { x: 8.25, z: -0.55, r: 1.12, top: FLOOR + 0.78 }
 const BRAZIER = { x: 10.3, z: 1.05, len: 2.2, depth: 1.05, h: 0.86 }
 const CHEST = { x: 11.98, z: -2.75, w: 2.2, d: 0.92, h: 2.55 }
-const BOARD = { x: 6.85, z: -4.32, w: 2.1, d: 0.82, h: 0.1 }
+/** The board where one tree is shown (地板): its middle, size and thickness. */
+export const BOARD = { x: 6.85, z: -4.32, w: 2.1, d: 0.82, h: 0.1 }
 
 /** The shoji onto the west veranda: four panels between the corner posts, the middle two sliding. */
 const SW = 1.8

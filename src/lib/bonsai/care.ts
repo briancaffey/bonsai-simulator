@@ -40,7 +40,17 @@ export interface Care {
 
 export const newCare = (): Care => ({ moisture: 0.7, nutrients: 0.6, cakes: 0.4, health: 1, soggy: 0, pouring: 0, lastWater: 0, lastFeed: 0 })
 
-export interface Env { sun: number, season: Season, fill: number }
+/**
+ * Where the tree stands, as care feels it (see `Exposure` in spots.ts):
+ * `light` is the share of the day's sun that reaches it, `drying` how fast
+ * its soil gives up water. Indoors both are 1.
+ */
+export interface Exposed { light: number, drying: number }
+
+export interface Env { sun: number, season: Season, fill: number, exposure?: Exposed }
+
+/** The sun a tree actually gets where it stands. */
+export const sunAt = (sun: number, e?: Exposed) => Math.min(1, sun * (e?.light ?? 1))
 
 export interface Schedule {
   water: 'off' | 'dry' | 'days'
@@ -55,7 +65,7 @@ export const defaultSchedule = (): Schedule => ({ water: 'off', waterEvery: 7, f
 
 /** Moisture the tree and the air take from the pot in a day. */
 export function waterUse (sp: Species, env: Env): number {
-  return sp.thirst * (0.3 + 0.7 * env.sun) * (0.55 + 0.45 * Math.min(1, env.fill)) * THIRST[env.season]
+  return sp.thirst * (0.3 + 0.7 * sunAt(env.sun, env.exposure)) * (0.55 + 0.45 * Math.min(1, env.fill)) * THIRST[env.season] * (env.exposure?.drying ?? 1)
 }
 
 export const lightScore = (sp: Species, sun: number) => clamp(1 - Math.max(0, Math.abs(sun - sp.light) - 0.12) / sp.lightTol)
@@ -120,7 +130,7 @@ export function stepCare (c: Care, sp: Species, env: Env, days: number): number 
   }
   c.nutrients = clamp(c.nutrients - APPETITE[env.season] * (0.4 + 0.6 * c.health) * days, 0, 1.6)
 
-  const light = lightScore(sp, env.sun)
+  const light = lightScore(sp, sunAt(env.sun, env.exposure))
   const water = waterScore(c)
   const rot = 1 - 0.75 * c.soggy
   const burn = 1 - clamp((c.nutrients - 1.15) * 1.6)
@@ -144,13 +154,13 @@ export interface Outlook {
  * Run the care model a year ahead for one tree under a schedule, and say
  * how each season goes. Nothing is watered by hand in the projection.
  */
-export function outlook (start: Care, sp: Species, sun: number, fill: number, s: Schedule, today: number): Outlook {
+export function outlook (start: Care, sp: Species, sun: number, fill: number, s: Schedule, today: number, exposure?: Exposed): Outlook {
   const c = { ...start }
   const first = Math.ceil(today / SEASON_DAYS) * SEASON_DAYS
   // Settle into the schedule for the rest of this season before judging it.
   for (let d = today; d < first; d++) {
     runSchedule(c, s, d, seasonOf(d))
-    stepCare(c, sp, { sun, fill, season: seasonOf(d) }, 1)
+    stepCare(c, sp, { sun, fill, season: seasonOf(d), exposure }, 1)
   }
   const tally = SEASONS.map(() => ({ dry: 0, wet: 0, hungry: 0, rich: 0 }))
   let worst = 1; let waterings = 0; let feedings = 0
@@ -158,7 +168,7 @@ export function outlook (start: Care, sp: Species, sun: number, fill: number, s:
   for (let d = first; d < first + YEAR_DAYS * 2; d++) {
     const season = seasonOf(d)
     const did = runSchedule(c, s, d, season)
-    stepCare(c, sp, { sun, fill, season }, 1)
+    stepCare(c, sp, { sun, fill, season, exposure }, 1)
     if (d < first + YEAR_DAYS) { continue }
     if (did.watered) { waterings++ }
     if (did.fed) { feedings++ }

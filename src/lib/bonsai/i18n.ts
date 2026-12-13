@@ -47,6 +47,17 @@ const en = {
     // The house: sliding doors on foot.
     doorHelp: 'E or a click to slide a screen open or shut'
   },
+  // Spots: where trees stand about the house, and carrying them there.
+  spots: {
+    name: { table: 'Table', shelf: 'Shelf', toko: 'Alcove', jiita: 'Living room', south: 'South veranda', west: 'West veranda', bench: 'Garden bench' },
+    at: { table: 'on the table', shelf: 'on the shelf', toko: 'in the alcove', jiita: 'on the board in the living room', south: 'on the south veranda', west: 'on the west veranda', bench: 'on the bench in the garden' },
+    elsewhere: 'About the house',
+    moveTo: 'Move to',
+    carryHelp: 'E or a click on a tree within reach to pick it up, again to set it down',
+    sent: '{species}: {place}.',
+    placed: 'Set down {place}: {species}.',
+    tooBig: 'The pot is too large for that place.'
+  },
   keys: [
     ['1 – 9', 'Look at a tree'], ['A  S  D', 'Table, shelf, garden'], ['Q W E R T Y', 'Shears, cutter, saw, tweezers, wire, knife'],
     ['V', 'Walk around'], ['Right click', 'What is this?'], ['H', 'Zen: hide the interface'],
@@ -111,7 +122,9 @@ const en = {
     saw: 'Sawing: {pct}%',
     look: 'Click to look at this tree', shelf: 'Click to bring it to the table', turn: 'Click to look at this tree, drag to turn it', can: 'Pick up the can and hold it over a pot', piece: 'Drag it to the basket',
     soil: 'Click to set a stone here', stone: 'Click to lift the stone', weed: 'Click to pull the weed', wire: 'Click to wire the tree in, or cut the wires', tool: 'Pick up: {tool}', toolDown: 'Put down: {tool}', tree: '{species} · click to look at it',
-    book: 'Open the book', bend: 'Drag to wire and bend this branch · click a wired branch to take the wire off', jin: 'Click to strip the bark ({pct}% of the foliage goes)'
+    book: 'Open the book', bend: 'Drag to wire and bend this branch · click a wired branch to take the wire off', jin: 'Click to strip the bark ({pct}% of the foliage goes)',
+    lift: 'E or click to pick up the {species}', carry: 'Carrying the {species} · E on an empty place to set it down · Esc to put it back',
+    set: 'E or click to set it down {place}', big: 'The pot is too large for this place'
   },
   tour: [
     { t: 'A room for bonsai', b: 'This is a quiet room with nine small trees in it. Would you like to be shown around? It takes about two minutes, and you can stop whenever you like.' },
@@ -258,6 +271,16 @@ const ja: Strings = {
     // The house: sliding doors on foot.
     doorHelp: 'E かクリックで障子・襖を開け閉め'
   },
+  spots: {
+    name: { table: '卓', shelf: '棚', toko: '床の間', jiita: '茶の間の地板', south: '南の縁側', west: '西の縁側', bench: '庭の盆栽棚' },
+    at: { table: '卓の上', shelf: '棚の上', toko: '床の間', jiita: '茶の間の地板', south: '南の縁側', west: '西の縁側', bench: '庭の盆栽棚' },
+    elsewhere: '家のあちこち',
+    moveTo: '置き場所を替える',
+    carryHelp: '手の届く樹は E かクリックで持ち上げ、もう一度で置く',
+    sent: '{species}を{place}へ移しました。',
+    placed: '{species}を{place}に置きました。',
+    tooBig: 'この鉢は、そこには大きすぎます。'
+  },
   keys: [
     ['1 – 9', '樹を見る'], ['A  S  D', '卓・棚・庭'], ['Q W E R T Y', '鋏・又枝切り・鋸・ピンセット・針金・神刀'],
     ['V', '歩いて回る'], ['右クリック', 'これは何?'], ['H', '禅:表示を隠す'],
@@ -322,7 +345,9 @@ const ja: Strings = {
     saw: '鋸挽き:{pct}%',
     look: 'クリックでこの樹を見ます', shelf: 'クリックで卓へ運びます', turn: 'クリックでこの樹を見る、ドラッグで回す', can: '如雨露を持って鉢の上へ', piece: 'かごまでドラッグ',
     soil: 'クリックで石を置きます', stone: 'クリックで石を外します', weed: 'クリックで雑草を抜きます', wire: 'クリックで針金を掛ける/切る', tool: '持ち替える:{tool}', toolDown: '置く:{tool}', tree: '{species}・クリックで見ます',
-    book: '本を開く', bend: 'ドラッグで針金を掛けて曲げる・針金のある枝はクリックで外す', jin: 'クリックで皮を剥ぎます(葉の {pct}% がなくなります)'
+    book: '本を開く', bend: 'ドラッグで針金を掛けて曲げる・針金のある枝はクリックで外す', jin: 'クリックで皮を剥ぎます(葉の {pct}% がなくなります)',
+    lift: 'E かクリックで{species}を持ち上げる', carry: '{species}を運んでいます・空いた所で E を押すと置く・Esc で元に戻す',
+    set: 'E かクリックで置く:{place}', big: 'この鉢には狭すぎる場所です'
   },
   tour: [
     { t: '盆栽の部屋', b: '九本の小さな樹がある、静かな部屋です。ひととおりご案内しましょうか。二分ほどで、いつでもやめられます。' },
@@ -467,6 +492,16 @@ const zh: Strings = {
     // The house: sliding doors on foot.
     doorHelp: '按 E 或点击推拉门窗'
   },
+  spots: {
+    name: { table: '桌子', shelf: '架子', toko: '壁龛', jiita: '起居室', south: '南缘侧', west: '西缘侧', bench: '庭院盆景台' },
+    at: { table: '桌上', shelf: '架上', toko: '壁龛里', jiita: '起居室的地板台上', south: '南边的缘侧上', west: '西边的缘侧上', bench: '庭院里的盆景台上' },
+    elsewhere: '屋里屋外',
+    moveTo: '移到',
+    carryHelp: '按 E 或点击伸手可及的树把它端起来,再按一次放下',
+    sent: '{species}移到了{place}。',
+    placed: '{species}放在了{place}。',
+    tooBig: '这个盆放在那里太大了。'
+  },
   keys: [
     ['1 – 9', '查看某棵树'], ['A  S  D', '桌面、架子、庭院'], ['Q W E R T Y', '剪刀、凹口剪、锯、镊子、铝线、神枝刀'],
     ['V', '四处走动'], ['右键点击', '这是什么?'], ['H', '禅:隐藏界面'],
@@ -531,7 +566,9 @@ const zh: Strings = {
     saw: '锯到 {pct}%',
     look: '点击查看这棵树', shelf: '点击搬到桌上', turn: '点击查看这棵树,拖动转动', can: '拿起水壶,举到盆的上方', piece: '拖到篮子里',
     soil: '点击在这里放一块石头', stone: '点击取走石头', weed: '点击拔掉杂草', wire: '点击固定或剪断铝线', tool: '拿起:{tool}', toolDown: '放下:{tool}', tree: '{species} · 点击查看',
-    book: '打开这本书', bend: '拖动给这根枝缠线并弯曲 · 点击缠了线的枝取下铝线', jin: '点击剥皮(会失去 {pct}% 的叶子)'
+    book: '打开这本书', bend: '拖动给这根枝缠线并弯曲 · 点击缠了线的枝取下铝线', jin: '点击剥皮(会失去 {pct}% 的叶子)',
+    lift: '按 E 或点击,端起这棵{species}', carry: '正端着{species} · 对着空位按 E 放下 · 按 Esc 放回原处',
+    set: '按 E 或点击放下:{place}', big: '这个盆放在这里太大了'
   },
   tour: [
     { t: '盆景之室', b: '这是一间安静的屋子,里面有九棵小树。要不要带你看一圈?大约两分钟,随时可以停下。' },

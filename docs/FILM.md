@@ -99,3 +99,38 @@ While a film plays, every clock in the simulation (wind, water, fish,
 weather, snow, smoke, the clock's pendulum) moves only by the steps the film
 takes, so a clip is even however long each frame takes to draw, and the same
 every time it is filmed.
+
+## Sound of a place
+
+A shot may carry `sound`, the place it is in, and `npm run film -- --audio`
+renders it beside the frames as `film-out/<name>/ambience.wav`
+(`--audio-only` skips the frames). It is the room's own synthesis
+(`BonsaiAudio.renderPlace` in `audio.ts`) on an `OfflineAudioContext`, run
+faster than real time on its own clock: the weather (`rain`, `snow`, `wind`),
+the season's birds and insects at that `hour`, how far `inside` the
+listener is, the stove's `fire` and the `clock`, the pond's `trickle` and
+`fish` rising, and `events` laid along it, `[seconds, effect, ...args]`:
+`snip`, `screen`, `door`, `gate`, `chime`, `plop`, or a bird or insect
+(`uguisu`, `suzume`, `karasu`, `tobi`, `mushi`, `fukuro`, `higurashi`, `semi`) with
+where it is, -1 left to 1 right. A shot may also have `prepare`, a function
+run in the page before filming (the cut sprig in `one-branch.mjs`), and
+`settle`, the seconds it is then given.
+
+## Cutting a film
+
+`npm run film:cut` (`scripts/film/assemble.mjs`, ffmpeg only) cuts a film
+described in `scripts/film/films/`: the clips in order with their in and out
+points and how each joins the last (a cut, or a dissolve of so many seconds),
+the narrated lines timed within their clips with Japanese and English text,
+the titles, the levels, and music if there is any (`music` in the film, or
+`--music <file>`). The voice of each line is a recorded or synthesised take
+in `film-out/<film>/voice-raw/<id>.wav`; it is trimmed, high-passed, slowed
+a little, set in a small room and brought to the film's loudness. Each
+place's ambience runs a little past its picture so one gives way slowly to
+the next. Out come `<film>.mp4`, an `.srt` for each language, `contact.png`
+(a frame every three seconds, with the time) and `review/` (a still at the
+middle of each line). Clips and voices are cached, so changing a line or one
+shot makes only that again, then the mix and the encode. `--from
+film-out/draft --draft` cuts a quick half-size version from draft frames.
+The first film is 「一枝ずつ」 One Branch at a Time
+(`films/one-branch.mjs`, shots in `shots/one-branch.mjs`).

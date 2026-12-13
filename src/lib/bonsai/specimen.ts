@@ -6,7 +6,7 @@ import {
   Group, Mesh, BufferGeometry, Vector3, Sphere, PlaneGeometry, Matrix4, TubeGeometry, CatmullRomCurve3, CylinderGeometry,
   MeshStandardMaterial, Quaternion, type Material, type InstancedMesh
 } from 'three'
-import { SPECIES, STYLES, type SpeciesId, type StyleId, type Season, type FoliageLook } from './species'
+import { SPECIES, STYLES, barkOf, type SpeciesId, type StyleId, type Season, type FoliageLook } from './species'
 import { Tree, subtree, type TNode, type TreeData } from './tree'
 import { buildWood, foliageCount, layoutFoliage, type Wood } from './treeMesh'
 import { buildPot, type PotSet, type Stone, type Weed } from './pot'
@@ -243,7 +243,7 @@ export class Specimen {
     this.stale = false
     this.drawnHealth = this.care.health
     this.woodMesh.geometry.dispose(); this.capMesh.geometry.dispose()
-    const wood = this.wood = buildWood(this.tree.root, { origin: ZERO, seed: this.tree.seed, flare: !this.style.forest })
+    const wood = this.wood = buildWood(this.tree.root, { origin: ZERO, seed: this.tree.seed, flare: !this.style.forest, bark: barkOf(this.speciesId) })
     this.woodMesh.geometry = wood.geometry
     this.capMesh.geometry = wood.caps
     wood.caps.computeBoundingSphere()

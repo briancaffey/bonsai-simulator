@@ -90,7 +90,7 @@ export function pfbm2 (x: number, y: number, px: number, py: number, octaves = 4
  */
 export function pworley2 (x: number, y: number, px: number, py: number, seed = 0): { f1: number, f2: number, id: number } {
   const xi = Math.floor(x); const yi = Math.floor(y)
-  let f1 = 9; let f2 = 9; let id = 0
+  let f1 = 81; let f2 = 81; let id = 0
   const m = (a: number, p: number) => ((a % p) + p) % p
   for (let j = -1; j <= 1; j++) {
     for (let i = -1; i <= 1; i++) {
@@ -98,9 +98,10 @@ export function pworley2 (x: number, y: number, px: number, py: number, seed = 0
       const wx = m(cx, px); const wy = m(cy, py)
       const fx = cx + hash3(wx, wy, 1, seed)
       const fy = cy + hash3(wx, wy, 2, seed)
-      const d = Math.hypot(fx - x, fy - y)
+      // Squared distances, rooted once at the end: this is called per pixel and per vertex.
+      const d = (fx - x) * (fx - x) + (fy - y) * (fy - y)
       if (d < f1) { f2 = f1; f1 = d; id = hash3(wx, wy, 3, seed) } else if (d < f2) { f2 = d }
     }
   }
-  return { f1, f2, id }
+  return { f1: Math.sqrt(f1), f2: Math.sqrt(f2), id }
 }

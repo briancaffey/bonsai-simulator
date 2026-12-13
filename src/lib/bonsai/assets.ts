@@ -6,7 +6,7 @@ import {
   MeshStandardMaterial, MeshDepthMaterial, RGBADepthPacking, DoubleSide, Vector2, Vector3, Color, InstancedMesh, InstancedBufferAttribute,
   type BufferGeometry, type Texture
 } from 'three'
-import { SPECIES, type SpeciesId, type BarkId, type FoliageLook, type FoliageKind } from './species'
+import { SPECIES, barkOf, type SpeciesId, type BarkId, type FoliageLook, type FoliageKind } from './species'
 import { barkSurface, foliageTexture, type Surface, type FoliageTexture } from './textures'
 import { foliageGeometry, foliageCount, layoutFoliage } from './treeMesh'
 import type { TNode } from './tree'
@@ -31,19 +31,40 @@ export class TreeAssets {
     let b = this.barks.get(species)
     if (!b) {
       const sp = SPECIES[species]
-      const recipe = sp.bark ?? (species as BarkId)
+      const recipe = barkOf(species)
       let surface = this.surfaces.get(recipe)
       if (!surface) { surface = barkSurface(recipe, 11); this.surfaces.set(recipe, surface) }
       const mat = new MeshStandardMaterial({ map: surface.map, normalMap: surface.normalMap, roughness: surface.roughness, color: sp.barkTint ?? '#ffffff' })
       mat.normalScale = new Vector2(1.5, 1.5)
       mat.onBeforeCompile = (shader) => {
         shader.vertexShader = shader.vertexShader
-          .replace('#include <common>', '#include <common>\nattribute vec3 aTint;\nattribute float aMoss;\nvarying vec3 vTint;\nvarying float vMoss;')
-          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTint = aTint;\nvMoss = aMoss;')
+          .replace('#include <common>', '#include <common>\nattribute vec3 aTint;\nattribute float aMoss;\nattribute float aOcc;\nattribute vec3 aJoin;\nvarying vec3 vTint;\nvarying float vMoss;\nvarying float vOcc;\nvarying vec3 vWood;\nvarying vec3 vJoin;')
+          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTint = aTint;\nvMoss = aMoss;\nvOcc = aOcc;\nvWood = position;\nvJoin = aJoin;')
         shader.fragmentShader = shader.fragmentShader
-          .replace('#include <common>', '#include <common>\nvarying vec3 vTint;\nvarying float vMoss;')
+          .replace('#include <common>', [
+            '#include <common>',
+            'varying vec3 vTint;',
+            'varying float vMoss;',
+            'varying float vOcc;',
+            'varying vec3 vWood;',
+            'varying vec3 vJoin;',
+            'float woodHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }',
+            'float woodNoise(vec3 x) {',
+            '  vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);',
+            '  return mix(mix(mix(woodHash(i), woodHash(i + vec3(1, 0, 0)), f.x), mix(woodHash(i + vec3(0, 1, 0)), woodHash(i + vec3(1, 1, 0)), f.x), f.y),',
+            '             mix(mix(woodHash(i + vec3(0, 0, 1)), woodHash(i + vec3(1, 0, 1)), f.x), mix(woodHash(i + vec3(0, 1, 1)), woodHash(i + vec3(1, 1, 1)), f.x), f.y), f.z);',
+            '}'
+          ].join('\n'))
           .replace('#include <map_fragment>', [
             '#include <map_fragment>',
+            // Where a branch rises out of its parent it wears the parent's bark.
+            '#ifdef USE_MAP',
+            'if (vJoin.z > 0.001) { diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * texture2D(map, vJoin.xy).rgb, vJoin.z); }',
+            '#endif',
+            // Weathering in patches that run across the joints, where the
+            // texture of one limb meets the texture of the next.
+            'float patches = woodNoise(vWood * 13.0) * 0.65 + woodNoise(vWood * 41.0) * 0.35;',
+            'diffuseColor.rgb *= 0.84 + 0.3 * patches;',
             'float lum = dot(diffuseColor.rgb, vec3(0.3, 0.5, 0.2));',
             // Low on an old trunk moss fills the fissures and lichen dusts the ridges.
             '#ifdef USE_MAP',
@@ -55,8 +76,21 @@ export class TreeAssets {
             // Deadwood bleaches to silver; this year's overlong shoots show
             // cool; the part about to be cut glows warm.
             'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.6, 0.55) * (0.5 + lum * 1.6), vTint.y * 0.92);',
+            // The fold where a branch leaves its parent holds shade.
+            'diffuseColor.rgb *= vOcc;',
             'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.35, 0.75, 1.0), vTint.z * 0.55);',
             'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.4, 0.16), vTint.x * 0.5);'
+          ].join('\n'))
+          .replace('#include <normal_fragment_maps>', [
+            '#include <normal_fragment_maps>',
+            '#ifdef USE_NORMALMAP_TANGENTSPACE',
+            'if (vJoin.z > 0.001) {',
+            '  mat3 tbnJ = getTangentFrame(-vViewPosition, nonPerturbedNormal, vJoin.xy);',
+            '  vec3 mapJ = texture2D(normalMap, vJoin.xy).xyz * 2.0 - 1.0;',
+            '  mapJ.xy *= normalScale;',
+            '  normal = normalize(mix(normal, normalize(tbnJ * mapJ), vJoin.z));',
+            '}',
+            '#endif'
           ].join('\n'))
       }
       b = { surface, mat }

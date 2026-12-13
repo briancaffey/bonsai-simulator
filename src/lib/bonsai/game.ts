@@ -9,7 +9,7 @@ import {
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { makeRng, rand, clamp, lerp } from './rng'
-import { SPECIES, type SpeciesId, type StyleId, type Season } from './species'
+import { SPECIES, barkOf, type SpeciesId, type StyleId, type Season } from './species'
 import { subtree, type TNode } from './tree'
 import { buildWood, type Wood } from './treeMesh'
 import { dropTexture } from './textures'
@@ -1778,7 +1778,7 @@ export class BonsaiGame {
     }
     if (mass <= 0) { com.copy(root.pos); mass = 1e-6 } else { com.multiplyScalar(1 / mass) }
 
-    const wood = buildWood(root, { origin: com, seed: spec.tree.seed, flare: false })
+    const wood = buildWood(root, { origin: com, seed: spec.tree.seed, flare: false, bark: barkOf(spec.speciesId) })
     const group = new Group()
     const wm = new Mesh(wood.geometry, this.assets.bark(spec.speciesId)); const cm = new Mesh(wood.caps, this.assets.capMat)
     wm.castShadow = cm.castShadow = true; wm.receiveShadow = true

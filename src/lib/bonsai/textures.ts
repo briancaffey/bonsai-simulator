@@ -67,6 +67,53 @@ export function normalFromHeight (height: Float32Array, w: number, h: number, st
 
 export interface Surface { map: Texture, normalMap: Texture, roughness: number }
 
+/** Box blur of a tileable field, in place of nothing: returns a new field. */
+function blur (src: Float32Array, w: number, h: number, r: number): Float32Array {
+  const tmp = new Float32Array(w * h); const out = new Float32Array(w * h)
+  const k = 1 / (2 * r + 1)
+  for (let y = 0; y < h; y++) {
+    let sum = 0
+    for (let i = -r; i <= r; i++) { sum += src[y * w + ((i + w) % w)] as number }
+    for (let x = 0; x < w; x++) {
+      tmp[y * w + x] = sum * k
+      sum += (src[y * w + ((x + r + 1) % w)] as number) - (src[y * w + ((x - r + w) % w)] as number)
+    }
+  }
+  for (let x = 0; x < w; x++) {
+    let sum = 0
+    for (let i = -r; i <= r; i++) { sum += tmp[((i + h) % h) * w + x] as number }
+    for (let y = 0; y < h; y++) {
+      out[y * w + x] = sum * k
+      sum += (tmp[((y + r + 1) % h) * w + x] as number) - (tmp[((y - r + h) % h) * w + x] as number)
+    }
+  }
+  return out
+}
+
+/**
+ * Bake depth into a painted surface: what lies below its neighbourhood,
+ * at a fine and at a broad scale, is darkened, and what stands proud of it
+ * catches a little light, so furrows read as depth even where the light is flat.
+ */
+function cavity (p: { c: HTMLCanvasElement, ctx: CanvasRenderingContext2D, height: Float32Array }, w: number, h: number, dark: number, lift: number) {
+  const ht = p.height
+  let lo = Infinity; let hi = -Infinity
+  for (let i = 0; i < ht.length; i++) { const x = ht[i] as number; if (x < lo) { lo = x } if (x > hi) { hi = x } }
+  const span = hi - lo || 1
+  for (let i = 0; i < ht.length; i++) { ht[i] = ((ht[i] as number) - lo) / span }
+  const near = blur(ht, w, h, 3); const far = blur(ht, w, h, 14)
+  const img = p.ctx.getImageData(0, 0, w, h)
+  for (let i = 0; i < ht.length; i++) {
+    const x = ht[i] as number
+    const cav = ((near[i] as number) - x) * 1.6 + ((far[i] as number) - x) * 0.9
+    const f = cav > 0 ? Math.max(0.25, 1 - dark * cav) : 1 + lift * Math.min(1, -cav)
+    img.data[i * 4] = Math.min(255, (img.data[i * 4] as number) * f)
+    img.data[i * 4 + 1] = Math.min(255, (img.data[i * 4 + 1] as number) * f)
+    img.data[i * 4 + 2] = Math.min(255, (img.data[i * 4 + 2] as number) * f)
+  }
+  p.ctx.putImageData(img, 0, 0)
+}
+
 // ---------------------------------------------------------------- bark
 
 export function barkSurface (species: BarkId, seed: number): Surface {
@@ -75,6 +122,8 @@ export function barkSurface (species: BarkId, seed: number): Surface {
   let fn: (u: number, v: number) => { c: RGB, h: number }
   let strength = 3
   let roughness = 0.95
+  // How much the hollows are darkened and the ridges lit.
+  let dark = 1.2; let lift = 0.25
   switch (species) {
     case 'pine': {
       // Thick plates separated by deep fissures, each plate layered in flakes.
@@ -110,7 +159,9 @@ export function barkSurface (species: BarkId, seed: number): Surface {
         const ridge = 1 - Math.abs(2 * n - 1)
         const strip = pfbm2(u * 4 + warp * 0.5, v * 1, 4, 1, 2, s + 4)
         const fibre = pfbm2(u * 44 + warp * 3, v * 3, 44, 3, 2, s + 9)
-        const h = Math.pow(ridge, 1.5) * 0.7 + strip * 0.3 + fibre * 0.16
+        // Fine cords of fibre with sharp creases between them.
+        const cord = Math.pow(1 - Math.abs(2 * pfbm2(u * 36 + warp * 2.5, v * 2, 36, 2, 3, s + 15) - 1), 2.5)
+        const h = Math.pow(ridge, 1.8) * 0.6 + strip * 0.25 + fibre * 0.1 + cord * 0.22
         let c = mix(a, b, strip)
         // Strips that have hung longest weather to grey.
         c = mix(c, old, smooth(0.52, 0.75, pfbm2(u * 5 + warp, v * 1, 5, 1, 2, s + 7)) * 0.65)
@@ -118,7 +169,8 @@ export function barkSurface (species: BarkId, seed: number): Surface {
         c = mix(d, c, smooth(0.15, 0.7, ridge))
         return { c, h }
       }
-      strength = 6.5
+      strength = 7.5
+      dark = 1.5
       break
     }
     case 'maple': {
@@ -139,6 +191,7 @@ export function barkSurface (species: BarkId, seed: number): Surface {
       }
       strength = 2.8
       roughness = 0.82
+      dark = 0.45; lift = 0.12
       break
     }
     case 'sakura': {
@@ -158,6 +211,7 @@ export function barkSurface (species: BarkId, seed: number): Surface {
       }
       strength = 3
       roughness = 0.58
+      dark = 0.6; lift = 0.15
       break
     }
     default: {
@@ -180,9 +234,12 @@ export function barkSurface (species: BarkId, seed: number): Surface {
     }
   }
   const p = paint(W, W, fn)
+  const span = p.height.reduce((a, x) => Math.max(a, x), -Infinity) - p.height.reduce((a, x) => Math.min(a, x), Infinity)
+  cavity(p, W, W, dark, lift)
   return {
     map: tex(p.c),
-    normalMap: tex(normalFromHeight(p.height, W, W, strength), { srgb: false }),
+    // The height was normalised by the cavity pass; the strength is kept as it was meant.
+    normalMap: tex(normalFromHeight(p.height, W, W, strength * (span || 1)), { srgb: false }),
     roughness
   }
 }

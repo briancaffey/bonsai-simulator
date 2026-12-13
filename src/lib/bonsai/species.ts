@@ -391,5 +391,8 @@ export const STYLES: Record<StyleId, Style> = {
   ishizuki: { id: 'ishizuki', name: 'Root over rock', kanji: '石付き', note: 'The tree clings to a stone and its roots run down the face of it to reach the soil.', length: [0.75, 0.92], girth: [0.048, 0.062], first: 0.3, branches: [5, 7], reach: 0.46, stand: 0, tallPot: false, rock: true }
 }
 
+/** The bark a species wears: its own recipe, or one it borrows. */
+export const barkOf = (id: SpeciesId): BarkId => SPECIES[id].bark ?? (id as BarkId)
+
 export const SPECIES_ORDER: SpeciesId[] = ['pine', 'maple', 'juniper', 'sakura', 'elm', 'willow', 'ginkgo', 'azalea', 'wisteria', 'cedar', 'ficus', 'crabapple']
 export const STYLE_ORDER: StyleId[] = ['moyogi', 'chokkan', 'shakan', 'fukinagashi', 'hankengai', 'kengai', 'bunjingi', 'hokidachi', 'sokan', 'kabudachi', 'yoseue', 'shidare', 'ishizuki']

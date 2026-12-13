@@ -520,3 +520,80 @@ test('snow settles on a tree standing out on the bench, and not on one indoors',
   expect((await snowOn(ids.inside))?.caps ?? 0).toBe(0)
   expect(errors).toEqual([])
 })
+
+type Hearth = {
+  debug: {
+    stand(x: number, z: number, yaw: number, pitch?: number, kneel?: boolean): void
+    eye(): { x: number, y: number, z: number }
+    house(): { here: string, shown: string[], underfoot: string | null, doors: Record<string, number> }
+  }
+}
+
+test('in at the lattice door, shoes off at the step, through to the kitchen and on into the living room', async ({ page }) => {
+  test.skip(!!process.env.CI, 'needs a real graphics card')
+  test.setTimeout(150_000)
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.goto('./?notour')
+  const webgl = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl2'))
+  test.skip(!webgl, 'no WebGL here')
+  await expect(page.getByTestId('bonsai-water')).toBeVisible({ timeout: 90_000 })
+  const view = page.viewportSize() ?? { width: 1280, height: 720 }
+  const stand = (x: number, z: number, yaw: number, pitch: number) =>
+    page.evaluate(([x, z, yaw, pitch]) => (window as unknown as { __bonsai: Hearth }).__bonsai.debug.stand(x, z, yaw, pitch), [x, z, yaw, pitch] as const)
+  const house = () => page.evaluate(() => (window as unknown as { __bonsai: Hearth }).__bonsai.debug.house())
+  /** Walk forward for a while, noting what is underfoot and where the eye is. */
+  const walk = async (ms: number) => {
+    const ground: string[] = []; const places: string[] = []
+    await page.keyboard.down('w')
+    for (let t = 0; t < ms; t += 250) {
+      await page.waitForTimeout(250)
+      const h = await house()
+      ground.push(h.underfoot ?? ''); places.push(h.here)
+    }
+    await page.keyboard.up('w')
+    return { ground, places }
+  }
+
+  await test.step('on the stepping stones, E slides the lattice door, and the walk goes in over the earth floor and up onto the boards', async () => {
+    // Outside, by the last stone before the door (the house is built in idle time; ask again until it is there).
+    await expect.poll(async () => { await stand(19.6, -1.5, Math.PI / 2, -0.1); return (await house()).here }, { timeout: 30_000 }).toBe('north')
+    await page.mouse.move(view.width / 2, view.height / 2)
+    await page.keyboard.press('e')
+    await expect.poll(async () => (await house()).doors.genkan).toBe(1)
+    const { ground, places } = await walk(7000)
+    expect(places).toContain('genkan')
+    expect(ground).toContain('earth')
+    expect(ground[ground.length - 1]).toBe('boards')
+    expect((await house()).here).toBe('genkan')
+  })
+
+  await test.step('from the hall, E slides the board door, and the walk goes on into the kitchen', async () => {
+    await stand(13.55, -1.3, Math.PI, -0.1)
+    await page.mouse.move(view.width / 2, view.height / 2)
+    await page.keyboard.press('e')
+    await expect.poll(async () => (await house()).doors.genkanDaidokoro).toBe(1)
+    const { places } = await walk(2500)
+    expect(places[places.length - 1]).toBe('daidokoro')
+  })
+
+  await test.step('from the kitchen boards, E slides the fusuma, and the walk goes into the living room', async () => {
+    await stand(13.5, 1.3, Math.PI / 2, -0.1)
+    await page.mouse.move(view.width / 2, view.height / 2)
+    await page.keyboard.press('e')
+    await expect.poll(async () => (await house()).doors.chanomaDaidokoro).toBe(1)
+    const { places, ground } = await walk(2500)
+    expect(places[places.length - 1]).toBe('chanoma')
+    expect(ground[ground.length - 1]).toBe('tatami')
+  })
+
+  await test.step('a shut door keeps the walker in', async () => {
+    await stand(13.5, 1.3, Math.PI / 2, -0.1)
+    await page.mouse.move(view.width / 2, view.height / 2)
+    await page.keyboard.press('e')
+    await expect.poll(async () => (await house()).doors.chanomaDaidokoro).toBe(0)
+    const { places } = await walk(1500)
+    expect(places).not.toContain('chanoma')
+  })
+  expect(errors).toEqual([])
+})

@@ -6,11 +6,11 @@
 // nothing is left nothing more is drawn. A closed screen shows its paper,
 // lit from behind, and nothing beyond it.
 //
-// The living room, the west veranda and the west garden with its pond are
-// built a little after the page opens, in idle time, or at once if they are
-// needed sooner.
+// The living room, the west veranda and the west garden with its pond, the
+// entrance, the kitchen and the approach from the gate are built a little
+// after the page opens, in idle time, or at once if they are needed sooner.
 
-import { Box3, Group, Matrix4, Vector3, Vector4, type Camera, type Object3D, type Raycaster } from 'three'
+import { Box3, Group, Matrix4, Mesh, MeshBasicMaterial, PlaneGeometry, Vector3, Vector4, type Camera, type Object3D, type Raycaster } from 'three'
 import type { Season } from './species'
 import { FLOOR, BEAM, type Room } from './room'
 import { buildChanoma, type Chanoma } from './chanoma'
@@ -19,6 +19,13 @@ import { LINKS, DOORS, zoneAt, walled, type ZoneId } from './plan'
 import { SlidingDoor } from './doors'
 import { buildBench, type Bench } from './bench'
 import { buildWestGarden, GATE, type WestGarden } from './pond'
+import { buildGenkan, type Genkan } from './genkan'
+import { buildDaidokoro, type Daidokoro } from './daidokoro'
+import { buildKado, type Kado } from './kado'
+import { DOMA } from './hearth'
+import { CLOCK } from './chanomaWarmth'
+
+const CLOCK_AT = new Vector3(CLOCK.x, CLOCK.y, CLOCK.z)
 
 type Rect = [number, number, number, number]
 const FULL: Rect = [-1, -1, 1, 1]
@@ -28,6 +35,15 @@ export class House {
   private groups: Record<ZoneId, Group | null>
   private chanoma: Chanoma | null = null
   private engawa: Engawa | null = null
+  private genkan: Genkan | null = null
+  private daidokoro: Daidokoro | null = null
+  private kado: Kado | null = null
+  /**
+   * Dark backs for the openings in the house's outer wall (the lattice door,
+   * the kitchen window, the back door), drawn from outside when the room
+   * behind is not, so nothing is seen through the house.
+   */
+  private plugs: Array<{ mesh: Mesh, zone: ZoneId }> = []
   /** The west garden: the pond, its koi, the benches and the potting bench. */
   garden: WestGarden | null = null
   private season: Season = 'spring'
@@ -46,7 +62,7 @@ export class House {
 
   constructor (room: Room) {
     this.room = room
-    this.groups = { zashiki: room.zones.zashiki, south: room.zones.south, chanoma: null, west: null }
+    this.groups = { zashiki: room.zones.zashiki, south: room.zones.south, chanoma: null, west: null, genkan: null, daidokoro: null, north: null }
     this.doors = [...room.doors]
     this.bench = buildBench(room.kit)
     room.zones.south.add(this.bench.group)
@@ -73,9 +89,38 @@ export class House {
     root.add(gate.group)
     this.doors.push(gate)
     c.setSun(this.sun); e.setSun(this.sun); w.setSun(this.sun); w.setSeason(this.season)
+    // The north end of the house: the entrance, the kitchen, the approach.
+    const gk = this.genkan = buildGenkan(kit)
+    const dk = this.daidokoro = buildDaidokoro(kit)
+    const kd = this.kado = buildKado(kit)
+    this.groups.genkan = gk.group
+    this.groups.daidokoro = dk.group
+    this.groups.north = kd.group
+    root.add(gk.group, dk.group, kd.group)
+    for (const d of [...gk.doors, ...dk.doors, ...kd.doors]) { root.add(d.group); this.doors.push(d) }
+    const plugMat = kit.keep(new MeshBasicMaterial({ color: '#16120f' }))
+    for (const [w, h, x, y, z, ry, zone] of [
+      [3.9, 3.3 - DOMA + 0.1, 17.46, (DOMA + 3.4) / 2, -2.5, Math.PI / 2, 'genkan'],
+      [1.5, 1.4, 17.46, 1.9, 3.3, Math.PI / 2, 'daidokoro'],
+      [1.7, 2.9 - DOMA + 0.1, 15.55, (DOMA + 3.0) / 2, 4.96, 0, 'daidokoro']
+    ] as const) {
+      const m = new Mesh(kit.keep(new PlaneGeometry(w, h)), plugMat)
+      m.position.set(x, y, z); m.rotation.y = ry
+      m.visible = false
+      m.raycast = () => {}
+      root.add(m)
+      this.plugs.push({ mesh: m, zone })
+    }
+    for (const x of [gk, dk, kd]) { x.setSun(this.sun); x.setSeason(this.season) }
   }
 
   door (id: string) { return this.doors.find(d => d.plan.id === id) }
+
+  /** How well the stove and the clock can be heard from `p`: 0 out of hearing, 1 beside them. */
+  hearing (p: Vector3): { fire: number, clock: number } {
+    const near = (zone: ZoneId, at: Vector3 | null, reach: number) => at && this.shown.includes(zone) ? Math.max(0, 1 - p.distanceTo(at) / reach) ** 2 : 0
+    return { fire: near('daidokoro', this.daidokoro?.fire ?? null, 9), clock: near('chanoma', this.chanoma ? CLOCK_AT : null, 8) }
+  }
 
   /** How far open a door is; one not yet built is as its plan starts it. */
   open = (id: string) => this.door(id)?.open ?? DOORS.find(d => d.id === id)?.start ?? 0
@@ -83,11 +128,13 @@ export class House {
   setSun (v: number) {
     this.sun = v
     this.chanoma?.setSun(v); this.engawa?.setSun(v); this.bench.setSun(v); this.garden?.setSun(v)
+    this.genkan?.setSun(v); this.daidokoro?.setSun(v); this.kado?.setSun(v)
   }
 
   setSeason (season: Season) {
     this.season = season
     this.garden?.setSeason(season)
+    this.genkan?.setSeason(season); this.daidokoro?.setSeason(season); this.kado?.setSeason(season)
   }
 
   /** Show what can be seen from the camera, move the doors, and stir what moves. */
@@ -104,8 +151,12 @@ export class House {
     for (const d of this.doors) { d.group.visible = d.plan.kind === 'gate' ? seen.has('west') : seen.has(d.plan.zones[0]) || seen.has(d.plan.zones[1]) }
     this.shown = [...seen]
     // Away from the bonsai room the sun's shadow is spread over the whole house.
-    this.room.setShadowWide(this.here === 'chanoma' || this.here === 'west')
+    this.room.setShadowWide(this.here !== 'zashiki' && this.here !== 'south')
     if (this.chanoma && seen.has('chanoma')) { this.chanoma.update(time, dt) }
+    if (this.daidokoro && seen.has('daidokoro')) { this.daidokoro.update(time, dt) }
+    // Seen from outside, an opening whose room is not drawn shows dark.
+    const outside = this.here === 'north' || this.here === 'west'
+    for (const p of this.plugs) { p.mesh.visible = outside && !seen.has(p.zone) }
     // The pond moves only while it is seen; the fish keep their places meanwhile.
     if (this.garden && seen.has('west')) {
       const sun = this.room.sun
@@ -116,9 +167,10 @@ export class House {
 
   /** From above: the verandas and gardens, the doors seen from outside; the rooms under the roof are not drawn. */
   showOutside () {
-    for (const [id, grp] of Object.entries(this.groups) as Array<[ZoneId, Group | null]>) { if (grp) { grp.visible = id === 'south' || id === 'west' } }
+    for (const [id, grp] of Object.entries(this.groups) as Array<[ZoneId, Group | null]>) { if (grp) { grp.visible = id === 'south' || id === 'west' || id === 'north' } }
     for (const d of this.doors) { d.group.visible = true }
-    this.shown = ['south', 'west']
+    for (const p of this.plugs) { p.mesh.visible = true }
+    this.shown = ['south', 'west', 'north']
   }
 
   /** Draw as from the table: the room and the south garden only, for photographing the room's light. */
@@ -127,6 +179,7 @@ export class House {
     const set = (o: Object3D | null, v: boolean) => { if (o) { was.set(o, o.visible); o.visible = v } }
     for (const [id, grp] of Object.entries(this.groups) as Array<[ZoneId, Group | null]>) { set(grp, id === 'zashiki' || id === 'south') }
     for (const d of this.doors) { set(d.group, d.plan.zones.includes('zashiki')) }
+    for (const p of this.plugs) { set(p.mesh, false) }
     fn()
     for (const [o, v] of was) { o.visible = v }
   }

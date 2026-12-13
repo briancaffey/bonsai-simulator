@@ -5,12 +5,17 @@
 
 import { Box3, Vector3, type Object3D } from 'three'
 
-export type ZoneId = 'zashiki' | 'south' | 'chanoma' | 'west'
+/** The places of the house: the rooms, and the gardens round them (`north` is the approach from the gate). */
+export type ZoneId = 'zashiki' | 'south' | 'chanoma' | 'west' | 'genkan' | 'daidokoro' | 'north'
 
 export interface DoorPlan {
   id: string
-  /** A gate swings on its post: its first panel is the leaf, the second stands still. */
-  kind: 'shoji' | 'fusuma' | 'gate'
+  /**
+   * A gate swings on its post: its first panel is the leaf, the second stands still.
+   * A `mon` is the roofed gate: two board leaves, each swung in on its own post.
+   * A `koshi` is a lattice door, an `itado` a plain board door: both slide, and are heavier than paper.
+   */
+  kind: 'shoji' | 'fusuma' | 'gate' | 'mon' | 'koshi' | 'itado'
   /** The axis the wall, and so the panels, run along. */
   axis: 'x' | 'z'
   /** Where the wall stands on the other axis. */
@@ -19,7 +24,11 @@ export interface DoorPlan {
   span: readonly [number, number]
   /** Width of each sliding panel. */
   width: number
-  /** The two sliding panels: where each one's centre is shut and open. The first slides toward the low end. */
+  /**
+   * The two sliding panels: where each one's centre is shut and open. They may
+   * part, or one may slide over the other (引き違い); a door of one leaf has a
+   * second panel that stays out of its span.
+   */
   panels: readonly [{ shut: number, open: number }, { shut: number, open: number }]
   /** Where the panels' track is, across the wall from `line`. */
   track: number
@@ -29,11 +38,20 @@ export interface DoorPlan {
   zones: readonly [ZoneId, ZoneId]
 }
 
-/** The open stretch of wall between the two panels, along the axis, or null while it is shut. */
+/** The open stretch of wall between the two panels, along the axis, or null while it is shut: the widest part of the span neither covers. */
 export function gapOf (d: DoorPlan, open: number): [number, number] | null {
-  const lo = d.panels[0].shut + (d.panels[0].open - d.panels[0].shut) * open + d.width / 2
-  const hi = d.panels[1].shut + (d.panels[1].open - d.panels[1].shut) * open - d.width / 2
-  return hi - lo > 0.02 ? [lo, hi] : null
+  const cover = d.panels.map(p => {
+    const c = p.shut + (p.open - p.shut) * open
+    return [c - d.width / 2, c + d.width / 2] as const
+  }).sort((a, b) => a[0] - b[0])
+  let best: [number, number] | null = null
+  let from = d.span[0]
+  for (const [a, b] of [...cover, [d.span[1], Infinity] as const]) {
+    const to = Math.min(a, d.span[1])
+    if (to - from > 0.02 && (!best || to - from > best[1] - best[0])) { best = [from, to] }
+    from = Math.max(from, b)
+  }
+  return best
 }
 
 const ease = (t: number) => t * t * (3 - 2 * t)
@@ -57,7 +75,7 @@ export class SlidingDoor {
     this.panels = panels
     this.open = this.goal = this.from = plan.start
     // Fusuma are heavier and are slid a little more slowly.
-    this.secs = plan.kind === 'fusuma' ? 1.05 : plan.kind === 'gate' ? 1.2 : 0.85
+    this.secs = { shoji: 0.85, fusuma: 1.05, gate: 1.2, mon: 1.6, koshi: 1.15, itado: 1.1 }[plan.kind]
     group.userData.door = plan.id
     this.place()
   }
@@ -100,6 +118,12 @@ export class SlidingDoor {
     if (p.kind === 'gate') {
       // Swung back on its post through most of a right angle.
       this.panels[0].rotation.y = this.open * 1.55
+      return
+    }
+    if (p.kind === 'mon') {
+      // Both leaves swung in, each on its own post, the far one a little behind the near.
+      this.panels[0].rotation.y = this.open * 1.45
+      this.panels[1].rotation.y = -this.open * 1.4
       return
     }
     this.panels.forEach((obj, i) => {

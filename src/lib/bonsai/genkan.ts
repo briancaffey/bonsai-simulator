@@ -1,0 +1,471 @@
+// The entrance (玄関): a lattice door from the approach, an earth floor with
+// a broad shoe stone, the step up onto a single fine board (上がり框), and a
+// narrow hall of boards. Shoes come off on the stone and are left on the
+// earth, turned toward the door; the hall is already inside. To the left
+// the shoe shelf, one door slid back on the family's sandals; straight ahead
+// the plain fusuma into the living room, and beside it a low shelf where one
+// small tree greets whoever comes in, with a single flower in a bamboo vase
+// on the wall. Oiled-paper umbrellas stand by the door, a sedge hat hangs on
+// its peg, and a low lamp is lit at dusk. Outside on the post, the family's
+// name on a board, weathered past reading.
+//
+// Made of the house's own timber, plaster and paper (`HouseKit`).
+
+import {
+  Group, Mesh, PlaneGeometry, CylinderGeometry, TorusGeometry, SphereGeometry, BoxGeometry,
+  MeshStandardMaterial, MeshPhysicalMaterial, MeshBasicMaterial, Color, Vector2, Vector3,
+  DoubleSide, AdditiveBlending, type BufferGeometry
+} from 'three'
+import { lerp } from './rng'
+import { woodBox, merge, at, lathe, tube, blossom, leaf, type Part } from './roomParts'
+import { FLOOR, CEIL, BEAM, type HouseKit } from './room'
+import { SlidingDoor, type DoorPlan } from './doors'
+import type { Floor, Solid, Wall } from './plan'
+import type { Season } from './species'
+import { NORTH, IN, DOMA, STEP_X, BOARD_Y, PART, maker, flatStone, sandal, boardDoor, namePlateTexture, glowTexture, matte } from './hearth'
+
+export const GENKAN = { x0: NORTH.x0, x1: IN.line, z0: NORTH.z0, z1: NORTH.mid }
+/** The hall's wall toward the living room; the living room's own face of it is at x = 12.5, and a door slides inside it. */
+const HALL_X = 12.62
+/** The top of the lattice door's opening, from the earth floor. */
+const HEAD = 3.3
+/** The lattice door's two leaves; the inner one is slid over the outer to come in. */
+const KOSHI = { z0: -4.4, z1: -0.6, w: 1.9 }
+/** The shoe stone, the shelf where a tree is shown, the shoe shelf, the umbrella stand and the lamp. */
+const SHOE = { x: 15.02, z: -1.48, rx: 0.42, rz: 0.56, top: -1.06 }
+export const GENKAN_SHELF = { x0: HALL_X + 0.02, x1: HALL_X + 1.0, z0: -4.82, z1: -3.18, top: FLOOR + 0.42 }
+const GETA = { x0: 14.78, x1: 16.98, z0: IN.z0, z1: -4.12, h: 2.25 }
+const STAND = { x: 17.1, z: -0.4, r: 0.18 }
+const LAMP = { x: 14.12, z: -4.52 }
+
+export const GENKAN_DOORS: DoorPlan[] = [
+  // The lattice door from the approach: the west leaf slides over the east one.
+  { id: 'genkan', kind: 'koshi', axis: 'z', line: IN.line, span: [KOSHI.z0, KOSHI.z1], width: KOSHI.w, panels: [{ shut: KOSHI.z0 + KOSHI.w / 2, open: KOSHI.z0 + KOSHI.w / 2 }, { shut: KOSHI.z1 - KOSHI.w / 2, open: KOSHI.z0 + KOSHI.w / 2 + 0.15 }], track: 0, start: 0, zones: ['genkan', 'north'] },
+  // One plain fusuma into the living room, sliding into the wall beside it (its second panel is none).
+  { id: 'genkanChanoma', kind: 'fusuma', axis: 'z', line: 12.56, span: [-2.5, -0.4], width: 2.1, panels: [{ shut: -1.45, open: -3.5 }, { shut: 40, open: 40 }], track: 0, start: 0, zones: ['chanoma', 'genkan'] },
+  // A board door into the kitchen, sliding into the hollow wall between the two earth floors.
+  { id: 'genkanDaidokoro', kind: 'itado', axis: 'x', line: NORTH.mid, span: [12.65, 14.45], width: 1.8, panels: [{ shut: -40, open: -40 }, { shut: 13.55, open: 15.3 }], track: 0, start: 0, zones: ['genkan', 'daidokoro'] }
+]
+
+export const GENKAN_FLOORS: Floor[] = [
+  { x0: NORTH.x0, x1: STEP_X, z0: NORTH.z0, z1: NORTH.mid, y: BOARD_Y, surface: 'boards', rank: 1 },
+  { x0: STEP_X, x1: IN.line, z0: NORTH.z0, z1: NORTH.mid, y: DOMA, surface: 'earth', rank: 1 },
+  { x0: SHOE.x, x1: SHOE.x, z0: SHOE.z, z1: SHOE.z, r: SHOE.rx, y: SHOE.top, surface: 'stone', rank: 2 }
+]
+
+export const GENKAN_WALLS: Wall[] = [
+  { a: [NORTH.x0, NORTH.z0], b: [IN.line, NORTH.z0] },
+  { a: [IN.line, NORTH.z0], b: [IN.line, KOSHI.z0] }, { a: [IN.line, KOSHI.z1], b: [IN.line, NORTH.mid] },
+  { a: [NORTH.x0, NORTH.mid], b: [12.65, NORTH.mid] }, { a: [14.45, NORTH.mid], b: [IN.line, NORTH.mid] }
+]
+
+export const GENKAN_SOLIDS: Solid[] = [
+  { x0: GETA.x0, x1: GETA.x1, z0: GETA.z0, z1: GETA.z1 },
+  { x0: GENKAN_SHELF.x0, x1: GENKAN_SHELF.x1, z0: GENKAN_SHELF.z0, z1: GENKAN_SHELF.z1 },
+  { x: STAND.x, z: STAND.z, r: STAND.r },
+  { x: LAMP.x, z: LAMP.z, r: 0.2 }
+]
+
+export interface Genkan {
+  group: Group
+  doors: SlidingDoor[]
+  /** Where the low lamp's light comes from. */
+  lamp: Vector3
+  setSun (v: number): void
+  setSeason (season: Season): void
+}
+
+/** A closed oiled-paper umbrella, head down: the folded paper round its shaft, and the bamboo handle above. `len` long, along +y from its tip. */
+function umbrella (len: number): { paper: BufferGeometry, wood: BufferGeometry } {
+  const p: Array<[number, number]> = []
+  // From the head (the tip, at the bottom) the folded paper swells, then draws in toward the runner.
+  for (let i = 0; i <= 12; i++) {
+    const t = i / 12
+    p.push([0.012 + 0.07 * Math.sin(Math.PI * Math.pow(t, 0.7)) * (1 - 0.3 * t), 0.06 + t * len * 0.66])
+  }
+  const paper = lathe([[0, 0.04], ...p, [0, len * 0.66 + 0.07]], 10)
+  // Ridges where the ribs gather the paper.
+  const pos = paper.getAttribute('position')
+  for (let i = 0; i < pos.count; i++) {
+    const a = Math.atan2(pos.getZ(i), pos.getX(i)); const k = 1 + 0.12 * Math.cos(a * 10)
+    pos.setX(i, pos.getX(i) * k); pos.setZ(i, pos.getZ(i) * k)
+  }
+  paper.computeVertexNormals()
+  const wood = merge([
+    { geo: new CylinderGeometry(0.014, 0.014, len, 6), m: at(0, len / 2, 0) },
+    { geo: new CylinderGeometry(0.02, 0.016, 0.07, 8), m: at(0, 0.035, 0) },
+    { geo: new TorusGeometry(0.03, 0.006, 5, 12), m: at(0, len + 0.02, 0, 0, Math.PI / 2) }
+  ])
+  return { paper, wood }
+}
+
+export function buildGenkan (kit: HouseKit): Genkan {
+  const g = new Group()
+  g.userData.info = 'genkan'
+  const M = maker(kit, kit.seed + 700, g)
+  const { r, keep, part, add, ghost, batch, shade, wallShade, finishShade, wall, finishWalls } = M
+
+  const keyaki = keep(new MeshPhysicalMaterial({
+    map: kit.woods.post.map, normalMap: kit.woods.post.normalMap, normalScale: new Vector2(0.4, 0.4), color: '#ffcfa8', roughness: 0.4, clearcoat: 0.4, clearcoatRoughness: 0.3
+  }))
+  const cedar = keep(new MeshStandardMaterial({ map: kit.woods.cedar.map, normalMap: kit.woods.cedar.normalMap, normalScale: new Vector2(0.5, 0.5), color: '#e8c8a0', roughness: 0.7 }))
+  const tataki = matte(kit, '#958b7c', { roughness: 0.97, normalScale: new Vector2(1.6, 1.6) })
+  const stone = matte(kit, '#b9b6ac', { roughness: 0.82, normalScale: new Vector2(1.4, 1.4) })
+
+  // ------------------------------------------------------------ floors
+  const floors = part('genkan')
+  // The hall: boards running along it, as on the verandas.
+  const hall = new PlaneGeometry(STEP_X - NORTH.x0, -PART - IN.z0)
+  {
+    const w = STEP_X - NORTH.x0; const d = -PART - IN.z0
+    const uv = hall.getAttribute('uv')
+    for (let i = 0; i < uv.count; i++) { uv.setXY(i, uv.getX(i) * w / 1.9, uv.getY(i) * d / 14 * 6.4) }
+  }
+  add(floors, hall, kit.boards, (NORTH.x0 + STEP_X) / 2, BOARD_Y, (IN.z0 - PART) / 2, { rx: -Math.PI / 2 })
+  // The earth floor, beaten hard (三和土, tataki).
+  const earth = new PlaneGeometry(IN.x1 - STEP_X + 0.06, -PART - IN.z0)
+  {
+    const uv = earth.getAttribute('uv')
+    for (let i = 0; i < uv.count; i++) { uv.setXY(i, uv.getX(i) * 2.2, uv.getY(i) * 3.8) }
+  }
+  add(floors, earth, tataki, (STEP_X + IN.x1 + 0.06) / 2, DOMA, (IN.z0 - PART) / 2, { rx: -Math.PI / 2 })
+  // The step up: one board of keyaki along the edge, polished by feet.
+  const kamachi = part('agarikamachi')
+  add(kamachi, woodBox(0.24, BOARD_Y - DOMA, -PART - IN.z0, { r: 0.012, seg: 2, grain: 'z', u: 1.4, off: r() }), keyaki, STEP_X - 0.06, (BOARD_Y + DOMA) / 2 - 0.001, (IN.z0 - PART) / 2, { cast: true })
+  shade(STEP_X + 0.25, DOMA + 0.003, (IN.z0 - PART) / 2, 0.7, -PART - IN.z0, 0.5)
+  // The shoe stone: broad and flat, a step between the earth and the board.
+  const shoe = part('kutsunugi')
+  const shoeStone = add(shoe, flatStone(kit.seed + 701, 0.13, 3), stone, SHOE.x, SHOE.top - 0.13 * 0.62, SHOE.z, { receive: true })
+  shoeStone.scale.set(SHOE.rx * 1.15, 1, SHOE.rz * 1.1)
+  shoeStone.rotation.y = 0.08
+  shade(SHOE.x, DOMA + 0.004, SHOE.z, SHOE.rx * 3, SHOE.rz * 2.8, 0.55, 'round')
+
+  // ------------------------------------------------------------ walls and ceiling
+  const H = CEIL - DOMA
+  // East: one face from the earth up; the hall's floor hides its foot there.
+  wall(IN.x1 - NORTH.x0, H, (NORTH.x0 + IN.x1) / 2, DOMA + H / 2, IN.z0, 0)
+  // North, round the lattice door.
+  const jamb = 0.12
+  wall(KOSHI.z0 - jamb - IN.z0, H, IN.x1, DOMA + H / 2, (IN.z0 + KOSHI.z0 - jamb) / 2, -Math.PI / 2)
+  wall(-PART - KOSHI.z1 - jamb, H, IN.x1, DOMA + H / 2, (KOSHI.z1 + jamb - PART) / 2, -Math.PI / 2)
+  wall(KOSHI.z1 - KOSHI.z0 + jamb * 2, CEIL - HEAD - 0.15, IN.x1, (HEAD + 0.15 + CEIL) / 2, (KOSHI.z0 + KOSHI.z1) / 2, -Math.PI / 2)
+  // West, the hollow wall to the kitchen, round its door.
+  wall(IN.x1 - 14.45, H, (14.45 + IN.x1) / 2, DOMA + H / 2, -PART, Math.PI)
+  wall(14.45 - HALL_X, CEIL - BEAM, (HALL_X + 14.45) / 2, (BEAM + CEIL) / 2, -PART, Math.PI)
+  // South, toward the living room, round its door; the hall's floor is the foot of it.
+  const SH = CEIL - BOARD_Y
+  wall(-2.5 - IN.z0, SH, HALL_X, BOARD_Y + SH / 2, (IN.z0 - 2.5) / 2, Math.PI / 2)
+  wall(-0.4 + PART, SH, HALL_X, BOARD_Y + SH / 2, (-0.4 - PART) / 2, Math.PI / 2)
+  wall(2.1, CEIL - BEAM, HALL_X, (BEAM + CEIL) / 2, -1.45, Math.PI / 2)
+  finishWalls(part('plaster'))
+  for (const [x, z, ry, len] of [[(NORTH.x0 + IN.x1) / 2, IN.z0 + 0.25, 0, IN.x1 - NORTH.x0], [IN.x1 - 0.25, (IN.z0 - PART) / 2, Math.PI / 2, -PART - IN.z0], [(STEP_X + IN.x1) / 2, -PART - 0.25, 0, IN.x1 - STEP_X]] as const) {
+    shade(x, DOMA + 0.003, z, len + 0.6, 0.9, 0.3, 'rect', ry)
+  }
+  shade((NORTH.x0 + STEP_X) / 2, BOARD_Y + 0.003, IN.z0 + 0.25, STEP_X - NORTH.x0 + 0.4, 0.9, 0.3)
+  shade(HALL_X + 0.25, BOARD_Y + 0.003, (IN.z0 - PART) / 2, 0.9, 5.2, 0.3)
+
+  const frame = batch()
+  // Posts in the corners and either side of the doors.
+  for (const [x, z] of [[HALL_X + 0.06, IN.z0 + 0.06], [IN.x1 - 0.06, IN.z0 + 0.06], [IN.x1 - 0.06, -PART - 0.06], [HALL_X + 0.06, -PART - 0.06]] as const) {
+    frame.box(0.14, CEIL - DOMA, 0.14, x, (DOMA + CEIL) / 2, z, { r: 0.012, grain: 'y' })
+  }
+  // A dark board wainscot round the earth floor, where wet umbrellas and boots knock the wall.
+  const skirt = batch()
+  skirt.box(IN.x1 - STEP_X, 0.46, 0.02, (STEP_X + IN.x1) / 2, DOMA + 0.23, IN.z0 + 0.01, { grain: 'x', u: 0.6 })
+  skirt.box(IN.x1 - STEP_X, 0.46, 0.02, (STEP_X + IN.x1) / 2, DOMA + 0.23, -PART - 0.01, { grain: 'x', u: 0.6 })
+  skirt.box(0.02, 0.46, KOSHI.z0 - jamb - IN.z0, IN.x1 - 0.01, DOMA + 0.23, (IN.z0 + KOSHI.z0 - jamb) / 2, { grain: 'z', u: 0.6 })
+  skirt.box(0.02, 0.46, -PART - KOSHI.z1 - jamb, IN.x1 - 0.01, DOMA + 0.23, (KOSHI.z1 + jamb - PART) / 2, { grain: 'z', u: 0.6 })
+  skirt.build(part('beams'), kit.dark)
+  // A rail at the height of the lintels all round, and the rail where the walls meet the ceiling.
+  for (const [x, z, ry, len] of [[(NORTH.x0 + IN.x1) / 2, IN.z0 + 0.03, 0, IN.x1 - NORTH.x0], [(NORTH.x0 + IN.x1) / 2, -PART - 0.03, 0, IN.x1 - NORTH.x0], [HALL_X + 0.03, (IN.z0 - PART) / 2, Math.PI / 2, -PART - IN.z0], [IN.x1 - 0.03, (IN.z0 - PART) / 2, Math.PI / 2, -PART - IN.z0]] as const) {
+    frame.box(len, 0.1, 0.08, x, CEIL - 0.05, z, { ry, r: 0.008, grain: 'x' })
+    if (x !== IN.x1 - 0.03) { frame.box(len, 0.16, 0.05, x, BEAM + 0.08, z, { ry, r: 0.008, grain: 'x' }) }
+  }
+  // Ceiling: cedar boards on battens.
+  for (let z = IN.z0 + 0.55; z < -PART - 0.3; z += 1.1) { frame.box(IN.x1 - HALL_X, 0.07, 0.09, (HALL_X + IN.x1) / 2, CEIL - 0.035, z, { r: 0.008, grain: 'x' }) }
+  frame.build(part('beams'), kit.post)
+  {
+    const ceil = new PlaneGeometry(IN.x1 - HALL_X, -PART - IN.z0)
+    const uv = ceil.getAttribute('uv')
+    for (let i = 0; i < uv.count; i++) { uv.setXY(i, uv.getX(i) * (IN.x1 - HALL_X) / 14, uv.getY(i) * (-PART - IN.z0) / 11) }
+    add(part('beams'), ceil, kit.ceiling, (HALL_X + IN.x1) / 2, CEIL, (IN.z0 - PART) / 2, { rx: Math.PI / 2, cast: true })
+  }
+
+  // ------------------------------------------------------------ the shoe shelf
+  // A cupboard on the earth floor against the east wall: two sliding doors,
+  // one slid back on the sandals of the house; a board on top.
+  const geta = part('getabako')
+  const G = GETA
+  const gw = G.x1 - G.x0; const gd = G.z1 - G.z0; const gx = (G.x0 + G.x1) / 2; const gz = (G.z0 + G.z1) / 2
+  const gb = batch()
+  for (const s of [-1, 1]) { gb.box(0.05, G.h - 0.06, gd, gx + s * (gw / 2 - 0.025), DOMA + (G.h - 0.06) / 2, gz, { grain: 'y', r: 0.005 }) }
+  gb.box(gw + 0.06, 0.06, gd + 0.05, gx, DOMA + G.h - 0.03, gz + 0.02, { r: 0.012, grain: 'x' })
+  gb.box(gw - 0.1, 0.04, gd, gx, DOMA + 0.18, gz, { grain: 'x' })
+  gb.box(gw - 0.1, 0.12, 0.04, gx, DOMA + 0.08, G.z1 - 0.04, { grain: 'x' })
+  gb.box(gw - 0.1, G.h - 0.1, 0.02, gx, DOMA + G.h / 2, G.z0 + 0.01, { grain: 'y' })
+  const SHELVES = [DOMA + 0.85, DOMA + 1.5]
+  for (const y of SHELVES) { gb.box(gw - 0.1, 0.035, gd - 0.08, gx, y, gz - 0.02, { grain: 'x' }) }
+  // The doors: the right one shut, the left one slid behind it, so the left half stands open.
+  const dw = gw / 2 + 0.03
+  for (const [x, z] of [[gx + dw / 2 - 0.02, G.z1 + 0.012], [gx + dw / 2 - 0.32, G.z1 - 0.022]] as const) {
+    gb.box(dw, G.h - 0.3, 0.025, x, DOMA + 0.2 + (G.h - 0.3) / 2, z, { grain: 'y', r: 0.004, u: 0.6 })
+    gb.box(0.06, 0.16, 0.012, x - dw / 2 + 0.1, DOMA + 1.25, z + 0.018, {})
+  }
+  gb.build(geta, cedar, { cast: true })
+  // What is inside: the house's sandals, a man's geta, a woman's zori, a child's.
+  const shoes: Array<{ kind: 'geta' | 'zori', len: number, x: number, y: number, z: number, ry: number }> = [
+    { kind: 'geta', len: 0.62, x: G.x0 + 0.32, y: DOMA + 0.2, z: gz - 0.02, ry: 0 },
+    { kind: 'geta', len: 0.62, x: G.x0 + 0.62, y: DOMA + 0.2, z: gz + 0.0, ry: 0.04 },
+    { kind: 'zori', len: 0.56, x: G.x0 + 0.3, y: SHELVES[0] as number + 0.02, z: gz - 0.04, ry: 0 },
+    { kind: 'zori', len: 0.56, x: G.x0 + 0.58, y: SHELVES[0] as number + 0.02, z: gz - 0.02, ry: -0.03 },
+    { kind: 'geta', len: 0.42, x: G.x0 + 0.3, y: SHELVES[1] as number + 0.02, z: gz - 0.06, ry: 0.06 },
+    { kind: 'geta', len: 0.42, x: G.x0 + 0.52, y: SHELVES[1] as number + 0.02, z: gz - 0.05, ry: 0 }
+  ]
+  // And on the earth by the step, one pair stepped out of and turned to face the door, as is done.
+  shoes.push({ kind: 'geta', len: 0.6, x: 15.72, y: DOMA, z: -0.92, ry: -Math.PI / 2 + 0.06 }, { kind: 'geta', len: 0.6, x: 15.74, y: DOMA, z: -0.62, ry: -Math.PI / 2 - 0.04 })
+  // On the shoe stone, the zori of whoever is at home.
+  shoes.push({ kind: 'zori', len: 0.56, x: SHOE.x - 0.02, y: SHOE.top, z: SHOE.z - 0.17, ry: -Math.PI / 2 + 0.1 }, { kind: 'zori', len: 0.56, x: SHOE.x + 0.04, y: SHOE.top, z: SHOE.z + 0.14, ry: -Math.PI / 2 - 0.05 })
+  {
+    const soles: Part[] = []; const thongs: Part[] = []; const rush: Part[] = []
+    for (const s of shoes) {
+      const one = sandal(s.kind, s.len, r)
+      // Each shoe of the pair either side of its centre line.
+      for (const side of [-1, 1]) {
+        const m = at(s.x, s.y, s.z, s.ry).multiply(at(side * s.len * 0.25, 0, side * 0.015, side * 0.03))
+        ;(s.kind === 'geta' ? soles : rush).push({ geo: one.sole.clone(), m })
+        thongs.push({ geo: one.thong.clone(), m: m.clone() })
+      }
+      one.sole.dispose(); one.thong.dispose()
+    }
+    const sandals = part('geta')
+    add(sandals, merge(soles), cedar, 0, 0, 0, { cast: true })
+    add(sandals, merge(rush), matte(kit, '#c8b48a', { roughness: 0.95 }), 0, 0, 0, { cast: true })
+    add(sandals, merge(thongs), matte(kit, '#3a2026', { roughness: 0.85 }), 0, 0, 0)
+    shade(15.73, DOMA + 0.004, -0.77, 0.9, 0.9, 0.45, 'round')
+  }
+  shade(gx, DOMA + 0.004, gz + 0.1, gw + 0.5, gd + 0.6, 0.6)
+  wallShade(gx, DOMA + G.h / 2, IN.z0 + 0.005, gw + 0.4, G.h + 0.3, 0.3)
+
+  // ------------------------------------------------------------ the shelf for one tree
+  // A slab with its natural edge toward the door, on two low blocks: where one small tree is brought to greet a visitor.
+  const shelf = part('genkanShelf')
+  const S = GENKAN_SHELF
+  {
+    const sw = S.x1 - S.x0; const sl = S.z1 - S.z0
+    const slab = woodBox(sw, 0.08, sl, { r: 0.015, seg: 2, grain: 'z', u: 1.1, off: r() })
+    const p = slab.getAttribute('position')
+    for (let i = 0; i < p.count; i++) {
+      if (p.getX(i) > sw / 2 - 0.04) { p.setX(i, p.getX(i) - 0.05 * (1 + Math.sin(p.getZ(i) * 3.1 + 0.6) * 0.6 + Math.sin(p.getZ(i) * 8.3) * 0.2)) }
+    }
+    slab.computeVertexNormals()
+    const sb = batch()
+    sb.put(slab, at((S.x0 + S.x1) / 2, S.top - 0.04, (S.z0 + S.z1) / 2))
+    for (const z of [S.z0 + 0.14, S.z1 - 0.14]) { sb.box(sw - 0.24, S.top - 0.08 - BOARD_Y, 0.1, (S.x0 + S.x1) / 2 - 0.05, (S.top - 0.08 + BOARD_Y) / 2, z, { grain: 'y', r: 0.01 }) }
+    sb.build(shelf, keyaki, { cast: true })
+    shade((S.x0 + S.x1) / 2, BOARD_Y + 0.004, (S.z0 + S.z1) / 2, sw + 0.4, sl + 0.4, 0.6)
+    wallShade(HALL_X + 0.005, S.top + 0.6, (S.z0 + S.z1) / 2, sl + 0.6, 1.6, 0.25, Math.PI / 2)
+  }
+  // A bamboo vase hung on the wall beside it, with a single flower.
+  const vase = part('kakebana')
+  const vz = -2.84; const vy = BOARD_Y + 2.05
+  const bamboo = matte(kit, '#b9a46a', { roughness: 0.55 })
+  {
+    const vb: Part[] = [
+      { geo: new CylinderGeometry(0.075, 0.08, 0.6, 14, 1, true), m: at(HALL_X + 0.09, vy, vz) },
+      { geo: new CylinderGeometry(0.083, 0.083, 0.035, 14), m: at(HALL_X + 0.09, vy - 0.12, vz) },
+      { geo: new CylinderGeometry(0.08, 0.08, 0.02, 14), m: at(HALL_X + 0.09, vy - 0.29, vz) }
+    ]
+    vb.push({ geo: new CylinderGeometry(0.005, 0.005, 0.06, 5), m: at(HALL_X + 0.03, vy + 0.36, vz, 0, 0, Math.PI / 2) })
+    add(vase, merge(vb), bamboo, 0, 0, 0, { cast: true })
+    add(vase, tube([new Vector3(HALL_X + 0.02, vy + 0.36, vz), new Vector3(HALL_X + 0.09, vy + 0.33, vz), new Vector3(HALL_X + 0.09, vy + 0.3, vz)], () => 0.003, 4), kit.cord)
+    wallShade(HALL_X + 0.006, vy, vz, 0.3, 0.8, 0.3, Math.PI / 2)
+  }
+  // The flower: a stem out of the vase leaning toward the room, two leaves, one bloom whose colour is the season's.
+  const stemTop = new Vector3(HALL_X + 0.32, vy + 0.46, vz + 0.08)
+  add(vase, tube([new Vector3(HALL_X + 0.09, vy + 0.1, vz), new Vector3(HALL_X + 0.15, vy + 0.32, vz + 0.02), stemTop], () => 0.006, 5), matte(kit, '#4a5a2e'))
+  const leafMat = keep(new MeshStandardMaterial({ color: '#2f4f2a', roughness: 0.55, side: DoubleSide }))
+  const leafGeo = leaf(0.12)
+  add(vase, merge([
+    { geo: leafGeo.clone(), m: at(HALL_X + 0.2, vy + 0.33, vz + 0.04, 0.6, -0.4, 0.3) },
+    { geo: leafGeo, m: at(HALL_X + 0.26, vy + 0.4, vz + 0.03, -0.8, -0.2, -0.5) }
+  ]), leafMat)
+  const bloomMat = keep(new MeshStandardMaterial({ color: '#b8243a', roughness: 0.7, side: DoubleSide, emissive: new Color('#401018'), emissiveIntensity: 0.3 }))
+  const bloom = add(vase, blossom(0.075), bloomMat, stemTop.x, stemTop.y, stemTop.z)
+  bloom.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), new Vector3(0.8, 0.45, 0.1).normalize())
+  add(vase, new SphereGeometry(0.018, 8, 6), matte(kit, '#e8c840'), stemTop.x + 0.012, stemTop.y + 0.008, stemTop.z)
+
+  // ------------------------------------------------------------ the umbrellas, the hat, the lamp
+  const kasa = part('bangasa')
+  {
+    const st = add(kasa, lathe([[0, 0], [STAND.r, 0], [STAND.r + 0.01, 0.04], [STAND.r, 0.78], [STAND.r - 0.02, 0.8], [STAND.r - 0.03, 0.06], [0, 0.05]], 24), keep(new MeshPhysicalMaterial({ color: '#3e4a52', roughness: 0.3, clearcoat: 0.7, map: kit.speckle.map })), STAND.x, DOMA, STAND.z, { cast: true })
+    st.userData.info = 'bangasa'
+    shade(STAND.x, DOMA + 0.004, STAND.z, 0.7, 0.7, 0.55, 'round')
+    const papers: Part[] = []; const woods: Part[] = []
+    for (const [dx, dz, lean, turn, len] of [[-0.05, 0.04, 0.09, 0.5, 2.25], [0.06, -0.05, 0.14, -2.2, 2.2]] as const) {
+      const u = umbrella(len)
+      const m = at(STAND.x + dx, DOMA + 0.05, STAND.z + dz, turn, lean)
+      papers.push({ geo: u.paper, m }); woods.push({ geo: u.wood, m: m.clone() })
+    }
+    // Oiled paper: one the colour of persimmon tannin, one the dark brown of an old one.
+    const pm = add(kasa, merge(papers.slice(0, 1)), keep(new MeshPhysicalMaterial({ color: '#8c3a1e', roughness: 0.45, clearcoat: 0.5, map: kit.speckle.map })), 0, 0, 0, { cast: true })
+    add(kasa, merge(papers.slice(1)), keep(new MeshPhysicalMaterial({ color: '#5a3a22', roughness: 0.5, clearcoat: 0.4, map: kit.speckle.map })), 0, 0, 0, { cast: true })
+    add(kasa, merge(woods), bamboo, 0, 0, 0, { cast: true })
+    pm.userData.info = 'bangasa'
+  }
+  // A sedge hat on a peg on the kitchen wall, for the garden and the rain.
+  const hat = part('sugegasa')
+  {
+    const hx = 16.25; const hy = 2.25; const hz = -PART
+    add(hat, new CylinderGeometry(0.02, 0.02, 0.16, 6), kit.post, hx, hy + 0.32, hz - 0.08, { rx: Math.PI / 2 })
+    const cone = lathe([[0.004, 0.33], [0.06, 0.3], [0.28, 0.16], [0.5, 0.02], [0.53, 0], [0.5, 0.008], [0.28, 0.15], [0.06, 0.29], [0, 0.32]], 28)
+    const straw = matte(kit, '#c8b282', { roughness: 0.95, normalScale: new Vector2(0.7, 0.7), side: DoubleSide })
+    const hm = add(hat, cone, straw, hx, hy, hz - 0.2, { cast: true })
+    hm.rotation.set(-Math.PI / 2 + 0.12, 0, 0.1)
+    add(hat, tube([new Vector3(hx - 0.2, hy - 0.05, hz - 0.18), new Vector3(hx - 0.05, hy - 0.42, hz - 0.12), new Vector3(hx + 0.18, hy - 0.08, hz - 0.18)], () => 0.006, 4), kit.cord)
+    wallShade(hx, hy, hz - 0.005, 1.3, 1.3, 0.3, Math.PI)
+  }
+  // The low lamp: a paper lantern on legs, by the shoe shelf, lit as the light goes.
+  const lampPart = part('andon')
+  const lampPaper = keep(new MeshStandardMaterial({ color: '#f3e3bd', map: kit.speckle.map, emissive: new Color('#ffb45e'), emissiveIntensity: 0.4, roughness: 0.9, side: DoubleSide }))
+  {
+    const L = 0.34; const Lh = 0.62
+    add(lampPart, new CylinderGeometry(L * 0.5 * Math.SQRT2, L * 0.5 * Math.SQRT2, Lh, 4, 1, true), lampPaper, LAMP.x, BOARD_Y + 0.18 + Lh / 2, LAMP.z, { ry: Math.PI / 4, receive: false })
+    const lb = batch()
+    for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) { lb.box(0.03, Lh + 0.2, 0.03, LAMP.x + sx * L / 2, BOARD_Y + (Lh + 0.2) / 2, LAMP.z + sz * L / 2, { grain: 'y' }) }
+    for (const y of [BOARD_Y + 0.18, BOARD_Y + 0.18 + Lh]) {
+      for (const s of [-1, 1]) { lb.box(L + 0.03, 0.025, 0.025, LAMP.x, y, LAMP.z + s * L / 2, { grain: 'x' }); lb.box(0.025, 0.025, L + 0.03, LAMP.x + s * L / 2, y, LAMP.z, { grain: 'z' }) }
+    }
+    lb.box(L, 0.012, L, LAMP.x, BOARD_Y + 0.19, LAMP.z)
+    lb.build(lampPart, kit.lacquer, { cast: true })
+    shade(LAMP.x, BOARD_Y + 0.004, LAMP.z, 0.7, 0.7, 0.5)
+  }
+  const pool = keep(new MeshBasicMaterial({ color: '#ffb066', transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false }))
+  {
+    // The pool of the lamp's light on the boards and the wall.
+    pool.map = keep(glowTexture())
+    const p = ghost(add(lampPart, new PlaneGeometry(2.2, 2.2), pool, LAMP.x - 0.3, BOARD_Y + 0.006, LAMP.z + 0.3, { rx: -Math.PI / 2, receive: false }))
+    p.renderOrder = 2
+  }
+
+  finishShade()
+
+  // ------------------------------------------------------------ doors
+  const doors: SlidingDoor[] = []
+  const [koshiPlan, chanomaPlan, kitchenPlan] = GENKAN_DOORS as [DoorPlan, DoorPlan, DoorPlan]
+
+  // The lattice door: two leaves in their own tracks, each a frame with boards
+  // below and close-set bars above, papered behind; posts, lintel and sill
+  // seen from inside and out; the name plate on the post outside.
+  {
+    const dg = new Group()
+    dg.userData.info = 'koshido'
+    const fr = batch()
+    for (const z of [KOSHI.z0 - jamb / 2, KOSHI.z1 + jamb / 2]) { fr.box(0.2, HEAD - DOMA + 0.15, jamb, IN.line, (DOMA + HEAD + 0.15) / 2, z, { r: 0.01, grain: 'y' }) }
+    fr.box(0.2, 0.16, KOSHI.z1 - KOSHI.z0 + jamb * 2 + 0.2, IN.line, HEAD + 0.08, (KOSHI.z0 + KOSHI.z1) / 2, { r: 0.01, grain: 'z' })
+    // Outside, a deeper head beam over the door, under the eave.
+    fr.box(0.12, 0.22, KOSHI.z1 - KOSHI.z0 + 0.9, IN.line + 0.12, HEAD + 0.3, (KOSHI.z0 + KOSHI.z1) / 2, { r: 0.012, grain: 'z' })
+    fr.build(dg, kit.post, { cast: true })
+    // The sill: a long granite threshold with the two grooves the leaves run in.
+    add(dg, woodBox(0.32, 0.06, KOSHI.z1 - KOSHI.z0 + jamb * 2, { r: 0.01, grain: 'z' }), stone, IN.line, DOMA + 0.0, (KOSHI.z0 + KOSHI.z1) / 2, { receive: true })
+    const leafH = HEAD - DOMA - 0.04
+    const leafOf = (x: number) => {
+      const pg = new Group()
+      pg.userData.info = 'koshido'
+      const w = KOSHI.w
+      const lb = batch()
+      const st = 0.085
+      for (const s of [-1, 1]) { lb.box(0.06, leafH, st, 0, DOMA + 0.03 + leafH / 2, s * (w / 2 - st / 2), { grain: 'y', r: 0.006 }) }
+      lb.box(0.06, 0.1, w - st * 2, 0, DOMA + 0.03 + leafH - 0.05, 0, { grain: 'z' })
+      lb.box(0.06, 0.18, w - st * 2, 0, DOMA + 0.03 + 0.09, 0, { grain: 'z' })
+      const mid = DOMA + 1.25
+      lb.box(0.06, 0.07, w - st * 2, 0, mid, 0, { grain: 'z' })
+      // Boards below the rail, set back.
+      lb.box(0.02, mid - DOMA - 0.24, w - st * 2 + 0.01, 0.008, (mid + DOMA + 0.21) / 2, 0, { grain: 'y', u: 0.5 })
+      // The lattice: thin bars, close, and two rails across them.
+      const n = 17
+      const top = DOMA + 0.03 + leafH - 0.1; const bot = mid + 0.035
+      for (let i = 0; i < n; i++) { lb.box(0.034, top - bot, 0.024, 0.012, (top + bot) / 2, -w / 2 + st + (i + 0.5) * (w - st * 2) / n, { grain: 'y' }) }
+      for (const y of [bot + (top - bot) * 0.36, bot + (top - bot) * 0.7]) { lb.box(0.02, 0.026, w - st * 2, 0.02, y, 0, { grain: 'z' }) }
+      lb.build(pg, kit.post, { cast: true })
+      const paper = new Mesh(keep(new PlaneGeometry(w - st * 2, top - bot)), kit.paper)
+      // The paper behind the lattice, on the inside.
+      paper.position.set(-0.018, (top + bot) / 2, 0); paper.rotation.y = -Math.PI / 2
+      pg.add(paper)
+      pg.position.x = x
+      dg.add(pg)
+      return pg
+    }
+    // Panel 0 (east) in the outer track, panel 1 (west) in the inner one.
+    const p0 = leafOf(IN.line + 0.035); const p1 = leafOf(IN.line - 0.035)
+    // The name plate on the wall beside the door, outside.
+    const plate = new Group(); plate.userData.info = 'hyosatsu'
+    const plateTex = keep(namePlateTexture(kit.seed + 702))
+    const plateMat = keep(new MeshStandardMaterial({ map: plateTex, roughness: 0.85 }))
+    const pw = 0.28; const ph = 0.95
+    const pb = new Mesh(keep(new BoxGeometry(0.03, ph, pw)), [kit.post, kit.post, kit.post, kit.post, kit.post, kit.post])
+    pb.position.set(17.575, 2.05, KOSHI.z0 - 0.42)
+    const face = new Mesh(keep(new PlaneGeometry(pw - 0.01, ph - 0.01)), plateMat)
+    face.position.set(17.592, 2.05, KOSHI.z0 - 0.42); face.rotation.y = Math.PI / 2
+    plate.add(pb, face)
+    dg.add(plate)
+    const door = new SlidingDoor(koshiPlan, dg, [p0, p1])
+    doors.push(door)
+  }
+
+  // The fusuma into the living room: one leaf, papered plain both sides, sliding into the wall; its frame on both faces.
+  {
+    const dg = new Group()
+    dg.userData.info = 'hikido'
+    const fr = batch()
+    for (const z of [chanomaPlan.span[0] - 0.04, chanomaPlan.span[1] + 0.04]) { fr.box(0.14, BEAM - FLOOR, 0.08, 12.56, FLOOR + (BEAM - FLOOR) / 2, z, { grain: 'y' }) }
+    fr.box(0.2, 0.05, chanomaPlan.span[1] - chanomaPlan.span[0] + 0.1, 12.56, FLOOR - 0.012, (chanomaPlan.span[0] + chanomaPlan.span[1]) / 2, { r: 0.006, grain: 'z' })
+    fr.box(0.14, 0.18, chanomaPlan.span[1] - chanomaPlan.span[0] + 0.2, HALL_X + 0.01, BEAM + 0.09, (chanomaPlan.span[0] + chanomaPlan.span[1]) / 2, { r: 0.01, grain: 'z' })
+    fr.build(dg, kit.post)
+    const leafG = new Group()
+    leafG.userData.info = 'fusuma'
+    kit.fusumaSet([{ x: 12.56, z: 0, ry: 0, w: chanomaPlan.width, pull: 0.8 }], leafG)
+    dg.add(leafG)
+    const none = new Group()
+    dg.add(none)
+    doors.push(new SlidingDoor(chanomaPlan, dg, [leafG, none]))
+  }
+
+  // The board door into the kitchen: mairado, sliding into the hollow wall.
+  {
+    const dg = new Group()
+    dg.userData.info = 'itado'
+    const fr = batch()
+    fr.box(0.08, BEAM - FLOOR, 0.16, kitchenPlan.span[0] - 0.02, FLOOR + (BEAM - FLOOR) / 2, 0, { grain: 'y' })
+    // The mouth of the pocket: a post either face.
+    for (const s of [-1, 1]) { fr.box(0.06, BEAM - FLOOR, 0.04, kitchenPlan.span[1] + 0.03, FLOOR + (BEAM - FLOOR) / 2, s * (PART - 0.02), { grain: 'y' }) }
+    fr.box(kitchenPlan.span[1] - kitchenPlan.span[0] + 0.2, 0.18, 0.16, (kitchenPlan.span[0] + kitchenPlan.span[1]) / 2, BEAM + 0.09, 0, { r: 0.01, grain: 'x' })
+    fr.box(kitchenPlan.span[1] - kitchenPlan.span[0] + 0.1, 0.05, 0.16, (kitchenPlan.span[0] + kitchenPlan.span[1]) / 2, FLOOR - 0.012, 0, { r: 0.006, grain: 'x' })
+    fr.build(dg, kit.post)
+    const leafG = new Group()
+    leafG.userData.info = 'itado'
+    const bd = boardDoor(kitchenPlan.width, BEAM - FLOOR - 0.02, r)
+    add(leafG, bd.panel, cedar, 0, FLOOR + 0.01, 0, { cast: true })
+    add(leafG, bd.rails, kit.post, 0, FLOOR + 0.01, 0)
+    dg.add(leafG)
+    const none = new Group()
+    dg.add(none)
+    doors.push(new SlidingDoor(kitchenPlan, dg, [none, leafG]))
+  }
+
+  const lampAt = new Vector3(LAMP.x, BOARD_Y + 0.5, LAMP.z)
+  const seasonBloom: Record<Season, string> = { spring: '#e8889a', summer: '#4a62c8', autumn: '#7a4aa8', winter: '#b8243a' }
+
+  return {
+    group: g,
+    doors,
+    lamp: lampAt,
+    setSun (v: number) {
+      lampPaper.emissiveIntensity = lerp(2.4, 0.25, v)
+      pool.opacity = lerp(0.28, 0, Math.min(1, v * 1.6))
+    },
+    setSeason (season: Season) {
+      bloomMat.color.set(seasonBloom[season])
+      bloomMat.emissive.set(seasonBloom[season]).multiplyScalar(0.25)
+    }
+  }
+}

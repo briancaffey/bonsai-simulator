@@ -19,6 +19,7 @@ import { clothSurface } from './roomTextures'
 import { woodBox, merge, at, uvMap, tube, lathe, teacup, kyusu, type Part, type WoodOpts } from './roomParts'
 import { FLOOR, CEIL, BEAM, type HouseKit } from './room'
 import { SlidingDoor, type DoorPlan } from './doors'
+import { buildWarmth, GOBAN } from './chanomaWarmth'
 
 export const CHANOMA = { x0: 5, x1: 12.5, z0: -5, z1: 5 }
 const X0 = CHANOMA.x0; const X1 = CHANOMA.x1; const Z0 = CHANOMA.z0; const Z1 = CHANOMA.z1
@@ -29,14 +30,16 @@ const H = CEIL - FLOOR
 /** Where the things in the room stand. */
 const TABLE_AT = { x: 8.25, z: -0.55, r: 1.12, top: FLOOR + 0.78 }
 const BRAZIER = { x: 10.3, z: 1.05, len: 2.2, depth: 1.05, h: 0.86 }
-const CHEST = { x: 11.98, z: -2.75, w: 2.2, d: 0.92, h: 2.55 }
+const CHEST = { x: 11.98, z: -3.74, w: 1.96, d: 0.92, h: 2.55 }
 /** The board where one tree is shown (地板): its middle, size and thickness. */
 export const BOARD = { x: 6.85, z: -4.32, w: 2.1, d: 0.82, h: 0.1 }
 
 /** The shoji onto the west veranda: four panels between the corner posts, the middle two sliding. */
 const SW = 1.8
 export const CHANOMA_DOORS: DoorPlan[] = [
-  { id: 'chanomaWest', kind: 'shoji', axis: 'x', line: Z1, span: [XM - SW, XM + SW], width: SW, panels: [{ shut: XM - SW / 2, open: X0 + 0.27 + SW / 2 + 0.1 }, { shut: XM + SW / 2, open: X1 - 0.27 - SW / 2 - 0.1 }], track: -0.105, start: 0, zones: ['chanoma', 'west'] }
+  { id: 'chanomaWest', kind: 'shoji', axis: 'x', line: Z1, span: [XM - SW, XM + SW], width: SW, panels: [{ shut: XM - SW / 2, open: X0 + 0.27 + SW / 2 + 0.1 }, { shut: XM + SW / 2, open: X1 - 0.27 - SW / 2 - 0.1 }], track: -0.105, start: 0, zones: ['chanoma', 'west'] },
+  // The plain fusuma to the kitchen: the nearer one slides behind the other.
+  { id: 'chanomaDaidokoro', kind: 'fusuma', axis: 'z', line: X1, span: [0.2, Z1 - 0.12], width: 2.4, panels: [{ shut: 1.4, open: 3.62 }, { shut: Z1 - 0.12 - 1.2, open: Z1 - 0.12 - 1.2 }], track: 0, start: 0, zones: ['chanoma', 'daidokoro'] }
 ]
 
 /** What a walker goes round. */
@@ -44,7 +47,8 @@ export const CHANOMA_SOLIDS = [
   { x: TABLE_AT.x, z: TABLE_AT.z, r: TABLE_AT.r },
   { x0: BRAZIER.x - BRAZIER.depth / 2, x1: BRAZIER.x + BRAZIER.depth / 2, z0: BRAZIER.z - BRAZIER.len / 2, z1: BRAZIER.z + BRAZIER.len / 2 },
   { x0: CHEST.x - CHEST.d / 2, x1: X1, z0: CHEST.z - CHEST.w / 2, z1: CHEST.z + CHEST.w / 2 },
-  { x0: BOARD.x - BOARD.w / 2, x1: BOARD.x + BOARD.w / 2, z0: Z0, z1: BOARD.z + BOARD.d / 2 }
+  { x0: BOARD.x - BOARD.w / 2, x1: BOARD.x + BOARD.w / 2, z0: Z0, z1: BOARD.z + BOARD.d / 2 },
+  { x: GOBAN.x, z: GOBAN.z, r: 0.62 }
 ]
 
 export interface Chanoma {
@@ -190,7 +194,9 @@ export function buildChanoma (kit: HouseKit): Chanoma {
   const CLOSET = 7.95
   wall(CLOSET - X0, SH, (X0 + CLOSET) / 2, FLOOR + SH / 2, Z0, 0)
   const KITCHEN = 0.2
-  wall(KITCHEN - Z0, SH, X1, FLOOR + SH / 2, (Z0 + KITCHEN) / 2, -Math.PI / 2)
+  // Either side of the door to the entrance (genkan.ts), which slides into this wall behind the chest.
+  wall(-2.5 - Z0, SH, X1, FLOOR + SH / 2, (Z0 - 2.5) / 2, -Math.PI / 2)
+  wall(KITCHEN + 0.4, SH, X1, FLOOR + SH / 2, (KITCHEN - 0.4) / 2, -Math.PI / 2)
   // The short lengths of wall either side of the painted fusuma, on this side.
   for (const s of [-1, 1]) { wall(0.36, SH, X0 + 0.03, FLOOR + SH / 2, s * 4.6, Math.PI / 2) }
   add(part('plaster'), merge(plaster), kit.plaster)
@@ -231,17 +237,24 @@ export function buildChanoma (kit: HouseKit): Chanoma {
     shade(x, FLOOR + 0.003, z, len + 1.2, 1.3, 0.34, 'rect', ry)
   }
 
-  // Closets behind plain fusuma on the east, and the doors to the kitchen on the north. They stay shut.
+  // Closets behind plain fusuma on the east. They stay shut.
   const fus = part('oshiire')
   kit.fusumaSet([
     { x: CLOSET + 1.1, z: Z0 + 0.065, ry: Math.PI / 2, w: 2.2, pull: -0.82 },
     { x: X1 - 0.12 - 1.1, z: Z0 + 0.115, ry: Math.PI / 2, w: 2.2, pull: 0.82 }
   ], fus)
-  const kfus = part('fusuma')
-  kit.fusumaSet([
-    { x: X1 - 0.065, z: KITCHEN + 1.2, ry: 0, w: 2.4, pull: -0.85 },
-    { x: X1 - 0.115, z: Z1 - 0.12 - 1.2, ry: 0, w: 2.4, pull: 0.85 }
-  ], kfus)
+  // The doors to the kitchen: two plain fusuma in two tracks, the nearer one slides.
+  const kitchenPlan = CHANOMA_DOORS[1] as DoorPlan
+  const kitchenDoors = new Group()
+  kitchenDoors.userData.info = 'fusuma'
+  const kfus = ([[0.065, -0.85], [0.115, 0.85]] as const).map(([dx, pull]) => {
+    const p = new Group()
+    p.userData.info = 'fusuma'
+    kit.fusumaSet([{ x: X1 - dx, z: 0, ry: 0, w: 2.4, pull }], p)
+    kitchenDoors.add(p)
+    return p as Object3D
+  }) as [Object3D, Object3D]
+  const kitchenDoor = new SlidingDoor(kitchenPlan, kitchenDoors, kfus)
 
   // ------------------------------------------------------------ the west wall: shoji onto the veranda
   // Its posts, lintel and track stand in the door's group, seen from the veranda too.
@@ -561,6 +574,10 @@ export function buildChanoma (kit: HouseKit): Chanoma {
   add(board, slab, boardMat, BD.x, FLOOR + BD.h / 2 + 0.005, BD.z, { cast: true })
   shade(BD.x, FLOOR + 0.004, BD.z, BD.w + 0.5, BD.d + 0.45, 0.62)
 
+  // ------------------------------------------------------------ the things of the house
+  // The clock and the calendar between the doors, the ink pine over the lintel, the lamp over the table, a game of go.
+  const warmth = buildWarmth(kit, g, { table: TABLE_AT })
+
   // ------------------------------------------------------------ steam
   // A thread of steam from the kettle's spout, and a breath of it from the cup.
   const puff = keep(puffTexture())
@@ -578,13 +595,15 @@ export function buildChanoma (kit: HouseKit): Chanoma {
 
   return {
     group: g,
-    doors: [door],
+    doors: [door, kitchenDoor],
     setSun (v: number) {
       sun = v
+      warmth.setSun(v)
       ember.emissiveIntensity = lerp(2.4, 1.1, v)
       glowMat.opacity = lerp(0.45, 0.16, v)
     },
     update (time: number) {
+      warmth.update(time)
       // Each puff rises, drifts and spreads, and fades; the kettle's in a thin curling thread, the cup's barely there.
       for (let i = 0; i < N; i++) {
         const fromCup = i >= N - 8

@@ -39,7 +39,7 @@ export const ENGAWA = {
     [WEST_WALL.x0, WEST_WALL.z1 - 0.11, WEST_WALL.x1 - 0.11, WEST_WALL.z1 - 0.11],
     [WEST_WALL.x1 - 0.11, 4.6, WEST_WALL.x1 - 0.11, WEST_WALL.z1],
     // The house beyond the end of the veranda.
-    [12.5, 5, WEST_WALL.x1, 5]
+    [12.5, 5, 14.75, 5], [16.35, 5, WEST_WALL.x1, 5]
   ] as Array<[number, number, number, number]>
 }
 

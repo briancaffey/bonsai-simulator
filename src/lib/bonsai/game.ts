@@ -2218,7 +2218,7 @@ export class BonsaiGame {
         // Spots: the pot of a tree in the hands is about carrying; of one in the alcove, about showing a tree there.
         const owner = this.trees.find(t => { for (let o: Object3D | null = first; o; o = o.parent) { if (o === t.group) { return true } } return false })
         if (owner && (key === 'pot' || key === 'stand')) {
-          if (owner === this.carry?.spec) { key = 'hakobu' } else if (owner.where === 'toko' || owner.where === 'jiita') { key = 'kazari' }
+          if (owner === this.carry?.spec) { key = 'hakobu' } else if (owner.where === 'toko' || owner.where === 'jiita' || owner.where === 'genkan') { key = 'kazari' }
         }
         break
       }
@@ -2599,7 +2599,8 @@ export class BonsaiGame {
     if (opening === d.goal > 0.5 && !d.moving) { return }
     d.set(opening ? 1 : 0)
     this.audio.start()
-    if (d.plan.kind === 'gate') { this.audio.gate(opening) } else { this.audio.screen(d.plan.kind, opening) }
+    const kind = d.plan.kind
+    if (kind === 'gate') { this.audio.gate(opening) } else if (kind === 'shoji' || kind === 'fusuma') { this.audio.screen(kind, opening) } else { this.audio.door(kind, opening) }
   }
 
   private stepWalk (dt: number) {
@@ -3087,9 +3088,10 @@ export class BonsaiGame {
     }
     const aloft = this.state.aerial || this.flight
     const shown = this.house.shown
-    const indoors = !aloft && (this.house.here === 'zashiki' || this.house.here === 'chanoma')
+    const here = this.house.here
+    const indoors = !aloft && here !== 'south' && here !== 'west' && here !== 'north'
     // Indoors with nothing outside in view, no land; in the bonsai room seeing only the dry garden, only the south of it.
-    if (indoors && !shown.includes('south') && !shown.includes('west')) { land.group.visible = false; return }
+    if (indoors && !shown.includes('south') && !shown.includes('west') && !shown.includes('north')) { land.group.visible = false; return }
     const inside = indoors && this.house.here === 'zashiki' && !shown.includes('west') && !shown.includes('chanoma')
     const view = aloft ? 'aerial' : inside ? 'room' : 'out'
     if (view !== this.landView) {
@@ -3170,6 +3172,7 @@ export class BonsaiGame {
       if (show.t >= T) { this.showing = null; this.showHover() }
     }
     this.house.update(this.camera, this.clock, dt)
+    { const h = this.house.hearing(this.camera.position); this.audio.hearth(h.fire, h.clock) }
     this.pondSounds()
     this.stepHands(dt)
     // From above the whole house is seen at once.

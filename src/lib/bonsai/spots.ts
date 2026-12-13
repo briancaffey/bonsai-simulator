@@ -16,9 +16,10 @@ import { FLOOR, SHELF, MAX_TABLE, tableSpot } from './room'
 import { BOARD } from './chanoma'
 import { BENCH, WEST_BENCHES } from './bench'
 import { POND_STONE } from './pond'
+import { GENKAN_SHELF } from './genkan'
 import type { ZoneId } from './doors'
 
-export type PlaceId = 'table' | 'shelf' | 'toko' | 'jiita' | 'south' | 'west' | 'bench' | 'tana' | 'pond'
+export type PlaceId = 'table' | 'shelf' | 'toko' | 'jiita' | 'genkan' | 'south' | 'west' | 'bench' | 'tana' | 'pond'
 /** Under a roof, under the eave of the veranda (sun but no rain), or in the open. */
 export type Sky = 'indoors' | 'eave' | 'open'
 /** What a pot is set down on, for the sound it makes. */
@@ -66,6 +67,8 @@ export const SPOTS: Spot[] = [
   spot('toko', 0, new Vector3(-1.5, FLOOR + 0.2, -4.56), 0, 'zashiki', { sky: 'indoors', light: 0.75, drying: 0.9 }, 'wood', 0.8),
   // The board in the living room, where one tree is brought to be lived with for a while.
   spot('jiita', 0, new Vector3(BOARD.x, FLOOR + BOARD.h + 0.005, BOARD.z + 0.02), 0, 'chanoma', { sky: 'indoors', light: 0.85, drying: 0.95 }, 'wood', 0.62),
+  // The shelf in the entrance hall: one small tree to greet whoever comes in, facing the door. Modest light from the lattice.
+  spot('genkan', 0, new Vector3((GENKAN_SHELF.x0 + GENKAN_SHELF.x1) / 2 + 0.02, GENKAN_SHELF.top, -4.0), Math.PI / 2, 'genkan', { sky: 'indoors', light: 0.6, drying: 0.9 }, 'wood', 0.55),
   // The south veranda: along the outer edge of the boards, clear of the open screens, the porch posts and the shoe stone,
   // facing the garden. The one past the end of the room is turned a little toward the house, so it is seen against its wall.
   spot('south', 0, new Vector3(-6.3, BOARDS, -3.45), -Math.PI / 2, 'south', EAVE, 'wood', 0.8),
@@ -82,7 +85,7 @@ export const SPOTS: Spot[] = [
 ]
 
 /** The places in the order they are offered, nearest the work first. */
-export const PLACES: PlaceId[] = ['table', 'shelf', 'toko', 'jiita', 'south', 'west', 'bench', 'tana', 'pond']
+export const PLACES: PlaceId[] = ['table', 'shelf', 'toko', 'jiita', 'genkan', 'south', 'west', 'bench', 'tana', 'pond']
 
 const byId = new Map(SPOTS.map(s => [s.id, s]))
 export const spotById = (id: string): Spot | undefined => byId.get(id)
@@ -104,5 +107,8 @@ export const VIEW_BOX: Record<ZoneId, { x0: number, x1: number, y0: number, y1: 
   zashiki: { x0: -4.5, x1: 4.6, y0: FLOOR + 0.25, y1: 4.6, z0: -4.5, z1: 4.6 },
   chanoma: { x0: 5.4, x1: 12.1, y0: FLOOR + 0.25, y1: 4.4, z0: -4.6, z1: 4.6 },
   south: { x0: -12.8, x1: -5.3, y0: -1.0, y1: 4.4, z0: -8.8, z1: 7.0 },
-  west: { x0: -4.6, x1: 18.6, y0: -1.0, y1: 4.4, z0: 5.3, z1: 19.6 }
+  west: { x0: -4.6, x1: 18.6, y0: -1.0, y1: 4.4, z0: 5.3, z1: 19.6 },
+  genkan: { x0: 12.9, x1: 17.2, y0: FLOOR - 0.2, y1: 4.4, z0: -4.6, z1: -0.35 },
+  daidokoro: { x0: 12.9, x1: 17.2, y0: FLOOR - 0.2, y1: 4.4, z0: 0.35, z1: 4.6 },
+  north: { x0: 17.9, x1: 23.0, y0: -1.0, y1: 4.4, z0: -9.0, z1: 4.0 }
 }

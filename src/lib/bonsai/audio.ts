@@ -674,6 +674,82 @@ export class BonsaiAudio {
     this.strike(t, [[base * 2.31, 12, 0.5], [base * 3.9, 10, 0.3]], 0.012, { dest: this.reverb })
   }
 
+  // ------------------------------------------------------------ the hearth: doors, fire, pot lid, clock
+
+  /**
+   * The doors of the entrance, the kitchen and the gate. The lattice door
+   * runs on iron wheels in a groove in the stone sill: a heavier, rumbling
+   * slide with the lattice rattling in its frame, and a solid knock. A board
+   * door is the screen's run, duller, ending on a thump; the gate's leaves
+   * swing on wooden pivots with a long low creak and close on a deep knock.
+   */
+  door (kind: 'koshi' | 'itado' | 'mon', opening: boolean) {
+    if (!this.ctx) { return }
+    const t = this.now()
+    const rnd = () => 0.94 + Math.random() * 0.12
+    if (kind === 'mon') {
+      const c = (opening ? 210 : 190) * rnd()
+      this.noiseVoice(t + 0.05, 1.1, { type: 'bandpass', f: c, f1: c * (opening ? 1.35 : 0.8), q: 16, gain: 0.04, env: this.curve('swell', 0.6, 1.1) })
+      this.noiseVoice(t, 1.2, { type: 'lowpass', f: 160, q: 0.7, gain: 0.05, env: this.curve('swell', 0.8, 1) })
+      const f = 150 * rnd()
+      this.strike(t + 1.55, [[f, 6, 0.7], [f * 2.3, 7, 0.3], [f * 4.4, 6, 0.1]], 0.3, { tone: 1400, thud: 160 })
+      return
+    }
+    const koshi = kind === 'koshi'
+    const dur = (koshi ? 1.05 : 0.95) * rnd()
+    const f = (koshi ? 300 : 360) * (opening ? 1 : 0.93) * rnd()
+    this.noiseVoice(t, dur, { type: 'bandpass', f, f1: f * 1.2, q: 0.8, gain: koshi ? 0.09 : 0.075, env: this.curve('swell', 0.8, 0.6), lp: 2000 })
+    this.noiseVoice(t + 0.02, dur * 0.95, { type: 'lowpass', f: 120, q: 0.7, gain: koshi ? 0.09 : 0.06, env: this.curve('swell', 0.9, 0.7) })
+    if (koshi) {
+      // The wheels in the groove, and the lattice and its glass of paper rattling a little.
+      this.noiseVoice(t + 0.03, dur * 0.85, { type: 'bandpass', f: 2600, q: 3, gain: 0.012, env: this.curve('swell', 0.6, 1.5), lp: 6000 })
+      for (let i = 0; i < 3; i++) { this.strike(t + 0.15 + Math.random() * dur * 0.7, [[1300 * rnd(), 9, 0.4], [2900 * rnd(), 8, 0.2]], 0.03, { tone: 4000 }) }
+    }
+    const r = rnd()
+    this.strike(t + dur * 0.97, [[160 * r, 5, 0.6], [380 * r, 6, 0.3], [900 * r, 6, 0.1]], koshi ? 0.3 : 0.24, { tone: 1600, thud: 200 })
+  }
+
+  private hearthNext = { crack: 0, lid: 0, tick: 0 }
+  /**
+   * Called every frame with how near the stove and the clock are (0 for out
+   * of hearing, 1 for beside them): the fire's small cracks and pops, now
+   * and then the rice pot's heavy lid lifting on the steam and settling, and
+   * the clock's tick.
+   */
+  hearth (fire: number, clock: number) {
+    if (!this.ctx) { return }
+    const t = this.now()
+    const n = this.hearthNext
+    if (fire > 0.02 && t > n.crack) {
+      // A pop: a short bright click, sometimes a little cluster of them, and the soft roar under it.
+      const k = fire * (0.5 + Math.random() * 0.5)
+      this.strike(t, [[1800 + Math.random() * 2400, 4, 0.5], [5200 + Math.random() * 1500, 5, 0.2]], 0.05 * k, { tone: 7000 })
+      if (Math.random() < 0.3) { this.strike(t + 0.04 + Math.random() * 0.06, [[2400 + Math.random() * 2000, 4, 0.5]], 0.03 * k, { tone: 6000 }) }
+      this.noiseVoice(t, 0.9, { type: 'lowpass', f: 300, q: 0.6, gain: 0.03 * fire, env: this.curve('swell', 1, 0.6) })
+      n.crack = t + 0.15 + Math.random() * Math.random() * 1.4
+    }
+    if (fire > 0.02 && t > n.lid) {
+      if (n.lid > 0) {
+        // The lid lifts a hair on the steam and drops back: two or three soft knocks of wood on iron.
+        const f = 520 * (0.95 + Math.random() * 0.1)
+        for (let i = 0; i < 2 + Math.floor(Math.random() * 2); i++) {
+          this.strike(t + i * (0.07 + Math.random() * 0.05), [[f, 7, 0.5], [f * 2.7, 8, 0.25]], 0.05 * fire * (1 - i * 0.25), { tone: 2400, thud: 300 })
+        }
+        this.noiseVoice(t, 0.5, { type: 'highpass', f: 3000, q: 0.5, gain: 0.008 * fire, env: this.curve('swell', 0.5, 1) })
+      }
+      n.lid = t + 5 + Math.random() * 9
+    }
+    if (clock > 0.02) {
+      if (t > n.tick + 1.5) { n.tick = Math.ceil(t) }
+      if (t > n.tick) {
+        // Tick, tock: the escapement, slightly different each way.
+        const odd = Math.round(n.tick) % 2 === 0
+        this.strike(n.tick, [[odd ? 3100 : 2700, 12, 0.5], [odd ? 6400 : 5900, 10, 0.2]], 0.018 * clock, { tone: 9000, thud: 900 })
+        n.tick += 1
+      }
+    }
+  }
+
   // ------------------------------------------------------------ music
 
   private pluckBuffer (midi: number): AudioBuffer {

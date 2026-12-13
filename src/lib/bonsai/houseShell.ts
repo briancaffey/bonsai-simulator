@@ -323,23 +323,48 @@ export function buildHouseShell (seed: number, wind: Wind, shade: LandShade): Ho
    * An outer wall from (ax, az) to (bx, bz), its face toward `side`: stone
    * footing, then dark boards to `boardTop`, plaster above to `top`, posts
    * at the given distances along it, rails where boards meet plaster.
+   * `holes` are openings through it, [t0, t1, y0, y1] along and up: a door
+   * or a window whose room is drawn behind it (see hearth.ts).
    */
-  const wall = (ax: number, az: number, bx: number, bz: number, y0: number, boardTop: number, top: number, posts: number[], plaster = true) => {
+  const wall = (ax: number, az: number, bx: number, bz: number, y0: number, boardTop: number, top: number, posts: number[], plaster = true, holes: Array<[number, number, number, number]> = []) => {
     const a = V3(ax, 0, az); const b = V3(bx, 0, bz)
     const len = a.distanceTo(b)
     const dir = b.clone().sub(a).normalize()
     const P = (t: number, y: number) => a.clone().addScaledVector(dir, t).setY(y)
     // Deeper shade under the eaves.
     const ao = (y: number) => lerp(1, 0.62, smooth(top - 2.2, top, y))
-    if (boardTop > y0) { boardM.quad(P(0, y0), P(len, y0), P(len, boardTop), P(0, boardTop), 1, [0.85, 0.85, 1, 1]) }
-    if (plaster && top > boardTop) {
-      const mid = (boardTop + top) / 2
-      plasterM.quad(P(0, boardTop), P(len, boardTop), P(len, mid), P(0, mid), 1.6, [ao(boardTop), ao(boardTop), ao(mid), ao(mid)])
-      plasterM.quad(P(0, mid), P(len, mid), P(len, top), P(0, top), 1.6, [ao(mid), ao(mid), ao(top), ao(top)])
+    // The wall in upright strips between the edges of its openings; in each strip, the bands above and below any opening.
+    const cuts = [...new Set([0, len, ...holes.flatMap(h => [h[0], h[1]])])].filter(t => t >= 0 && t <= len).sort((p, q) => p - q)
+    const face = (m: Mesher, t0: number, t1: number, ya: number, yb: number, k: number, shade: (y: number) => number) => {
+      for (const h of holes) {
+        if (h[0] <= t0 + 1e-4 && h[1] >= t1 - 1e-4 && h[2] < yb - 1e-4 && h[3] > ya + 1e-4) {
+          if (h[2] > ya) { face(m, t0, t1, ya, Math.min(yb, h[2]), k, shade) }
+          if (h[3] < yb) { face(m, t0, t1, Math.max(ya, h[3]), yb, k, shade) }
+          return
+        }
+      }
+      if (yb - ya < 1e-4) { return }
+      m.quad(P(t0, ya), P(t1, ya), P(t1, yb), P(t0, yb), k, [shade(ya), shade(ya), shade(yb), shade(yb)])
+    }
+    const boardShade = (y: number) => lerp(0.85, 1, (y - y0) / Math.max(1e-4, boardTop - y0))
+    for (let i = 0; i < cuts.length - 1; i++) {
+      const t0 = cuts[i] as number; const t1 = cuts[i + 1] as number
+      if (boardTop > y0) { face(boardM, t0, t1, y0, boardTop, 1, boardShade) }
+      if (plaster && top > boardTop) {
+        const mid = (boardTop + top) / 2
+        face(plasterM, t0, t1, boardTop, mid, 1.6, ao)
+        face(plasterM, t0, t1, mid, top, 1.6, ao)
+      }
     }
     const out = V3(-dir.z, 0, dir.x)
     for (const t of posts) { beam(timberM, P(t, y0).addScaledVector(out, 0.04), P(t, top).addScaledVector(out, 0.04), 0.24, 0.12, 1, 0.9) }
-    beam(timberM, P(0, boardTop).addScaledVector(out, 0.05), P(len, boardTop).addScaledVector(out, 0.05), 0.1, 0.12, 1, 0.85)
+    // The rail where boards meet plaster, broken by any opening it would cross.
+    const across = holes.filter(h => h[2] < boardTop && h[3] > boardTop).sort((p, q) => p[0] - q[0])
+    let from = 0
+    for (const h of [...across, [len, len, 0, 0] as [number, number, number, number]]) {
+      if (h[0] - from > 0.01) { beam(timberM, P(from, boardTop).addScaledVector(out, 0.05), P(h[0], boardTop).addScaledVector(out, 0.05), 0.1, 0.12, 1, 0.85) }
+      from = Math.max(from, h[1])
+    }
     beam(timberM, P(0, top - 0.1).addScaledVector(out, 0.05), P(len, top - 0.1).addScaledVector(out, 0.05), 0.12, 0.2, 1, 0.6)
   }
   const TOP = 6.25
@@ -347,29 +372,16 @@ export function buildHouseShell (seed: number, wind: Wind, shade: LandShade): Ho
   wall(17.5, -5.06, -5.06, -5.06, FLOOR, 1.7, TOP, [0, 2.5, 5, 8.75, 12.5, 16.25, 18.75, 22.56])
   stoneM.box(at(6.2, (SHELF + FLOOR) / 2, -5.1), 22.7, FLOOR - SHELF + 0.05, 0.16, 0.8, 0.75, false)
   // North: the entrance with its lattice door, and the kitchen.
-  wall(17.56, 5, 17.56, -5, SHELF, 1.7, TOP, [0, 5, 10])
-  {
-    // Lattice doors at the entrance, closed.
-    const dz0 = -4.3; const dz1 = -0.8
-    boardM.quad(V3(17.6, SHELF, dz1), V3(17.6, SHELF, dz0), V3(17.6, 3.3, dz0), V3(17.6, 3.3, dz1), 1, [0.5, 0.5, 0.6, 0.6])
-    for (let z = dz0 + 0.08; z < dz1; z += 0.11) { beam(timberM, V3(17.66, SHELF + 0.15, z), V3(17.66, 3.2, z), 0.035, 0.05, 1, 0.95) }
-    for (const y of [SHELF + 0.1, 1.0, 3.25]) { beam(timberM, V3(17.67, y, dz0), V3(17.67, y, dz1), 0.08, 0.12, 1, 0.8) }
-    beam(timberM, V3(17.66, 3.4, dz0 - 0.3), V3(17.66, 3.4, dz1 + 0.3), 0.2, 0.22, 1, 0.8)
-    // The kitchen's window: bamboo bars.
-    for (let z = 1.6; z < 3.4; z += 0.14) { beam(timberM, V3(17.64, 1.9, z), V3(17.64, 3.0, z), 0.04, 0.04, 1, 1.1) }
-    boardM.quad(V3(17.58, 1.85, 3.45), V3(17.58, 1.85, 1.55), V3(17.58, 3.05, 1.55), V3(17.58, 3.05, 3.45), 1, [0.3, 0.3, 0.3, 0.3])
-  }
+  // (The lattice door, the window's bars and the back door are the rooms' own: genkan.ts, kado.ts, daidokoro.ts.)
+  // Openings, along the wall from its west end: the kitchen window (z 4.0..2.6), the lattice door (z -0.6..-4.4).
+  wall(17.56, 5, 17.56, -5, SHELF, 1.7, TOP, [0, 5, 10], true, [[1.0, 2.4, 1.25, 2.55], [5.6, 9.4, SHELF - 0.1, 3.38]])
   // West: over the veranda only the frieze above the lintels, its back covered; the kitchen's wall in full, with its back door.
   wall(-5.06, 5.06, 12.5, 5.06, 3.62, 3.62, TOP, [0, 10, 17.56])
-  wall(12.5, 5.06, 17.5, 5.06, SHELF, 1.7, TOP, [0, 5])
+  // The back door (x 14.75..16.35).
+  wall(12.5, 5.06, 17.5, 5.06, SHELF, 1.7, TOP, [0, 5], true, [[2.25, 3.85, SHELF - 0.1, 2.9]])
   // The north end of the west veranda closed by a wall, plastered on both faces.
   wall(12.5, 5.06, 12.5, 6.95, SHELF, 1.2, 4.2, [0, 1.89])
   wall(12.56, 6.95, 12.56, 5.06, SHELF, 1.2, 4.2, [0])
-  {
-    // The back door.
-    boardM.quad(V3(14.4, SHELF, 5.12), V3(15.6, SHELF, 5.12), V3(15.6, 2.9, 5.12), V3(14.4, 2.9, 5.12), 0.6, [0.45, 0.45, 0.5, 0.5])
-    stoneM.box(at(15, SHELF + 0.1, 5.7), 1.0, 0.25, 0.7, 0.6, 0.9, false)
-  }
   // South, above the copper roof: the room's wall up to the eaves.
   wall(-5.06, -5.06, -5.06, 5.06, 3.62, 3.62, TOP, [0, 5, 10.12])
 
@@ -423,9 +435,7 @@ export function buildHouseShell (seed: number, wind: Wind, shade: LandShade): Ho
     }
     beam(timberM, V3(gx, gy + 3.7, gz - 2.2), V3(gx, gy + 3.7, gz + 2.2), 0.34, 0.3, 1, 0.85)
     beam(timberM, V3(gx, gy + 4.15, gz - 2.3), V3(gx, gy + 4.15, gz + 2.3), 2.6, 0.12, 1, 0.75)
-    // Two leaves of boards; one stands a little open.
-    boardM.box(at(gx + 0.05, gy + 1.65, gz - 0.85, 0), 0.1, 3.1, 1.66, 0.7, 0.7, false)
-    boardM.box(at(gx + 0.05 + 0.55 * Math.sin(0.6), gy + 1.65, gz + 0.85 - 0.55 * (1 - Math.cos(0.6)), -0.6), 0.1, 3.1, 1.66, 0.7, 0.7, false)
+    // (Its two leaves swing: kado.ts.)
     // The gate's roof, gabled across the way through.
     for (const s of [1, -1]) {
       const o = V3(gx + s * 1.75, gy + 4.25, gz + s * 2.7)

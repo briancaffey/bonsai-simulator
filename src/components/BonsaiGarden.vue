@@ -237,9 +237,15 @@
           </div>
 
           <h3>{{ L.ui.options }}</h3>
-          <label class="pop__label">{{ L.ui.sunlight }}
-            <input type="range" min="0" max="1" step="0.01" :value="s.sun" @input="game?.setSun(+($event.target as HTMLInputElement).value)">
+          <!-- The sky: the hour of the day, and the weather, which otherwise comes by itself. -->
+          <label class="pop__label"><span>{{ L.ui.sunlight }} <small class="pop__val">{{ clock(s.hour) }}</small></span>
+            <input type="range" min="0" max="24" step="0.25" :value="s.hour" data-testid="bonsai-hour" @input="game?.setHour(+($event.target as HTMLInputElement).value)">
           </label>
+          <div class="pop__label">{{ L.ui.weather }}
+            <div class="seg seg--wrap">
+              <button v-for="w in weathers" :key="w" :class="{ 'seg--on': s.weather === w }" :data-testid="'bonsai-weather-' + w" @click="game?.setWeather(w)">{{ L.weathers[w] }}</button>
+            </div>
+          </div>
           <div class="pop__label">{{ L.ui.time }}
             <div class="seg">
               <button v-for="sp in speeds" :key="sp" :class="{ 'seg--on': s.speed === sp }" @click="game?.setSpeed(sp)">{{ sp ? sp + '×' : L.ui.pause }}</button>
@@ -463,6 +469,7 @@
 
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
+import type { WeatherChoice } from '~/lib/bonsai/sky'
 import { SPECIES, STYLES, SPECIES_ORDER, STYLE_ORDER, SEASONS, type SpeciesId, type StyleId, type Season } from '~/lib/bonsai/species'
 import { STRINGS, LANGS, fill, type Lang } from '~/lib/bonsai/i18n'
 import type { BonsaiGame, GameState, TreeInfo, Event as FeedEvent } from '~/lib/bonsai/game'
@@ -530,6 +537,10 @@ const seasons = SEASONS
 const langs = LANGS
 const maxTrees = 9
 const speeds = [0, 1, 5, 20, 60]
+/** The weathers offered in the Care menu: as it comes, then the few a visitor would choose. */
+const weathers: WeatherChoice[] = ['auto', 'clear', 'fair', 'overcast', 'mist', 'rain', 'snow']
+/** An hour of the day as a clock reads it. */
+const clock = (h: number) => `${Math.floor(h) % 24}:${String(Math.round((h % 1) * 60)).padStart(2, '0')}`
 const woods: TableWood[] = ['walnut', 'keyaki', 'cedar', 'ebony']
 const toolOrder: ToolId[] = ['shears', 'cutter', 'saw', 'tweezers', 'wire', 'knife']
 const toolKeys = ['Q', 'W', 'E', 'R', 'T', 'Y']
@@ -1455,6 +1466,9 @@ kbd {
 .seg button + button { border-left: 1px solid var(--line); }
 .seg .seg--on { background: var(--seal); }
 .seg--slim { width: max-content; }
+.seg--wrap { flex-wrap: wrap; }
+.seg--wrap button { flex: 1 0 auto; border-left: 1px solid var(--line); margin-left: -1px; }
+.pop__val { opacity: 0.6; font-variant-numeric: tabular-nums; }
 .num { width: 2.6rem; padding: 0 2px; border-radius: 4px; border: 1px solid var(--line); background: rgba(0, 0, 0, 0.35); color: var(--paper); font-size: 0.78rem; text-align: center; }
 .btnb { padding: 7px 12px; border-radius: 6px; background: var(--seal); font-size: 0.85rem; letter-spacing: 0.02em; }
 .btnb:disabled { opacity: 0.4; cursor: default; }

@@ -18,7 +18,7 @@ const en = {
     sure: 'Sure?', grow: 'Grow a new tree', growThis: 'Grow this tree', another: 'Another', style: 'Style', letDecide: 'Let the tree decide', turn: 'Turn', moveLeft: 'Move left', moveRight: 'Move right', details: 'About this tree',
     schedule: 'Schedule', watering: 'Watering', feeding: 'Feeding', off: 'By hand', whenDry: 'When dry', every: 'Every', days: 'days',
     restInWinter: 'No food in winter', waterAll: 'Water all now', feedAll: 'Feed all now',
-    sunlight: 'Sunlight', time: 'Time', pause: 'Pause', volume: 'Sound',
+    sunlight: 'Hour', time: 'Time', weather: 'Weather', pause: 'Pause', volume: 'Sound',
     waterSound: 'Sound of watering', waterAnim: 'Show the can and the spray', showCan: 'Leave the can on the table', showKeys: 'Show the keys on the buttons',
     tableWood: 'Table',
     pruneGuide: 'Pruning guide', pruneGuideTip: 'Tints growth that has run more than two leaves past the old wood: what a grower would cut back.',
@@ -81,8 +81,8 @@ const en = {
   hint: {
     dry: 'The soil is dry. Water the tree.',
     wet: 'The roots are short of air. Let the soil dry before watering again.',
-    lessLight: 'Too much sun for this tree. Draw the light down.',
-    moreLight: 'This tree wants more light.',
+    lessLight: 'Too much sun for this tree. A shadier place would suit it.',
+    moreLight: 'This tree wants more light. Try it nearer the sun, or outside.',
     rich: 'Too much fertiliser in the soil. Stop feeding and let watering wash it out.',
     hungry: 'The tree is hungry. Feed it.',
     othersDry: '{n} other trees are dry.',
@@ -91,6 +91,7 @@ const en = {
     winter: 'Dormant for winter. Structure is easiest to see now.',
     full: 'The pot is full. Prune to make room for new growth.'
   },
+  weathers: { auto: 'As it comes', clear: 'Clear', fair: 'Fair', overcast: 'Grey', mist: 'Mist', drizzle: 'Drizzle', rain: 'Rain', snow: 'Snow' },
   event: {
     full: 'The collection is full. Give a tree away to make room.',
     grew: 'New in the collection: {species}.',
@@ -101,6 +102,7 @@ const en = {
     shelfFull: 'The shelf is full.',
     wateredOne: 'Watered: {species}.', watered: 'Watered {n} trees.',
     fedOne: 'Fed: {species}.', fed: 'Fed {n} trees.',
+    rained: 'The rain has watered the trees {place}.', snowed: 'Snow is settling on the trees {place}.', parched: 'Hard sun: the trees outside are drying fast.',
     schedWatered: 'Schedule: watered {n}.', schedFed: 'Schedule: fed {n}.',
     swept: 'Swept up {n} clippings.',
     undone: 'The cutting is back on the tree.',
@@ -243,7 +245,7 @@ const ja: Strings = {
     sure: '本当に?', grow: '新しい樹を育てる', growThis: 'この樹を育てる', another: '別の樹', style: '樹形', letDecide: '樹にまかせる', turn: '回す', moveLeft: '左へ', moveRight: '右へ', details: 'この樹について',
     schedule: '予定', watering: '水やり', feeding: '施肥', off: '手で', whenDry: '乾いたら', every: '', days: '日ごと',
     restInWinter: '冬は肥料を休む', waterAll: '全部に水をやる', feedAll: '全部に施肥する',
-    sunlight: '日当たり', time: '時間', pause: '停止', volume: '音量',
+    sunlight: '時刻', time: '時間', weather: '天気', pause: '停止', volume: '音量',
     waterSound: '水やりの音', waterAnim: '如雨露と水を見せる', showCan: '如雨露を卓に置く', showKeys: 'ボタンにキーを表示する',
     tableWood: '卓の材',
     pruneGuide: '剪定の目安', pruneGuideTip: '古い枝から二節より先へ伸びた新梢に色を付けます。切り戻すところです。',
@@ -305,8 +307,8 @@ const ja: Strings = {
   hint: {
     dry: '用土が乾いています。水をやりましょう。',
     wet: '根に空気が足りません。用土が乾くまで水を控えましょう。',
-    lessLight: '{species}には日が強すぎます。日当たりを下げましょう。',
-    moreLight: '{species}にはもっと光が要ります。',
+    lessLight: '{species}には日が強すぎます。もっと日陰の場所へ。',
+    moreLight: '{species}にはもっと光が要ります。日の当たる所か、外へ。',
     rich: '肥料が多すぎます。施肥をやめ、水やりで流しましょう。',
     hungry: '肥料が切れています。施肥しましょう。',
     othersDry: 'ほかに {n} 本が乾いています。',
@@ -315,6 +317,7 @@ const ja: Strings = {
     winter: '冬の休眠中。枝ぶりがいちばんよく見える季節です。',
     full: '鉢がいっぱいです。剪定して新芽の場所をつくりましょう。'
   },
+  weathers: { auto: '成り行き', clear: '快晴', fair: '晴れ', overcast: '曇り', mist: '霧', drizzle: '小雨', rain: '雨', snow: '雪' },
   event: {
     full: '所蔵がいっぱいです。一本手放すと場所があきます。',
     grew: '新しい{species}が加わりました。',
@@ -325,6 +328,7 @@ const ja: Strings = {
     shelfFull: '棚がいっぱいです。',
     wateredOne: '{species}に水をやりました。', watered: '{n} 本に水をやりました。',
     fedOne: '{species}に施肥しました。', fed: '{n} 本に施肥しました。',
+    rained: '雨が{place}の木に水をやりました。', snowed: '{place}の木に雪が積もり始めました。', parched: '日差しが強く、外の木がよく乾きます。',
     schedWatered: '予定:{n} 本に水やり。', schedFed: '予定:{n} 本に施肥。',
     swept: '切り枝を {n} 本片付けました。',
     undone: '切り枝を樹に戻しました。',
@@ -465,7 +469,7 @@ const zh: Strings = {
     sure: '确定?', grow: '培育一棵新树', growThis: '就种这一棵', another: '换一棵', style: '树形', letDecide: '让树自己决定', turn: '转动', moveLeft: '左移', moveRight: '右移', details: '这棵树',
     schedule: '日程', watering: '浇水', feeding: '施肥', off: '手动', whenDry: '干了再浇', every: '每', days: '天',
     restInWinter: '冬季停肥', waterAll: '现在全部浇水', feedAll: '现在全部施肥',
-    sunlight: '日照', time: '时间', pause: '暂停', volume: '音量',
+    sunlight: '时刻', time: '时间', weather: '天气', pause: '暂停', volume: '音量',
     waterSound: '浇水的声音', waterAnim: '显示水壶和水花', showCan: '把水壶留在桌上', showKeys: '在按钮上显示按键',
     tableWood: '桌子',
     pruneGuide: '修剪提示', pruneGuideTip: '给长出老枝两节以外的新梢上色:这些就是该剪回的部分。',
@@ -527,8 +531,8 @@ const zh: Strings = {
   hint: {
     dry: '盆土干了,该浇水了。',
     wet: '根部缺少空气。等盆土干了再浇水。',
-    lessLight: '对{species}来说日照太强,把光调暗些。',
-    moreLight: '{species}需要更多光照。',
+    lessLight: '对{species}来说日照太强,换个荫凉些的地方吧。',
+    moreLight: '{species}需要更多光照,放到向阳处或室外试试。',
     rich: '土里肥料太多。停止施肥,让浇水把它冲走。',
     hungry: '树缺肥了,该施肥了。',
     othersDry: '还有 {n} 棵树干了。',
@@ -537,6 +541,7 @@ const zh: Strings = {
     winter: '冬季休眠。现在最容易看清枝干的结构。',
     full: '盆已经满了。修剪一下,给新芽腾出地方。'
   },
+  weathers: { auto: '顺其自然', clear: '晴朗', fair: '晴', overcast: '阴', mist: '雾', drizzle: '小雨', rain: '雨', snow: '雪' },
   event: {
     full: '收藏已满。送走一棵才有位置。',
     grew: '新添了一棵{species}。',
@@ -547,6 +552,7 @@ const zh: Strings = {
     shelfFull: '架子满了。',
     wateredOne: '给{species}浇了水。', watered: '已给 {n} 棵树浇水。',
     fedOne: '给{species}施了肥。', fed: '已给 {n} 棵树施肥。',
+    rained: '雨水浇灌了{place}的树。', snowed: '雪开始落在{place}的树上。', parched: '烈日当空,室外的树干得很快。',
     schedWatered: '日程:浇水 {n} 棵。', schedFed: '日程:施肥 {n} 棵。',
     swept: '清扫了 {n} 段剪下的枝叶。',
     undone: '剪下的枝接回去了。',

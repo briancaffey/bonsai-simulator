@@ -8,10 +8,12 @@
 //
 // Version 3 puts each tree on a spot ("shelf:2", see spots.ts). Version 2
 // had `where` ('table' or 'shelf') and `slot`; those are read as the spot
-// of the same name and number.
+// of the same name and number. Version 4 keeps the hour of the day and the
+// weather chosen (sky.ts) where version 3 kept a brightness, `sun`.
 
 import type { SpecimenData } from './specimen'
 import type { Schedule } from './care'
+import type { WeatherChoice } from './sky'
 
 export type TableWood = 'walnut' | 'keyaki' | 'cedar' | 'ebony'
 export type ToolId = 'shears' | 'cutter' | 'saw' | 'tweezers' | 'wire' | 'knife'
@@ -35,11 +37,13 @@ export interface Settings {
 export const defaultSettings = (): Settings => ({ waterAnim: true, waterSound: true, showCan: true, guide: false, tableWood: 'walnut', tool: 'shears', keys: true, snap: 1 })
 
 export interface SaveData {
-  v: 3
+  v: 4
   /** When this copy was written, in milliseconds. */
   at: number
   day: number
-  sun: number
+  /** The hour of the day (0..24) and the weather chosen; version 3 had `sun`, a brightness from 0 to 1, instead. */
+  hour: number
+  weather: WeatherChoice
   speed: number
   focus: number
   nextId: number
@@ -110,13 +114,22 @@ const valid = (d: SaveData | null | undefined): d is SaveData => !!d && Array.is
 
 /** Bring a garden saved by an earlier version up to this one. */
 function upgrade (d: SaveData): SaveData {
-  if ((d.v as number) >= 3) { return d }
+  if ((d.v as number) === 3) { return fromV3(d) }
+  if ((d.v as number) >= 4) { return d }
   const trees = d.trees.map((t) => {
     const old = t as SpecimenData & { where?: string, slot?: number }
     const { where, slot, ...rest } = old
     return { ...rest, spot: old.spot ?? `${where === 'table' ? 'table' : 'shelf'}:${slot ?? 0}` }
   })
-  return { ...d, v: 3, trees }
+  return fromV3({ ...d, v: 3 as unknown as 4, trees })
+}
+
+/** Version 3 kept a brightness from night (0) to full day (1); it becomes an hour of the morning, and the weather comes by itself. */
+function fromV3 (d: SaveData): SaveData {
+  const old = d as SaveData & { sun?: number }
+  const { sun, ...rest } = old
+  const v = typeof sun === 'number' ? Math.min(1, Math.max(0, sun)) : 0.75
+  return { ...rest, v: 4, hour: 5.5 + v * 6.5, weather: 'auto' }
 }
 
 export async function loadGame (): Promise<SaveData | null> {

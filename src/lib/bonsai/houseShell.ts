@@ -24,6 +24,8 @@ export interface HouseShell {
   group: Group
   setSun (v: number): void
   setSeason (season: Season): void
+  /** Snow lying on the roofs, 0..1. */
+  setSnow (amount: number): void
   setView (view: 'room' | 'out' | 'aerial'): void
   update (time: number, dt: number): void
   dispose (): void
@@ -530,7 +532,8 @@ export function buildHouseShell (seed: number, wind: Wind, shade: LandShade): Ho
   return {
     group: g,
     setSun (v: number) { smokeU.uColor.value.set('#dcdcd6').multiplyScalar(lerp(0.25, 1, v)) },
-    setSeason (season: Season) { uSnow.value = season === 'winter' ? 0.6 : 0 },
+    setSeason () {},
+    setSnow (amount: number) { uSnow.value = 0.85 * amount },
     setView () {},
     update (time: number) {
       const breeze = wind.uBreeze.value as number

@@ -127,6 +127,11 @@ export interface Room {
   /** Shared soft-shadow material for things that stand on a surface. */
   blob: Material
   setSun (v: number): void
+  /**
+   * Where the sun (or, at night, the moon) is, toward it, and how strong its
+   * beam is through the cloud, 0..1; `moon` lights it cold and faint.
+   */
+  setSunDir (dir: Vector3, beam: number, moon?: boolean): void
   setTableWood (wood: TableWood): void
   /** Hang a picture in the frame on the back wall, or take it down. */
   setWallPhoto (picture: Texture | null): void
@@ -927,8 +932,9 @@ export function buildRoom (seed: number, wind: Wind): Room {
   sun.target.position.set(0, 0.4, 0)
   sun.castShadow = true
   // The shadow map covers the whole room, not just the table: anything it
-  // missed would be lit as if the walls were not there. It is drawn just
-  // wide enough for the room and the veranda in front of the open screens.
+  // missed would be lit as if the walls were not there. It is fitted round
+  // the room and the veranda in front of the open screens, from wherever
+  // the sun is (see `aim`).
   sun.shadow.mapSize.set(4096, 4096)
   const sc = sun.shadow.camera
   sc.left = -5.9; sc.right = 5.9; sc.top = 6.5; sc.bottom = -4.2; sc.near = 0.5; sc.far = 24
@@ -941,12 +947,17 @@ export function buildRoom (seed: number, wind: Wind): Room {
   fill.position.set(3, 4, 6)
   root.add(fill)
   const sunDir = sun.target.position.clone().sub(sun.position).normalize()
+  // The other walls keep out the morning and evening sun: unseen sheets, drawn only into the sun's shadow.
+  caster(add(root, new PlaneGeometry(HALF * 2 + 0.4, CEIL - FLOOR + 0.4), unseen, 0, (CEIL + FLOOR) / 2, -HALF - 0.04))
+  caster(add(root, new PlaneGeometry(HALF * 2 + 0.4, CEIL - FLOOR + 0.4), unseen, 0, (CEIL + FLOOR) / 2, HALF + 0.04))
+  caster(add(root, new PlaneGeometry(HALF * 2 + 0.4, CEIL - FLOOR + 0.4), unseen, HALF + 0.04, (CEIL + FLOOR) / 2, 0, { ry: Math.PI / 2 }))
 
   // Bamboo leaves between the sun and the room. They are never drawn, only
   // their shadow: dappled light that moves across the mats.
   const goboMat = keep(new MeshBasicMaterial({ map: keep(leafShadowTexture(seed + 70)), alphaTest: 0.5, side: DoubleSide, colorWrite: false, depthWrite: false }))
   const gobo = ghost(new Mesh(keep(new PlaneGeometry(6.5, 6.5)), goboMat))
-  gobo.position.set(-HALF - 2.4, 3.3, -0.75)
+  const goboAt = new Vector3(-HALF - 2.4, 3.3, -0.75)
+  gobo.position.copy(goboAt)
   gobo.lookAt(gobo.position.clone().sub(sunDir))
   gobo.castShadow = true
   gobo.layers.set(SHADOW_ONLY)
@@ -956,15 +967,14 @@ export function buildRoom (seed: number, wind: Wind): Room {
   const shaftMat = keep(new MeshBasicMaterial({ map: keep(beamTexture()), transparent: true, opacity: 0.1, blending: AdditiveBlending, depthWrite: false, side: DoubleSide, fog: false }))
   const shaftGeo = keep(new PlaneGeometry(1, 1))
   shaftGeo.translate(0, -0.5, 0)
+  const shafts: Array<{ m: Mesh, turn: number }> = []
   for (let i = 0; i < 6; i++) {
     const m = ghost(new Mesh(shaftGeo, shaftMat))
     const z = -1.75 + i * 0.5 + rand(r, -0.1, 0.1)
     m.position.set(-HALF + 0.1, 1.45, z)
-    // Length runs down the beam, width stands upright.
-    m.quaternion.setFromUnitVectors(new Vector3(0, -1, 0), sunDir)
-    m.rotateY(Math.PI / 2 + rand(r, -0.12, 0.12))
     m.scale.set(rand(r, 2.2, 3.4), 9, 1)
     m.renderOrder = 3
+    shafts.push({ m, turn: Math.PI / 2 + rand(r, -0.12, 0.12) })
     g.add(m)
   }
 
@@ -972,11 +982,9 @@ export function buildRoom (seed: number, wind: Wind): Room {
   const dustN = 180
   const dp = new Float32Array(dustN * 3)
   const dustSeed: number[] = []
+  const dustBase: number[] = []
   for (let i = 0; i < dustN; i++) {
-    const t = r()
-    dp[i * 3] = -4.8 + sunDir.x * t * 8 + rand(r, -0.3, 0.3)
-    dp[i * 3 + 1] = 2.4 + sunDir.y * t * 8 + rand(r, -0.9, 0.9)
-    dp[i * 3 + 2] = -0.55 + sunDir.z * t * 8 + rand(r, -1.2, 1.2)
+    dustBase.push(r(), rand(r, -0.3, 0.3), rand(r, -0.9, 0.9), rand(r, -1.2, 1.2))
     dustSeed.push(r() * 100)
   }
   const dustGeo = keep(new BufferGeometry())
@@ -985,6 +993,59 @@ export function buildRoom (seed: number, wind: Wind): Room {
   const dust = ghost(new Points(dustGeo, dustMat))
   dust.frustumCulled = false
   g.add(dust)
+
+  // ------------------------------------------------------------ the sun's path
+  // The sun moves with the hour and the season (sky.ts). The shadow camera
+  // is fitted round what must be in it from wherever the sun is; the beam
+  // in the air, the dust and the bamboo's shadow follow it.
+  /** What the sun's shadow must cover: the room with its veranda and garden bench, or the whole house. */
+  const roomBox = [new Vector3(-12.4, -1.4, -7.4), new Vector3(5.2, 5.6, 8.4)]
+  const houseBox = [new Vector3(-12.4, -1.4, -7.4), new Vector3(18, 6, 10.5)]
+  let wideNow = false
+  const lightView = new Matrix4(); const corner = new Vector3(); const UPY = new Vector3(0, 1, 0)
+  const fitShadow = () => {
+    const [lo, hi] = (wideNow ? houseBox : roomBox) as [Vector3, Vector3]
+    sun.updateMatrixWorld(); sun.target.updateMatrixWorld()
+    lightView.lookAt(sun.position, sun.target.position, UPY).setPosition(sun.position).invert()
+    let x0 = Infinity; let x1 = -Infinity; let y0 = Infinity; let y1 = -Infinity; let z0 = Infinity; let z1 = -Infinity
+    for (let k = 0; k < 8; k++) {
+      corner.set(k & 1 ? hi.x : lo.x, k & 2 ? hi.y : lo.y, k & 4 ? hi.z : lo.z).applyMatrix4(lightView)
+      x0 = Math.min(x0, corner.x); x1 = Math.max(x1, corner.x); y0 = Math.min(y0, corner.y); y1 = Math.max(y1, corner.y); z0 = Math.min(z0, corner.z); z1 = Math.max(z1, corner.z)
+    }
+    sc.left = x0; sc.right = x1; sc.top = y1; sc.bottom = y0; sc.near = Math.max(0.1, -z1 - 1); sc.far = -z0 + 1
+    sc.updateProjectionMatrix()
+  }
+  /** How far the beam reaches across the mats, in units past the sill, for the shafts and the dust. */
+  let reach = 4
+  const opening = new Vector3(-HALF, 1.6, -0.5)
+  const aim = (toward: Vector3) => {
+    sunDir.copy(toward).negate()
+    sun.position.copy(sun.target.position).addScaledVector(toward, 16)
+    fitShadow()
+    // The bamboo stands about nine units out from the screens; its leaves shade the room only while the sun is behind them.
+    const flat = Math.max(1e-3, -toward.x)
+    const t = 9 / flat
+    goboAt.copy(opening).addScaledVector(toward, t)
+    gobo.visible = toward.x < -0.15 && goboAt.y < 10.5 && Math.abs(goboAt.z) < 12
+    gobo.position.copy(goboAt)
+    gobo.lookAt(goboAt.clone().sub(sunDir))
+    // Where a beam through the top of the opening lands on the floor.
+    reach = toward.x < -0.05 && toward.y > 0 ? (BEAM - FLOOR) * flat / toward.y : 0
+    for (const { m, turn } of shafts) {
+      m.quaternion.setFromUnitVectors(new Vector3(0, -1, 0), sunDir)
+      m.rotateY(turn)
+      m.position.y = BEAM - 0.4
+      m.scale.y = Math.min(9, (BEAM - FLOOR + 0.5) / Math.max(0.2, toward.y))
+    }
+    for (let i = 0; i < dustN; i++) {
+      const k = dustBase[i * 4] as number
+      dp[i * 3] = -4.8 + sunDir.x * k * 8 + (dustBase[i * 4 + 1] as number)
+      dp[i * 3 + 1] = 2.4 + sunDir.y * k * 8 + (dustBase[i * 4 + 2] as number)
+      dp[i * 3 + 2] = -0.55 + sunDir.z * k * 8 + (dustBase[i * 4 + 3] as number)
+    }
+    dustGeo.getAttribute('position').needsUpdate = true
+  }
+  aim(sunDir.clone().negate())
 
   const warm = new Color('#ff9a52'); const day = new Color('#fff0d8'); const dusk = new Color('#8fa2c8'); const white = new Color('#ffffff')
 
@@ -1036,8 +1097,33 @@ export function buildRoom (seed: number, wind: Wind): Room {
     pad,
     woods: { dark: darkWood, post: postWood, cedar }
   }
-  const wideShadow = { left: -5.9, right: 9.5, top: 11, bottom: -4.2 }
-  const roomShadow = { left: sc.left, right: sc.right, top: sc.top, bottom: sc.bottom }
+  let light = 1; let beam = 1; let byMoon = false
+  const moonCol = new Color('#9db0d8'); const coolFill = new Color('#dfe8ff'); const warmFill = new Color('#ffc890')
+  /** Everything the day's light touches, from its level and the sun's beam. */
+  const relight = () => {
+    const v = light
+    sun.intensity = byMoon ? 0.5 * beam : lerp(0.05, 3.3, v) * beam
+    if (byMoon) { sun.color.copy(moonCol) } else { sun.color.copy(warm).lerp(day, Math.min(1, v * 1.4)) }
+    // Under a grey sky the light comes from all of it.
+    hemi.intensity = lerp(0.22, 1.1, v) * (1 + 0.35 * (1 - beam) * v)
+    // After dark the table keeps a soft warm light to work by, as from a lamp behind the kneeler.
+    const dark = 1 - Math.min(1, v / 0.32)
+    fill.intensity = lerp(0.1, 0.6, v) * (1 + 0.6 * (1 - beam) * v) + dark * 0.75
+    fill.color.copy(coolFill).lerp(warmFill, dark)
+    lantern.intensity = lerp(20, 2.5, v)
+    lanternPaper.emissiveIntensity = lerp(2.6, 0.7, v)
+    for (const m of paperMats) {
+      m.emissiveIntensity = lerp(0.05, 0.95, v)
+      m.emissive.copy(dusk).lerp(white, Math.min(1, v * 1.5))
+    }
+    garden.setSun(v)
+    // The beam shows in the air only while it reaches into the room.
+    const inside = byMoon ? 0 : beam * Math.min(1, reach / 1.5) * (1 - Math.min(1, Math.max(0, reach - 9) / 6))
+    dustMat.opacity = lerp(0, 0.45, v) * inside
+    shaftMat.opacity = lerp(0, 0.085, Math.max(0, v - 0.15) / 0.85) * inside
+    blob.opacity = lerp(0.5, 0.85, v)
+    for (const s of shades) { s.mat.opacity = s.base * lerp(0.7, 1, v) }
+  }
 
   return {
     group: root,
@@ -1046,29 +1132,20 @@ export function buildRoom (seed: number, wind: Wind): Room {
     kit,
     westWall: garden.westWall,
     setShadowWide (wide: boolean) {
-      const k = wide ? wideShadow : roomShadow
-      if (sc.top === k.top) { return }
-      sc.left = k.left; sc.right = k.right; sc.top = k.top; sc.bottom = k.bottom
-      sc.updateProjectionMatrix()
+      if (wide === wideNow) { return }
+      wideNow = wide
+      fitShadow()
     },
     sun,
     blob,
     setSun (v: number) {
-      sun.intensity = lerp(0.05, 3.3, v)
-      sun.color.copy(warm).lerp(day, Math.min(1, v * 1.4))
-      hemi.intensity = lerp(0.22, 1.1, v)
-      fill.intensity = lerp(0.1, 0.6, v)
-      lantern.intensity = lerp(20, 2.5, v)
-      lanternPaper.emissiveIntensity = lerp(2.6, 0.7, v)
-      for (const m of paperMats) {
-        m.emissiveIntensity = lerp(0.05, 0.95, v)
-        m.emissive.copy(dusk).lerp(white, Math.min(1, v * 1.5))
-      }
-      garden.setSun(v)
-      dustMat.opacity = lerp(0, 0.45, v)
-      shaftMat.opacity = lerp(0, 0.085, Math.max(0, v - 0.15) / 0.85)
-      blob.opacity = lerp(0.5, 0.85, v)
-      for (const s of shades) { s.mat.opacity = s.base * lerp(0.7, 1, v) }
+      light = v
+      relight()
+    },
+    setSunDir (dir: Vector3, strength: number, moon = false) {
+      beam = strength; byMoon = moon
+      if (sunDir.dot(dir) > -0.99999) { aim(dir) }
+      relight()
     },
     setTableWood (wood: TableWood) {
       if (wood === tableWood) { return }
@@ -1109,8 +1186,8 @@ export function buildRoom (seed: number, wind: Wind): Room {
       tail.rotation.y = Math.sin(time * 1.7) * 0.9
       tail.rotation.z = Math.sin(time * 1.1 + 1) * 0.25
       // The leaves outside move, and so does their shadow.
-      gobo.position.z = -0.75 + Math.sin(time * 0.3) * 0.035
-      gobo.position.y = 3.3 + Math.sin(time * 0.23 + 2) * 0.02
+      gobo.position.z = goboAt.z + Math.sin(time * 0.3) * 0.035 * (wind.uBreeze.value as number)
+      gobo.position.y = goboAt.y + Math.sin(time * 0.23 + 2) * 0.02 * (wind.uBreeze.value as number)
       return garden.update(time, dt)
     },
     dispose () { garden.dispose(); for (const d of disposables) { d.dispose() } }

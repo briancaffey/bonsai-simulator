@@ -28,6 +28,8 @@ export interface Stand { family: Family, sort: Sort, x: number, y: number, z: nu
 export interface Forest {
   group: Group
   setSeason (season: Season): void
+  /** Snow lying on the tiers, 0..1 (see sky.ts). */
+  setSnow (amount: number): void
   setView (view: 'room' | 'out' | 'aerial'): void
   dispose (): void
 }
@@ -383,7 +385,6 @@ export function buildForest (seed: number, wind: Wind, shade: LandShade, stands:
   const c = new Color(); const c2 = new Color()
   const setSeason = (season: Season) => {
     uBare.value = BARE[season]
-    uSnow.value = season === 'winter' ? 1 : 0
     for (const m of meshes) {
       m.list.forEach((s, i) => {
         const sw = PALETTE[season][s.sort]
@@ -407,6 +408,7 @@ export function buildForest (seed: number, wind: Wind, shade: LandShade, stands:
   return {
     group: g,
     setSeason,
+    setSnow (amount: number) { uSnow.value = amount },
     setView (view) {
       for (const m of meshes) { m.mesh.count = view === 'room' ? m.nSouth : m.list.length }
     },

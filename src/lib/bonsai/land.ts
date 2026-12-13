@@ -19,6 +19,7 @@ import { buildBigTrees, type BigTrees, type Planting, type Kind } from './bigTre
 import { buildForest, type Forest, type Stand, type Sort } from './forest'
 import { buildHouseShell, type HouseShell } from './houseShell'
 import { makeLandShade } from './landShade'
+import type { SkyNow } from './sky'
 
 export interface Land {
   group: Group
@@ -30,6 +31,8 @@ export interface Land {
   /** The top of the wood at a point (the ground where there is none), leaving out the trees by the house. */
   canopy (x: number, z: number): number
   setSun (v: number): void
+  /** The sun or moon, the hour's light and the weather (sky.ts). */
+  setSky (sky: SkyNow): void
   setSeason (season: Season): void
   /** Draw more or less: 'room' when seen through the screens, 'aerial' from above. */
   setView (view: 'room' | 'out' | 'aerial'): void
@@ -270,21 +273,29 @@ export function buildLand (seed: number, wind: Wind): Land {
   // How much sun reaches the ground: the wood and the near trees cast long, soft shade across the meadow.
   const groundSun = new Float32Array(nv).fill(1)
   groundGeo.setAttribute('aSun', new BufferAttribute(groundSun, 1))
+  // Where snow can lie, and how thickly; how much is lying is a uniform the weather sets.
+  const groundLie = new Float32Array(nv)
+  groundGeo.setAttribute('aLie', new BufferAttribute(groundLie, 1))
+  const groundU = { uLie: { value: 0 } }
   const groundTex = keep(groundTexture(seed + 1))
   const groundMat = keep(new MeshLambertMaterial({ vertexColors: true, map: groundTex }))
   groundMat.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vGround;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGround = (modelMatrix * vec4(position, 1.0)).xz;')
+      .replace('#include <common>', '#include <common>\nvarying vec2 vGround;\nattribute float aLie;\nvarying float vLie;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGround = (modelMatrix * vec4(position, 1.0)).xz;\nvLie = aLie;')
+    Object.assign(shader.uniforms, groundU)
     shade.apply(shader, { wrap: 0.15, sunlit: 'aSun' })
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vGround;')
+      .replace('#include <common>', '#include <common>\nvarying vec2 vGround;\nvarying float vLie;\nuniform float uLie;')
       .replace('#include <map_fragment>', [
         // Grass at the scale of a step, and patches the size of a field: paler where it was cut, darker where not.
         'float gd = texture2D(map, vGround / 7.0).r;',
         'float patchN = lsN(vGround / 23.0) * 0.65 + lsN(vGround / 7.3 + 4.1) * 0.35;',
         'float mown = smoothstep(0.42, 0.58, patchN);',
-        'diffuseColor.rgb *= (0.8 + 0.28 * gd) * mix(0.92, 1.08, mown);'
+        'diffuseColor.rgb *= (0.8 + 0.28 * gd) * mix(0.92, 1.08, mown);',
+        // Snow: first in the open, patchy, then everywhere it can lie.
+        'float lieK = smoothstep(0.0, 0.5, uLie * vLie * (0.75 + 0.5 * patchN + 0.3 * gd) - (1.0 - uLie) * 0.25);',
+        'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.92, 0.95) * (0.92 + 0.12 * gd), lieK * 0.92);'
       ].join('\n'))
   }
   const ground = new Mesh(groundGeo, groundMat)
@@ -295,7 +306,7 @@ export function buildLand (seed: number, wind: Wind): Land {
     const p = SEASON_GROUND[season]
     const grass = new Color(p.grass); const meadow = new Color(p.meadow); const litter = new Color(p.litter); const cedarFloor = new Color(p.cedarFloor)
     const moss = new Color(p.moss); const earth = new Color(p.earth)
-    const laneC = new Color('#8a7a60'); const bed = new Color('#6a675e'); const snow = new Color('#eceff3')
+    const laneC = new Color('#8a7a60'); const bed = new Color('#6a675e')
     const nor = groundGeo.getAttribute('normal')
     for (let k = 0; k < nv; k++) {
       const [ce, br, op, la, stv, pl] = cov.subarray(k * 6, k * 6 + 6) as unknown as number[]
@@ -317,14 +328,12 @@ export function buildLand (seed: number, wind: Wind): Land {
       // Bare earth on the steepest banks.
       col.lerp(earth, smooth(0.5, 0.8, steep) * 0.4)
       col.multiplyScalar(0.94 + 0.12 * n)
-      if (season === 'winter') {
-        // Snow lies on the open ground and under the bare wood; thinly under the cedars.
-        const lie = clamp(((op as number) + (br as number) * 0.9 + (ce as number) * 0.25) * (1 - smooth(0.35, 0.7, steep)) * (0.8 + 0.3 * n))
-        col.lerp(snow, lie * 0.88)
-      }
+      // Snow lies on the open ground and under the bare wood; thinly under the cedars.
+      groundLie[k] = clamp(((op as number) + (br as number) * (season === 'winter' ? 0.9 : 0.35) + (ce as number) * 0.25) * (1 - smooth(0.35, 0.7, steep)) * (0.8 + 0.3 * n))
       groundCol[k * 3] = col.r; groundCol[k * 3 + 1] = col.g; groundCol[k * 3 + 2] = col.b
     }
     groundGeo.getAttribute('color').needsUpdate = true
+    groundGeo.getAttribute('aLie').needsUpdate = true
   }
 
   // ------------------------------------------------------------ the far ridges
@@ -395,9 +404,14 @@ export function buildLand (seed: number, wind: Wind): Land {
     uZenith: { value: new Color('#6d98c4') },
     uHorizon: { value: new Color('#c9d5dc') },
     uGlow: { value: new Color('#fff0d0') },
-    uSun: { value: shade.sunDir },
+    uSun: { value: new Vector3().copy(shade.sunDir) },
     uTime: wind.uTime,
-    uCloud: { value: 1 }
+    uCloud: { value: 0.3 },
+    uGrey: { value: 0 },
+    uGreyCol: { value: new Color('#9a9ea2') },
+    uNight: { value: 0 },
+    uMoon: { value: new Vector3(0, -1, 0) },
+    uMoonLit: { value: 0 }
   }
   const skyMat = keep(new ShaderMaterial({
     uniforms: skyU,
@@ -413,6 +427,7 @@ export function buildLand (seed: number, wind: Wind): Land {
       }`,
     fragmentShader: `
       uniform vec3 uZenith; uniform vec3 uHorizon; uniform vec3 uGlow; uniform vec3 uSun; uniform float uTime; uniform float uCloud;
+      uniform float uGrey; uniform vec3 uGreyCol; uniform float uNight; uniform vec3 uMoon; uniform float uMoonLit;
       varying vec3 vDir;
       float h21 (vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float vn (vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -424,11 +439,24 @@ export function buildLand (seed: number, wind: Wind): Land {
         vec3 c = mix(uHorizon, uZenith, pow(smoothstep(-0.02, 0.75, up), 0.6));
         float s = max(dot(d, uSun), 0.0);
         c += uGlow * (pow(s, 6.0) * 0.28 + pow(s, 64.0) * 0.5 + pow(s, 900.0) * 2.0);
-        // Cloud, drifting.
+        // Stars and the moon on a clear night.
+        float clearSky = 1.0 - max(uGrey, uCloud * 0.6);
+        if (uNight > 0.01) {
+          vec3 sp = d * 260.0; vec3 cell = floor(sp);
+          float hs = fract(sin(dot(cell, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+          float star = step(0.9972, hs) * smoothstep(0.32, 0.0, length(fract(sp) - 0.5)) * (0.4 + 0.6 * fract(hs * 97.0));
+          c += vec3(0.85, 0.9, 1.0) * star * uNight * clearSky * smoothstep(0.02, 0.25, d.y) * 1.6;
+        }
+        float md = dot(d, uMoon);
+        c += vec3(0.95, 0.93, 0.85) * smoothstep(0.99975, 0.99982, md) * uMoonLit * 1.8 + vec3(0.55, 0.6, 0.75) * pow(max(md, 0.0), 220.0) * uMoonLit * 0.25;
+        // Cloud, drifting: more of it, and lower and heavier, as the weather closes in.
         vec2 q = d.xz / max(d.y + 0.08, 0.04);
         float cl = fbm(q * 0.9 + vec2(uTime * 0.004, uTime * 0.002));
-        cl = smoothstep(0.52, 0.85, cl) * smoothstep(0.02, 0.2, d.y) * uCloud;
-        c = mix(c, mix(uHorizon, vec3(1.0), 0.6) + uGlow * pow(s, 4.0) * 0.4, cl * 0.55);
+        cl = smoothstep(0.62 - uCloud * 0.36, 0.86 - uCloud * 0.2, cl) * smoothstep(0.02, 0.2, d.y);
+        vec3 cloudCol = mix(mix(uHorizon, vec3(1.0), 0.6) + uGlow * pow(s, 4.0) * 0.4, uGreyCol * 0.8, uGrey);
+        c = mix(c, cloudCol, cl * mix(0.55, 0.9, uCloud));
+        // A closed sky: grey, a little lighter overhead.
+        c = mix(c, uGreyCol * (0.9 + 0.15 * up), uGrey);
         // Below the horizon the haze closes in.
         c = mix(c, uHorizon * 0.95, smoothstep(0.0, -0.15, d.y));
         gl_FragColor = vec4(c, 1.0);
@@ -737,28 +765,55 @@ export function buildLand (seed: number, wind: Wind): Land {
   const day = { zenith: new Color('#6f9cc8'), horizon: new Color('#cdd8e0'), glow: new Color('#fff0d0') }
   const dusk = { zenith: new Color('#6a82a6'), horizon: new Color('#eed0a8'), glow: new Color('#ffc080') }
   const night = { zenith: new Color('#0b1020'), horizon: new Color('#2a3040'), glow: new Color('#40303a') }
-  const setSun = (v: number) => {
+  const lieNow = { snow: -1, season: '' }
+  const setLight = (v: number, dir?: Vector3, w?: SkyNow['look'], wet = 0) => {
+    const grey = w?.grey ?? 0
     const a = smooth(0, 0.15, v); const b = smooth(0.15, 0.6, v)
     for (const k of ['zenith', 'horizon', 'glow'] as const) {
       col.copy(night[k]).lerp(dusk[k], a).lerp(day[k], b)
       const u = k === 'zenith' ? skyU.uZenith : k === 'horizon' ? skyU.uHorizon : skyU.uGlow
       u.value.copy(col)
     }
-    shade.setSun(v)
+    skyU.uGlow.value.multiplyScalar(1 - grey * 0.95)
+    skyU.uGrey.value = grey
+    skyU.uCloud.value = w ? Math.min(1, w.cloud) : 0.3
+    skyU.uGreyCol.value.set('#a4a8ac').multiplyScalar(lerp(0.05, 1, smooth(0, 0.7, v)))
+    shade.setSun(v, dir, w ? { grey, cloud: w.cloud, haze: w.haze, wet } : undefined)
     castShade()
     // Aerial perspective: the distance goes the colour of the sky near the horizon, a little bluer.
     fog.color.copy(skyU.uHorizon.value).lerp(skyU.uZenith.value, 0.22).multiplyScalar(0.96)
+    if (w) { fog.color.lerp(skyU.uGreyCol.value, Math.max(grey, w.haze * 0.6)) }
+    fog.density = 0.0011 * (1 + (w ? w.haze * 2 + w.mist * 3 + w.rain * 2 + w.snow * 3 : 0))
     ridgeU.uAir.value.copy(fog.color)
     ridgeU.uMist.value.copy(skyU.uHorizon.value).lerp(new Color('#ffffff'), 0.15)
-    ridgeU.uLit.value.set('#ffb070').multiplyScalar(0.12 * a * (1 - b))
-    // Mist lies thickest in the early and late light, and the low sun warms its top.
-    mistU.uOpacity.value = lerp(0.75, 0.22, b) * lerp(0.4, 1, a)
+    ridgeU.uLit.value.set('#ffb070').multiplyScalar(0.12 * a * (1 - b) * (1 - grey))
+    // Mist lies thickest in the early and late light, and the low sun warms its top; the weather adds its own.
+    mistU.uOpacity.value = Math.min(1, lerp(0.75, 0.22, b) * lerp(0.4, 1, a) + (w ? w.mist * 0.6 + w.rain * 0.2 : 0))
     mistU.uColor.value.copy(skyU.uHorizon.value).lerp(new Color('#ffffff'), 0.3)
-    mistU.uWarm.value.set('#ff9a50').multiplyScalar(0.35 * a * (1 - b))
+    if (w) { mistU.uColor.value.lerp(skyU.uGreyCol.value, grey * 0.5) }
+    mistU.uWarm.value.set('#ff9a50').multiplyScalar(0.35 * a * (1 - b) * (1 - grey))
     big.setSun(v)
     house.setSun(v)
   }
+  const setSun = (v: number) => { setLight(v) }
   setSun(1)
+  const setSky = (s: SkyNow) => {
+    // At night the moon, if it is up, lights the land faintly; otherwise the sun from below the horizon.
+    const moon = s.sunAlt < -4 && s.moonAlt > 3
+    skyU.uSun.value.copy(s.sunDir)
+    skyU.uNight.value = s.night
+    skyU.uMoon.value.copy(s.moonDir)
+    skyU.uMoonLit.value = s.moonAlt > -1 ? (0.3 + 0.7 * s.moonFull) * smooth(0.4, 1, s.night + 0.3) * (1 - s.look.grey) : 0
+    setLight(s.light + (moon ? 0.03 * s.moonFull * (1 - s.look.grey) : 0), moon ? s.moonDir : s.sunDir, s.look, s.wet)
+    if (Math.abs(s.snow - lieNow.snow) > 0.004 || season !== lieNow.season) {
+      lieNow.snow = s.snow; lieNow.season = season
+      groundU.uLie.value = s.snow
+      forest.setSnow(s.snow)
+      big.setSnow(s.snow)
+      house.setSnow(s.snow)
+      ridgeU.uRidge.value.set(season === 'autumn' ? '#4a4a3c' : '#36453c').lerp(new Color('#5a6464'), season === 'winter' ? 0.4 + 0.6 * s.snow : s.snow)
+    }
+  }
 
   return {
     group: g,
@@ -767,6 +822,7 @@ export function buildLand (seed: number, wind: Wind): Land {
     clearance,
     canopy,
     setSun,
+    setSky,
     setSeason,
     setView (next) {
       // From the room only the south can be seen.

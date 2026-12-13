@@ -6,3 +6,4 @@ test-results
 .vite
 playwright-report
 .claude/
+film-out

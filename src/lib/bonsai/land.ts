@@ -27,6 +27,8 @@ export interface Land {
   heightAt (x: number, z: number): number
   /** The lowest a camera may fly at a point: above the ground and the treetops. */
   clearance (x: number, z: number): number
+  /** The top of the wood at a point (the ground where there is none), leaving out the trees by the house. */
+  canopy (x: number, z: number): number
   setSun (v: number): void
   setSeason (season: Season): void
   /** Draw more or less: 'room' when seen through the screens, 'aerial' from above. */
@@ -42,7 +44,7 @@ const NEAR = 660
 /** Where the ground falls away behind the first of the far ridges. */
 const EDGE = 600
 /** The house, and how far from it the wood keeps its finer shapes. */
-const HX = 5; const HZ = 4; const R_FINE = 200
+const HX = 5; const HZ = 4; const R_FINE = 180
 const TAU = Math.PI * 2
 
 // ---------------------------------------------------------------- palettes
@@ -169,6 +171,16 @@ function plantWood (seed: number, nearList: Planting[]): Stand[] {
     const tall = 42 * age * rand(r, 0.95, 1.05) * Math.sqrt(s)
     out.push({ family: 'cedar', sort: 'cedar', x, y: h - 0.4, z, w: tall * rand(r, 0.24, 0.28) * Math.sqrt(s), h: tall, yaw: rand(r, 0, TAU), lean: rand(r, 0, 0.02) })
   })
+  // Where the wood meets the meadow it is a wall of low, round crowns, close together.
+  grid(8.5, 0.4, (x, z, s) => {
+    const h = heightAt(x, z)
+    const c = cover(x, z, h)
+    if (c.edge < 0.4 || r() > (c.broad - 0.2) * 1.4 * c.edge) { return }
+    const k = r()
+    const sort: Sort = k < 0.14 ? 'cherry' : k < 0.34 ? 'maple' : 'edge'
+    const w = rand(r, 9, 14) * s
+    out.push({ family: 'broad', sort, x, y: h - 0.3, z, w, h: w * rand(r, 0.85, 1.1), yaw: rand(r, 0, TAU), lean: rand(r, 0, 0.06), d: rand(r, 0.75, 1.1) })
+  })
   // Broadleaf and pine, less regular; smaller, rounder trees at the edges and by the water.
   grid(13.5, 0.42, (x, z, s) => {
     const h = heightAt(x, z)
@@ -221,7 +233,7 @@ export function buildLand (seed: number, wind: Wind): Land {
   let season: Season = 'spring'
 
   // ------------------------------------------------------------ ground
-  const N = 200
+  const N = 168
   const K = 2.9
   const nv = (N + 1) * (N + 1)
   const pos = new Float32Array(nv * 3)
@@ -253,13 +265,16 @@ export function buildLand (seed: number, wind: Wind): Land {
   groundGeo.computeVertexNormals()
   const groundCol = new Float32Array(nv * 3)
   groundGeo.setAttribute('color', new BufferAttribute(groundCol, 3))
+  // How much sun reaches the ground: the wood and the near trees cast long, soft shade across the meadow.
+  const groundSun = new Float32Array(nv).fill(1)
+  groundGeo.setAttribute('aSun', new BufferAttribute(groundSun, 1))
   const groundTex = keep(groundTexture(seed + 1))
   const groundMat = keep(new MeshLambertMaterial({ vertexColors: true, map: groundTex }))
   groundMat.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vGround;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGround = (modelMatrix * vec4(position, 1.0)).xz;')
-    shade.apply(shader, { wrap: 0.15 })
+    shade.apply(shader, { wrap: 0.15, sunlit: 'aSun' })
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vGround;')
       .replace('#include <map_fragment>', [
@@ -290,6 +305,8 @@ export function buildLand (seed: number, wind: Wind): Land {
       col.copy(meadow).lerp(grass, smooth(-0.25, 0.3, m))
       col.lerp(litter, (br as number) * 0.9)
       col.lerp(cedarFloor, ce as number)
+      // In the shade of the wood.
+      col.multiplyScalar(1 - 0.45 * clamp((ce as number) + (br as number)))
       // Inside the walls: moss and swept earth, quiet until the gardens are made.
       const inPlot = (pl as number) * (x > -5 ? 1 : 0)
       col.lerp(moss.clone().lerp(earth, smooth(-0.1, 0.25, n)), inPlot * 0.9)
@@ -533,7 +550,7 @@ export function buildLand (seed: number, wind: Wind): Land {
   streamGeo.setAttribute('uv', new Float32BufferAttribute(suv, 2))
   streamGeo.setIndex(sidx)
   streamGeo.computeVertexNormals()
-  const waterMat = keep(new MeshStandardMaterial({ color: '#33443f', roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.88, envMapIntensity: 0 }))
+  const waterMat = keep(new MeshStandardMaterial({ color: '#1c2826', roughness: 0.2, metalness: 0.1, transparent: true, opacity: 0.92, envMapIntensity: 0 }))
   waterMat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = wind.uTime
     shader.uniforms.uFlow = { value: flow }
@@ -548,7 +565,7 @@ export function buildLand (seed: number, wind: Wind): Land {
         'float fl = texture2D(uFlow, vec2(vFlow.x * 0.9, vFlow.y - uTime * 0.35)).r * texture2D(uFlow, vec2(vFlow.x * 0.6 + 0.3, vFlow.y * 0.5 - uTime * 0.22)).r;',
         'float edge = 1.0 - abs(vFlow.x * 2.0 - 1.0);',
         'float fres = pow(1.0 - abs(dot(normalize(vViewPosition), vec3(0.0, 1.0, 0.0))), 2.0);',
-        'totalEmissiveRadiance += uSky * (0.15 + 0.4 * fres) + vec3(0.8, 0.85, 0.85) * fl * 0.5;',
+        'totalEmissiveRadiance += uSky * (0.22 + 0.5 * fres) * (0.8 + 0.4 * fl) + vec3(0.9, 0.92, 0.9) * smoothstep(0.55, 0.9, fl) * 0.25;',
         'diffuseColor.a *= smoothstep(0.0, 0.35, edge);'
       ].join('\n'))
   }
@@ -565,11 +582,11 @@ export function buildLand (seed: number, wind: Wind): Land {
     // From the gate to the entrance.
     [22.6, -2.4, 0.75], [21.3, -2.9, 0.7], [20.0, -2.3, 0.75], [18.7, -2.8, 0.7]
   ]
-  const nStones = 260
+  const nStones = 150
   const stones = new InstancedMesh(stoneGeo, stoneMat, nStones + steps.length)
   const m4 = new Matrix4(); const q = new Quaternion(); const v = new Vector3(); const sc = new Vector3()
   for (let i = 0; i < nStones; i++) {
-    const s = rand(r, 120, 640)
+    const s = rand(r, 200, 560)
     const p = along(STREAM, s)
     const off = rand(r, -1, 1) * (1.2 + r() * 2.4)
     const x = p.x - p.dz * off; const z = p.z + p.dx * off
@@ -644,22 +661,54 @@ export function buildLand (seed: number, wind: Wind): Land {
   // The treetops, on a coarse grid, so the camera from above never flies into a crown.
   const CELL = 8; const CN = Math.ceil(NEAR * 2 / CELL) + 1
   const tops = new Float32Array(CN * CN).fill(-1e9)
-  const mark = (x: number, z: number, top: number, reach: number) => {
+  const wood_ = new Float32Array(CN * CN).fill(-1e9)
+  const mark = (x: number, z: number, top: number, reach: number, into = tops) => {
     const ci = Math.floor((x - CX + NEAR) / CELL); const cj = Math.floor((z - CZ + NEAR) / CELL)
     const n = Math.ceil(reach / CELL)
     for (let a = -n; a <= n; a++) {
       for (let b = -n; b <= n; b++) {
         const i = ci + a; const j = cj + b
-        if (i >= 0 && j >= 0 && i < CN && j < CN) { tops[j * CN + i] = Math.max(tops[j * CN + i] as number, top) }
+        if (i >= 0 && j >= 0 && i < CN && j < CN) { into[j * CN + i] = Math.max(into[j * CN + i] as number, top) }
       }
     }
   }
-  for (const t of nearList) { mark(t.x, t.z, t.y + t.h, t.h * 0.3) }
-  for (const t of wood) { mark(t.x, t.z, t.y + t.h, t.w * 0.5) }
+  for (const t of nearList) { mark(t.x, t.z, t.y + t.h, t.h * 0.3); mark(t.x, t.z, t.y + t.h * 0.9, t.h * 0.12, wood_) }
+  for (const t of wood) { mark(t.x, t.z, t.y + t.h, t.w * 0.5); mark(t.x, t.z, t.y + t.h, t.w * 0.3, wood_) }
   const clearance = (x: number, z: number) => {
     const i = Math.floor((x - CX + NEAR) / CELL); const j = Math.floor((z - CZ + NEAR) / CELL)
     const top = i >= 0 && j >= 0 && i < CN && j < CN ? tops[j * CN + i] as number : -1e9
     return Math.max(heightAt(x, z) + 8, top + 12)
+  }
+  const canopy = (x: number, z: number) => {
+    const i = Math.floor((x - CX + NEAR) / CELL); const j = Math.floor((z - CZ + NEAR) / CELL)
+    const top = i >= 0 && j >= 0 && i < CN && j < CN ? wood_[j * CN + i] as number : -1e9
+    return Math.max(heightAt(x, z) + 2, top)
+  }
+  // The ground's height on the same grid, for the shade the trees cast.
+  const floorGrid = new Float32Array(CN * CN)
+  for (let j = 0; j < CN; j++) {
+    for (let i = 0; i < CN; i++) { floorGrid[j * CN + i] = groundY(CX - NEAR + (i + 0.5) * CELL, CZ - NEAR + (j + 0.5) * CELL) }
+  }
+  const lastSun = new Vector3()
+  const castShade = () => {
+    const L = shade.sunDir
+    if (lastSun.distanceToSquared(L) < 0.0008) { return }
+    lastSun.copy(L)
+    const flat = Math.hypot(L.x, L.z) || 1
+    const lx = L.x / flat; const lz = L.z / flat; const rise = L.y / flat
+    for (let k = 0; k < nv; k++) {
+      const x = pos[k * 3] as number; const y = (pos[k * 3 + 1] as number) + 1; const z = pos[k * 3 + 2] as number
+      if (Math.abs(x - CX) > EDGE || Math.abs(z - CZ) > EDGE) { groundSun[k] = 1; continue }
+      let over = -1e9
+      for (let d = 6; d < 240 && y + d * rise < 140; d += 4) {
+        const i = Math.floor((x + lx * d - CX + NEAR) / CELL); const j = Math.floor((z + lz * d - CZ + NEAR) / CELL)
+        if (i < 0 || j < 0 || i >= CN || j >= CN) { break }
+        const c = j * CN + i
+        over = Math.max(over, Math.max(wood_[c] as number, floorGrid[c] as number) - (y + d * rise))
+      }
+      groundSun[k] = 1 - smooth(-10, 14, over) * 0.75
+    }
+    groundGeo.getAttribute('aSun').needsUpdate = true
   }
   const house: HouseShell = buildHouseShell(seed + 70, wind, shade)
   g.add(house.group)
@@ -679,16 +728,17 @@ export function buildLand (seed: number, wind: Wind): Land {
   setSeason('spring')
 
   const day = { zenith: new Color('#6f9cc8'), horizon: new Color('#cdd8e0'), glow: new Color('#fff0d0') }
-  const dusk = { zenith: new Color('#4a5a7a'), horizon: new Color('#e8c09a'), glow: new Color('#ffb46a') }
+  const dusk = { zenith: new Color('#6a82a6'), horizon: new Color('#eed0a8'), glow: new Color('#ffc080') }
   const night = { zenith: new Color('#0b1020'), horizon: new Color('#2a3040'), glow: new Color('#40303a') }
   const setSun = (v: number) => {
-    const a = smooth(0, 0.3, v); const b = smooth(0.2, 0.7, v)
+    const a = smooth(0, 0.15, v); const b = smooth(0.15, 0.6, v)
     for (const k of ['zenith', 'horizon', 'glow'] as const) {
       col.copy(night[k]).lerp(dusk[k], a).lerp(day[k], b)
       const u = k === 'zenith' ? skyU.uZenith : k === 'horizon' ? skyU.uHorizon : skyU.uGlow
       u.value.copy(col)
     }
     shade.setSun(v)
+    castShade()
     // Aerial perspective: the distance goes the colour of the sky near the horizon, a little bluer.
     fog.color.copy(skyU.uHorizon.value).lerp(skyU.uZenith.value, 0.22).multiplyScalar(0.96)
     ridgeU.uAir.value.copy(fog.color)
@@ -708,6 +758,7 @@ export function buildLand (seed: number, wind: Wind): Land {
     fog,
     heightAt,
     clearance,
+    canopy,
     setSun,
     setSeason,
     setView (next) {

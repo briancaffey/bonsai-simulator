@@ -16,7 +16,7 @@ export interface LandShade {
    * round, 0 for ground, more for foliage); without it the land's light is
    * only added (the house, which the room's sun already lights).
    */
-  apply (shader: WebGLProgramParametersWithUniforms, relight?: { wrap: number }): void
+  apply (shader: WebGLProgramParametersWithUniforms, relight?: { wrap: number, sunlit?: string }): void
   /** The uniforms the land's own shaders use with `LAND_GLSL`. */
   uniforms: Record<string, IUniform>
   /** Toward the land's sun, in world space. */
@@ -40,6 +40,8 @@ float landCloud (vec2 p, float t) {
 export const LAND_GLSL = `
 uniform vec3 uLandSun; uniform vec3 uSunCol; uniform vec3 uSkyCol; uniform vec3 uBounce; uniform vec3 uGold;
 uniform vec3 uHaze; uniform float uCloudAmt; uniform float uLandTime;
+/** How much of the sun reaches this point (the shade of the wood on the ground). */
+float landSunVis = 1.0;
 ${CLOUD_GLSL}
 vec3 landLight (vec3 albedo, vec3 n, vec3 p, vec3 v, float wrap, float ao) {
   float cl = landCloud(p.xz, uLandTime) * uCloudAmt;
@@ -47,9 +49,9 @@ vec3 landLight (vec3 albedo, vec3 n, vec3 p, vec3 v, float wrap, float ao) {
   float lit = max(0.0, (d + wrap) / (1.0 + wrap));
   lit = pow(lit, 1.0 + wrap);
   vec3 sky = mix(uBounce, uSkyCol, n.y * 0.5 + 0.5) * ao;
-  vec3 c = albedo * (uSunCol * lit * (1.0 - cl) + sky * (1.0 - cl * 0.25));
-  // The low sun catches the edges turned toward it.
-  float rim = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0) * smoothstep(-0.2, 0.6, dot(-v, -uLandSun) * 0.5 + d * 0.5 + 0.2);
+  vec3 c = albedo * (uSunCol * lit * (1.0 - cl) * landSunVis + sky * (1.0 - cl * 0.25));
+  // The low sun catches the edges turned toward it, most when it is behind them.
+  float rim = landSunVis * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0) * max(d, 0.0) * (0.3 + 0.7 * smoothstep(-0.3, 0.7, -dot(v, uLandSun)));
   c += mix(albedo, vec3(1.0), 0.3) * uGold * rim * (1.0 - cl);
   return c;
 }
@@ -77,15 +79,17 @@ export function makeLandShade (wind: Wind): LandShade {
     sunDir,
     apply (shader, relight) {
       Object.assign(shader.uniforms, u)
+      const sunlit = relight?.sunlit
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vLandW;')
-        .replace('#include <fog_vertex>', '#include <fog_vertex>\nvLandW = (inverse(viewMatrix) * mvPosition).xyz;')
+        .replace('#include <common>', '#include <common>\nvarying vec3 vLandW;' + (sunlit ? `\nattribute float ${sunlit};\nvarying float vLandSun;` : ''))
+        .replace('#include <fog_vertex>', '#include <fog_vertex>\nvLandW = (inverse(viewMatrix) * mvPosition).xyz;' + (sunlit ? `\nvLandSun = ${sunlit};` : ''))
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vLandW;\n' + LAND_GLSL)
+        .replace('#include <common>', '#include <common>\nvarying vec3 vLandW;\n' + (sunlit ? 'varying float vLandSun;\n' : '') + LAND_GLSL)
         .replace('#include <opaque_fragment>', [
           '{',
           '  vec3 lsV = normalize(cameraPosition - vLandW);',
           '  vec3 lsN_ = normalize((vec4(normal, 0.0) * viewMatrix).xyz);',
+          sunlit ? '  landSunVis = vLandSun;' : '',
           relight
             ? `  outgoingLight = landLight(diffuseColor.rgb, lsN_, vLandW, lsV, ${relight.wrap.toFixed(2)}, 1.0) + totalEmissiveRadiance;`
             : [
@@ -102,17 +106,17 @@ export function makeLandShade (wind: Wind): LandShade {
     setSun (v: number) {
       // Noon-ish at 0.75 and over: the sun at about 40 degrees from the south-west.
       // Toward evening it sinks and swings west, and goes gold.
-      const day = smooth(0.08, 0.7, v)
-      const el = lerp(3, 40, day) * Math.PI / 180
-      const az = lerp(255, 225, day) * Math.PI / 180
+      const day = smooth(0.04, 0.7, v)
+      const el = lerp(4, 40, day) * Math.PI / 180
+      const az = lerp(292, 225, day) * Math.PI / 180
       // Compass bearing from north (+x) through east (-z): south is 180, west 270.
       sunDir.set(Math.cos(az) * Math.cos(el), Math.sin(el), -Math.sin(az) * Math.cos(el)).normalize()
       const gold = smooth(0.04, 0.14, v) * (1 - smooth(0.3, 0.55, v))
       const up = smooth(0.0, 0.2, v)
-      u.uSunCol.value.set('#fff4e2').lerp(new Color('#ffb070'), gold * 0.8).multiplyScalar(lerp(0.05, 1.2, up) * lerp(0.8, 1, day))
-      u.uSkyCol.value.set('#a8bcd4').lerp(new Color('#8a96b8'), gold * 0.6).multiplyScalar(lerp(0.06, 0.62, up))
-      u.uBounce.value.set('#7a7458').multiplyScalar(lerp(0.03, 0.3, up))
-      u.uGold.value.set('#ffa860').multiplyScalar(gold * 0.9)
+      u.uSunCol.value.set('#fff4e2').lerp(new Color('#ffc080'), gold * 0.55).multiplyScalar(lerp(0.05, 1.6, up) * lerp(0.8, 1, day))
+      u.uSkyCol.value.set('#a8bcd4').lerp(new Color('#8a96b8'), gold * 0.6).multiplyScalar(lerp(0.06, 0.7, up))
+      u.uBounce.value.set('#7a7458').multiplyScalar(lerp(0.03, 0.34, up))
+      u.uGold.value.set('#ffb070').multiplyScalar(gold * 0.7)
       u.uHaze.value.set('#b4c2cc').lerp(new Color('#d8b898'), gold * 0.6).multiplyScalar(lerp(0.08, 1, up))
       u.uCloudAmt.value = lerp(0.1, 0.26, smooth(0.15, 0.6, v))
     }

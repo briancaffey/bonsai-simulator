@@ -2411,10 +2411,10 @@ export class BonsaiGame {
       // Over the wooded hills, rise until the line to the house clears the treetops between.
       const c = this.aerialTarget
       const flat = Math.hypot(c.x - p.x, c.z - p.z)
-      // Close round the house its own trees may overlap it a little: that is how it sits in its wood.
-      const last = Math.min(0.55, 1 - 60 / Math.max(flat, 60))
-      for (let t = 0.1; t <= last; t += 0.1) {
-        const top = land.clearance(lerp(p.x, c.x, t), lerp(p.z, c.z, t)) - 6
+      // The house's own trees may overlap it a little: that is how it sits among them.
+      const last = 1 - 30 / Math.max(flat, 60)
+      for (let t = 0.1; t <= last; t += 0.05) {
+        const top = land.canopy(lerp(p.x, c.x, t), lerp(p.z, c.z, t)) + 2
         low = Math.max(low, (top - c.y * t) / (1 - t))
       }
     }

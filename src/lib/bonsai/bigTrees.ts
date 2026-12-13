@@ -322,7 +322,7 @@ function grow (t: Planting, r: Rng, into: Grown) {
     const L = (pts[from] as Vector3).distanceTo(end) + cardS * 0.5
     const rad = clamp(L * 0.5, cardS * 0.7, cardS * 2.4)
     const c = end.clone().add(new Vector3(0, rad * (k.flat ?? 0.75) * 0.35, 0))
-    const n = Math.round((5 + 9 * (rad / cardS) * (rad / cardS)) * k.density)
+    const n = Math.round((5 + 9 * (rad / cardS) * (rad / cardS)) * k.density * 0.85)
     const d = new Vector3()
     for (let m = 0; m < n; m++) {
       d.set(rand(r, -1, 1), rand(r, -1, 1), rand(r, -1, 1))

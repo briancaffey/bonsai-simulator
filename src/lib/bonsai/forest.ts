@@ -159,7 +159,7 @@ function pineShape (seed: number): BufferGeometry {
   for (let i = 0; i < 3; i++) {
     const a = i / 3 * TAU + rand(r, -0.4, 0.4)
     const d = i === 0 ? 0.02 : rand(r, 0.12, 0.2)
-    lobe(p, new Vector3(Math.cos(a) * d, rand(r, 0.74, 0.9), Math.sin(a) * d), rand(r, 0.22, 0.3), rand(r, 0.07, 0.1), 7, 4, seed + i * 3, 0.6, 0.25)
+    lobe(p, new Vector3(Math.cos(a) * d, rand(r, 0.74, 0.9), Math.sin(a) * d), rand(r, 0.22, 0.3), rand(r, 0.07, 0.1), 7, 3, seed + i * 3, 0.6, 0.25)
   }
   return finish(p)
 }

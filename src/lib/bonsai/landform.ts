@@ -107,7 +107,7 @@ function valley (x: number, z: number): { u: number, v: number } {
  * close behind (north and east) and the views south and west run out over
  * open ground to wooded slopes in the haze; then a broad strip down the valley.
  */
-const HEAD_R = 115; const HEAD_U = 75
+const HEAD_R = 128; const HEAD_U = 88
 const floorHalf = (u: number) => HEAD_R + 15 * smooth(HEAD_U, 400, u)
 /** The floor's height: level at the house, then a gentle fall, a little higher toward its sides. */
 const floorAt = (u: number, v: number) => SHELF - 0.03 * Math.max(0, u - 28) - 0.016 * Math.max(0, u - 220) + 0.03 * Math.max(0, Math.abs(v) - 20)
@@ -159,9 +159,11 @@ function smin (a: number, b: number, k: number) {
 function natural (x: number, z: number): number {
   const { u, v } = valley(x, z)
   const e = outside(u, v)
-  // Spurs and hollows on the hillsides, and smaller swells everywhere.
+  // Spurs and hollows on the hillsides, and smaller swells everywhere. The
+  // hills behind the house stand higher than the valley's sides.
   const spur = fbm3(x / 170, 0.5, z / 170, 3, SEED)
-  let h = floorAt(Math.max(u, HEAD), v) + rise(e) * (1 + 0.3 * spur) + 2.6 * fbm3(x / 36, 1.5, z / 36, 3, SEED + 3) * smooth(4, 40, e)
+  const back = clamp((HEAD_U - u) / Math.max(1, Math.hypot(u - HEAD_U, v)))
+  let h = floorAt(Math.max(u, HEAD), v) + rise(e) * (1 + 0.3 * spur) * lerp(0.7, 1, smooth(0.2, 0.8, back)) + 2.6 * fbm3(x / 36, 1.5, z / 36, 3, SEED + 3) * smooth(4, 40, e)
   // Lower ridges across the mouth of the valley, with a gap where the stream goes through.
   const mouth = Math.exp(-Math.pow((u - 560) / 75, 2)) * (1 - 0.75 * Math.exp(-Math.pow(v / 70, 2)))
   h += 40 * mouth * (0.8 + 0.4 * fbm3(x / 120, 4, z / 120, 2, SEED + 5))
@@ -248,7 +250,7 @@ export function cover (x: number, z: number, h: number): Cover {
   const stream = 1 - smooth(2.2, 4.5, st.d)
   // The floor is meadow, its edge ragged; the wood comes a little way down onto it here and there.
   const ragged = 12 * fbm3(x / 70, 2.2, z / 70, 3, SEED + 4)
-  const meadow = 1 - smooth(2, 12, e + ragged)
+  const meadow = 1 - smooth(4, 9, e + ragged * smooth(0, 10, e))
   // The grass round the house, and the lane and stream only as wide as they are.
   const clear = Math.max(1 - smooth(22, 40, out), meadow, 1 - smooth(1.4, 2.6, ln.d), 1 - smooth(1.8, 3.4, st.d))
   const wood = 1 - clear
@@ -257,7 +259,7 @@ export function cover (x: number, z: number, h: number): Cover {
   const slope = smooth(30, 70, e) * (1 - smooth(42, 60, h))
   const cedar = wood * parcel(x, z) * slope
   // Smaller, rounder trees where the wood meets the meadow, and along the water.
-  const edge = Math.max((1 - smooth(8, 26, e + ragged)) * wood, (1 - smooth(5, 14, st.d)) * smooth(3, 5, st.d) * smooth(-40, 10, u) * 0.6)
+  const edge = Math.max((1 - smooth(8, 26, e + ragged * smooth(0, 10, e))) * wood, (1 - smooth(5, 14, st.d)) * smooth(3, 5, st.d) * smooth(-40, 10, u) * 0.6)
   void h
   return { cedar, broad: wood - cedar, edge, open: clear, lane, stream, plot }
 }

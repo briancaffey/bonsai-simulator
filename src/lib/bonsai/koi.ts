@@ -39,6 +39,8 @@ export interface PondShape {
   shade: { x: number, z: number }
   /** Stones standing in the water, to swim round. */
   piers: Array<{ x: number, z: number, r: number }>
+  /** Points in the narrows a fish passes through to get from one part of the pond to another. */
+  ways: Array<{ x: number, z: number }>
 }
 
 export interface Koi {
@@ -295,6 +297,25 @@ export function buildKoi (shape: PondShape, mats: Outdoor, keep: <T extends { di
     return [gx / l, gz / l] as const
   }
   let now = 0
+  /** Whether a fish could swim straight from one point to another without touching the bank. */
+  const open = (ax: number, az: number, bx: number, bz: number) => {
+    const n = Math.ceil(Math.hypot(bx - ax, bz - az) / 0.35)
+    for (let i = 1; i < n; i++) { if (shape.sdf(ax + (bx - ax) * i / n, az + (bz - az) * i / n) > -0.2) { return false } }
+    return true
+  }
+  /** Where to head for to reach a point: straight there if the way is open, or else by the narrows. */
+  const toward = (f: Fish, x: number, z: number): [number, number] => {
+    if (open(f.x, f.z, x, z)) { return [x, z] }
+    // A fish already in the narrows goes on; the bank steers it round the last bend.
+    let best: [number, number] = [x, z]; let bd = Infinity
+    for (const w of shape.ways) {
+      const here = Math.hypot(w.x - f.x, w.z - f.z)
+      if (here < 1.0) { return [x, z] }
+      const d = here + Math.hypot(x - w.x, z - w.z) + (open(f.x, f.z, w.x, w.z) ? 0 : 20)
+      if (d < bd) { bd = d; best = [w.x, w.z] }
+    }
+    return best
+  }
 
   return {
     mesh,
@@ -346,8 +367,9 @@ export function buildKoi (shape: PondShape, mats: Outdoor, keep: <T extends { di
             f.mode = 'linger'; f.timer = rand(r, 12, 30) * (cold ? 0.5 : 1)
           } else {
             f.cx = best.x; f.cz = best.z
-            const dx = best.x - f.x; const dz = best.z - f.z
-            wx = dx / (bd || 1) * 2.2 + fx * 0.4; wz = dz / (bd || 1) * 2.2 + fz * 0.4
+            const [tx, tz] = toward(f, best.x, best.z)
+            const dx = tx - f.x; const dz = tz - f.z; const td = Math.hypot(dx, dz) || 1
+            wx = dx / td * 2.2 + fx * 0.4; wz = dz / td * 2.2 + fz * 0.4
             want = (cold ? 0.18 : 0.5) * smooth(0.1, 1.2, bd) + 0.08
             goal = bd < 1.4 ? 0.035 : 0.15
             const mx = f.x + fx * f.size * 0.45; const mz = f.z + fz * f.size * 0.45
@@ -362,14 +384,15 @@ export function buildKoi (shape: PondShape, mats: Outdoor, keep: <T extends { di
         if (f.mode === 'linger') {
           // Milling about over where the food was, slowly losing interest.
           const a = time * 0.4 + f.seed
-          const tx = f.cx + Math.cos(a) * 0.9; const tz = f.cz + Math.sin(a) * 0.9
+          const [tx, tz] = toward(f, f.cx + Math.cos(a) * 0.9, f.cz + Math.sin(a) * 0.9)
           const dx = tx - f.x; const dz = tz - f.z; const d = Math.hypot(dx, dz) || 1
           wx = fx + dx / d * 1.2; wz = fz + dz / d * 1.2
           want = 0.16; goal = 0.12
           if (f.timer < 0) { f.mode = 'cruise'; f.timer = rand(r, 10, 30); goal = rand(r, 0.25, 0.55) }
         } else if (f.mode === 'rest') {
           // Under the bridge, in its shade, nearly still.
-          const dx = shape.shade.x + Math.sin(f.seed) * 0.5 - f.x; const dz = shape.shade.z + Math.cos(f.seed) * 0.6 - f.z; const d = Math.hypot(dx, dz)
+          const [tx, tz] = toward(f, shape.shade.x + Math.sin(f.seed) * 0.5, shape.shade.z + Math.cos(f.seed) * 0.6)
+          const dx = tx - f.x; const dz = tz - f.z; const d = Math.hypot(dx, dz)
           if (d > 0.4) { wx = fx + dx / d * 1.5; wz = fz + dz / d * 1.5; want = 0.14 } else { want = 0.025 }
           goal = 0.5
           if (f.timer < 0) { f.mode = 'cruise'; f.timer = rand(r, 15, 45) }
@@ -405,7 +428,7 @@ export function buildKoi (shape: PondShape, mats: Outdoor, keep: <T extends { di
         }
         for (const pr of shape.piers) {
           const dx = ax - pr.x; const dz = az - pr.z; const d = Math.hypot(dx, dz)
-          if (d < pr.r + 0.5) { wx += dx / (d || 1) * 1.5; wz += dz / (d || 1) * 1.5 }
+          if (d < pr.r + 0.3) { wx += dx / (d || 1) * 1.5; wz += dz / (d || 1) * 1.5 }
         }
         // And off one another.
         for (const o of fish) {
@@ -422,7 +445,7 @@ export function buildKoi (shape: PondShape, mats: Outdoor, keep: <T extends { di
         f.bend += (-rate * 0.22 - f.bend) * Math.min(1, dt * 4)
         f.speed += (want - f.speed) * Math.min(1, dt * (want > f.speed ? 0.9 : 0.6))
         const nx = f.x + Math.sin(f.yaw) * f.speed * dt; const nz = f.z + Math.cos(f.yaw) * f.speed * dt
-        if (shape.sdf(nx, nz) < -0.22 - f.size * 0.12) { f.x = nx; f.z = nz } else { f.speed *= 0.9 }
+        if (shape.sdf(nx, nz) < -0.15 - f.size * 0.08) { f.x = nx; f.z = nz } else { f.speed *= 0.9 }
         // Up and down, slowly; never into the mud.
         goal = Math.min(goal, Math.max(0.03, shape.depth(f.x, f.z) - 0.1 * f.size))
         f.depth += (goal - f.depth) * Math.min(1, dt * 0.7)

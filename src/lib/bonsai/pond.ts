@@ -56,7 +56,7 @@ export const WATER_Y = GY - 0.17
 /** The lobes of the pond, as ellipses joined smoothly (`k` is how softly each joins the ones before). */
 const LOBES = [
   { x: 7.0, z: 13.7, rx: 4.2, rz: 3.7, k: 0 },
-  { x: -0.5, z: 14.5, rx: 3.4, rz: 3.2, k: 0.8 },
+  { x: -0.5, z: 14.5, rx: 3.4, rz: 3.2, k: 1.8 },
   { x: 10.0, z: 17.1, rx: 1.8, rz: 1.2, k: 1.0 }
 ] as const
 /** The pebble beach, on the near shore of the smaller lobe, where the shoe stone's path comes down to the water. */
@@ -120,7 +120,7 @@ const SLABS = [
 ]
 const SLAB_T = 0.24
 const SLAB_TOP = GY + 0.11
-const PIER = { x: 2.76, z: 14.5, r: 0.55 }
+const PIER = { x: 2.76, z: 14.5, r: 0.42 }
 
 /** The snow-viewing lantern, its front feet at the water's edge on the far shore. */
 export const LANTERN_W = { x: 5.35, z: 17.45 }
@@ -139,7 +139,7 @@ const ROCKS: ReadonlyArray<{ x: number, z: number, s: number, h: number, flat?: 
   // The lantern's: one tall behind it to the right, one flat before it to the left.
   { x: 6.35, z: 17.75, s: 0.62, h: 1.15, yaw: 1.2 }, { x: 4.35, z: 17.25, s: 0.46, h: 0.34, flat: true }, { x: 7.0, z: 18.5, s: 0.36, h: 0.5 },
   // Where the bridge comes ashore, either end.
-  { x: 3.85, z: 12.3, s: 0.52, h: 0.55 }, { x: 2.05, z: 12.6, s: 0.38, h: 0.42 },
+  { x: 3.75, z: 11.55, s: 0.52, h: 0.55 }, { x: 1.95, z: 12.35, s: 0.38, h: 0.42 },
   { x: 1.75, z: 16.6, s: 0.55, h: 0.62 }, { x: 3.25, z: 16.9, s: 0.36, h: 0.4, flat: true }, { x: 1.2, z: 17.25, s: 0.3, h: 0.36 },
   // Across the water from the veranda, the main group: one tall standing stone and four round it.
   { x: -1.55, z: 18.1, s: 0.5, h: 2.1, yaw: 0.3 }, { x: -0.65, z: 17.85, s: 0.74, h: 0.78 }, { x: -2.6, z: 17.8, s: 0.5, h: 0.52 },
@@ -266,7 +266,7 @@ export interface WestGarden {
 
 export function buildWestGarden (kit: HouseKit): WestGarden {
   const g = new Group()
-  g.userData.info = 'ike'
+  g.userData.info = 'niwa'
   const disposables: Array<{ dispose(): void }> = []
   const keep = <T extends { dispose(): void }>(x: T): T => { disposables.push(x); return x }
   const r: Rng = makeRng(kit.seed + 500)
@@ -315,7 +315,7 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
   // One sheet of moss over the whole garden, hollowed for the pond, raised
   // for the pine; under the water it is mud, darker the deeper, and pebbles
   // at the beach. The grit texture is blended in where the ground is bare.
-  const ground = part('koke')
+  const ground = part('moss')
   const xs: number[] = []; const zs: number[] = []
   for (let x = WEST_WALL.x0 - 0.15; x <= WEST_WALL.x1 + 0.12; x += 0.25) { xs.push(x) }
   for (let z = 5.0; z <= WEST_WALL.z1 + 0.12; z += 0.25) { zs.push(z) }
@@ -689,10 +689,10 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
   wu.uFall.value.set(stream.position.x, stream.position.z, 1)
 
   // ------------------------------------------------------------ planting
-  const plants = part('niwaki')
+  const plants = part('niwa')
   // Moss in cushions, deep under where the trees will stand and against stones.
-  const cushionMat = out.mat({ ...tiled(moss, 1.5), color: '#9fb486', roughness: 0.95, normalScale: new Vector2(1.8, 1.8) }, 0.12, 'cushion', { snow: true })
-  const cushions = batch(keep(planar(lump(3, 0.07, kit.seed + 550))), cushionMat, 'koke')
+  const cushionMat = out.mat({ ...tiled(moss, 1.5), color: '#ffffff', roughness: 0.95, normalScale: new Vector2(1.5, 1.5) }, 0.12, 'cushion', { snow: true })
+  const cushions = batch(keep(planar(lump(3, 0.07, kit.seed + 550))), cushionMat, 'moss')
   const cushionAt: Array<[number, number, number]> = [
     [MAPLE.x - 0.6, MAPLE.z + 0.5, 1.1], [MAPLE.x + 0.7, MAPLE.z - 0.2, 0.8], [MAPLE.x + 0.1, MAPLE.z + 1.4, 0.7],
     [PLUM.x + 0.3, PLUM.z + 0.4, 0.9], [PLUM.x - 0.7, PLUM.z - 0.1, 0.6],
@@ -701,7 +701,7 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
   ]
   for (const [x, z, rad] of cushionAt) {
     const h = (0.1 + 0.05 * rad)
-    cushions.at(x, groundY(x, z) - h * 0.45, z, rad, h, rad * rand(r, 0.75, 1), rand(r, 0, TAU), col.setHSL(rand(r, 0.25, 0.29), rand(r, 0.3, 0.45), rand(r, 0.5, 0.66)))
+    cushions.at(x, groundY(x, z) - h * 0.45, z, rad, h, rad * rand(r, 0.75, 1), rand(r, 0, TAU), col.setHSL(rand(r, 0.2, 0.25), rand(r, 0.2, 0.3), rand(r, 0.82, 0.92)))
   }
   cushions.build(plants)
 
@@ -779,6 +779,14 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
   }
   const leafBatch = batch(keep(swordGeo), grassMat, 'shobu')
   const flowerParts: Part[] = []
+  /** One colour over a whole part, so stems and petals share one mesh. */
+  const tint = (geo: BufferGeometry, hex: string) => {
+    const c = new Color(hex); const n = geo.getAttribute('position').count
+    const a = new Float32Array(n * 3)
+    for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b }
+    geo.setAttribute('color', new Float32BufferAttribute(a, 3))
+    return geo
+  }
   for (let f = 0; f < 6; f++) {
     const fx = IRIS.x + rand(r, -0.55, 0.55); const fz = IRIS.z + rand(r, -0.4, 0.4)
     const fan = rand(r, 0, Math.PI)
@@ -791,21 +799,21 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
     // A flower on a stem: three broad falls hanging out and down, three small standards upright.
     const fx = IRIS.x + rand(r, -0.6, 0.6); const fz = IRIS.z + rand(r, -0.45, 0.45); const fy = WATER_Y + rand(r, 1.6, 2.1)
     const yaw = rand(r, 0, TAU)
-    flowerParts.push({ geo: new CylinderGeometry(0.012, 0.014, fy - WATER_Y, 5), m: at(fx, (fy + WATER_Y) / 2, fz) })
+    flowerParts.push({ geo: tint(new CylinderGeometry(0.008, 0.011, fy - WATER_Y, 5), '#4f6a2e'), m: at(fx, (fy + WATER_Y) / 2, fz) })
     for (let k = 0; k < 3; k++) {
-      const fall = new PlaneGeometry(0.16, 0.24, 1, 2)
+      const fall = new PlaneGeometry(0.11, 0.2, 1, 2)
       fall.translate(0, 0.12, 0)
       const pa = fall.getAttribute('position')
       for (let i = 0; i < pa.count; i++) { const t = pa.getY(i) / 0.24; pa.setZ(i, t * t * 0.08) }
       fall.computeVertexNormals()
-      flowerParts.push({ geo: fall, m: at(fx, fy, fz, yaw + k * TAU / 3, 1.15) })
+      flowerParts.push({ geo: tint(fall, '#5b3f92'), m: at(fx, fy, fz, yaw + k * TAU / 3, 1.15) })
       const std = new PlaneGeometry(0.07, 0.14)
       std.translate(0, 0.07, 0)
-      flowerParts.push({ geo: std, m: at(fx, fy, fz, yaw + k * TAU / 3 + Math.PI / 3, -0.25) })
+      flowerParts.push({ geo: tint(std, '#6e52a8'), m: at(fx, fy, fz, yaw + k * TAU / 3 + Math.PI / 3, -0.25) })
     }
   }
   leafBatch.build(iris)
-  const flowerMat = out.mat({ color: '#5b3f92', roughness: 0.6, side: DoubleSide }, 0.2, 'irisflower')
+  const flowerMat = out.mat({ vertexColors: true, roughness: 0.6, side: DoubleSide }, 0.2, 'irisflower')
   const irisFlowers = mesh(merge(flowerParts), flowerMat, iris, 'shobu')
 
   // Azaleas clipped into low mounds, as in the dry garden; they flower in spring.
@@ -954,7 +962,7 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
 
   // ------------------------------------------------------------ the koi
   const sounds: Array<{ amount: number, x: number, z: number }> = []
-  const koi = buildKoi({ sdf: pondSdf, depth: pondDepth, waterY: WATER_Y, shade: { x: PIER.x - 0.1, z: PIER.z + 0.1 }, piers: [PIER] }, out, keep, {
+  const koi = buildKoi({ sdf: pondSdf, depth: pondDepth, waterY: WATER_Y, shade: { x: PIER.x - 0.1, z: PIER.z + 0.1 }, piers: [PIER], ways: [{ x: 2.8, z: 13.35 }, { x: 2.7, z: 15.55 }] }, out, keep, {
     ring,
     plop: (amount, x, z) => { if (sounds.length < 12) { sounds.push({ amount, x, z }) } }
   }, kit.seed + 570)
@@ -972,7 +980,7 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
     wu.uCalm.value = next === 'winter' ? 0.25 : 1
     // The moss and the green things by season: fresh, deep, yellowing, dull.
     const tint = { spring: '#ffffff', summer: '#e4f0d8', autumn: '#f0e2b8', winter: '#c9c4a6' }[next]
-    mossMat.color.set(tint); cushionMat.color.set('#9fb486').multiply(new Color(tint))
+    mossMat.color.set(tint); cushionMat.color.set(tint)
     fernMat.color.set(next === 'autumn' ? '#e8c27a' : next === 'winter' ? '#9a7a52' : '#ffffff')
     grassMat.color.set(next === 'autumn' ? '#d8c27e' : next === 'winter' ? '#b19a6c' : '#ffffff')
     fernMesh.visible = true; sedgeMesh.visible = true

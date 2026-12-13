@@ -106,7 +106,7 @@ export const GARDEN_FLOORS: ReadonlyArray<{ x: number, z: number, r: number, sur
 ]
 
 /**
- * The plot wall round the west garden (until the pond garden is made): on
+ * The plot wall round the west garden, the pond garden (pond.ts): on
  * from the back wall of the dry garden to the far end of the plot at `z1`,
  * along it, and back to the house along the north side at `x1`.
  */
@@ -727,8 +727,8 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
   }
   place(26, WALL_X - 3.2, WALL_X - 1.1, -12.5, 11.5)
   place(34, WALL_X - 8, WALL_X - 3.2, -13, 12)
+  // Beyond the side wall at Z0; beyond the one at Z1 is the pond garden (pond.ts), with no bamboo in it.
   place(8, WALL_X - 1, E - 0.5, Z0 - 4, Z0 - 1.2)
-  place(8, WALL_X - 1, E - 0.5, Z1 + 1.2, Z1 + 4)
   const nNear = 26
   const near = keep(new InstancedMesh(keep(culm(8, true)), culmMat, stems.length - 34))
   const far = keep(new InstancedMesh(keep(culm(5, false)), culmMat, 34))

@@ -277,7 +277,8 @@ class Load {
     this.mesh.castShadow = false
     this.mesh.receiveShadow = true
     this.mesh.frustumCulled = false
-    this.mesh.raycast = () => {}
+    // Right-click it and it says what it is: snow held on the pine (things.ts).
+    this.mesh.userData.info = 'yukimochi'
     this.mesh.name = 'treeSnow'
     space.add(this.mesh)
   }

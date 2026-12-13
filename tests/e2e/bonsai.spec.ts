@@ -363,7 +363,81 @@ test('a tree is picked up on foot, set down in the alcove, sent to the garden be
     await expect.poll(() => where(id)).toBe('toko')
     await expect.poll(() => where(shelved)).toBe('bench')
     const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('bonsai-garden-v2') ?? '{}') as { v?: number })
-    expect(saved.v).toBe(3)
+    expect(saved.v).toBe(4)
   })
+  expect(errors).toEqual([])
+})
+
+type Sky = {
+  state: { weather: string, hour: number, trees: Array<{ id: number, species: string, where: string }> }
+  sendTree(id: number, place: string): void
+  debug: {
+    sky(o: { day?: number, hour?: number, weather?: string, snow?: number }): { target: string, look: { rain: number, snow: number } }
+    treeSnow(id: number, amount?: number): { caps: number, landed: number, amount: number } | null
+    lookAt(id: number, dist: number): unknown
+  }
+}
+
+test('the weather is chosen in the Care menu, and is still chosen after a reload', async ({ page }) => {
+  test.skip(!!process.env.CI, 'needs a real graphics card')
+  test.setTimeout(120_000)
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.goto('./?notour')
+  const webgl = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl2'))
+  test.skip(!webgl, 'no WebGL here')
+  await expect(page.getByTestId('bonsai-water')).toBeVisible({ timeout: 90_000 })
+  const weather = () => page.evaluate(() => (window as unknown as { __bonsai: Sky }).__bonsai.state.weather)
+  const rain = () => page.evaluate(() => (window as unknown as { __bonsai: Sky }).__bonsai.debug.sky({}).look.rain)
+
+  await page.getByTestId('bonsai-care').click()
+  await expect(page.getByTestId('bonsai-weather-auto')).toHaveClass(/seg--on/)
+  await page.getByTestId('bonsai-weather-rain').click()
+  await expect.poll(weather).toBe('rain')
+  await expect(page.getByTestId('bonsai-weather-rain')).toHaveClass(/seg--on/)
+  // It comes on over a while, not at once; the debug hook settles it.
+  await expect.poll(rain).toBeGreaterThan(0.5)
+  // The hour moves the sun.
+  await page.getByTestId('bonsai-hour').fill('17')
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __bonsai: Sky }).__bonsai.state.hour)).toBe(17)
+  // The ? beside it tells of the season's weather.
+  await page.getByTestId('bonsai-weather-about').click()
+  await expect(page.getByTestId('bonsai-about')).toBeVisible()
+
+  await page.waitForTimeout(1500)
+  await page.reload()
+  await expect(page.getByTestId('bonsai-water')).toBeVisible({ timeout: 90_000 })
+  await expect.poll(weather).toBe('rain')
+  expect(errors).toEqual([])
+})
+
+test('snow settles on a tree standing out on the bench, and not on one indoors', async ({ page }) => {
+  test.skip(!!process.env.CI, 'needs a real graphics card')
+  test.setTimeout(120_000)
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.goto('./?notour')
+  const webgl = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl2'))
+  test.skip(!webgl, 'no WebGL here')
+  await expect(page.getByTestId('bonsai-water')).toBeVisible({ timeout: 90_000 })
+  const ids = await page.evaluate(() => {
+    const g = (window as unknown as { __bonsai: Sky }).__bonsai
+    const pine = g.state.trees.find(t => t.species === 'pine')
+    const other = g.state.trees.find(t => t.where === 'table' && t !== pine)
+    return { pine: pine?.id ?? -1, inside: other?.id ?? -1 }
+  })
+  expect(ids.pine).toBeGreaterThan(-1)
+  await page.evaluate(id => (window as unknown as { __bonsai: Sky }).__bonsai.sendTree(id, 'bench'), ids.pine)
+  await expect.poll(() => page.evaluate(id => (window as unknown as { __bonsai: Sky }).__bonsai.state.trees.find(t => t.id === id)?.where, ids.pine)).toBe('bench')
+  // Winter, snowing; look at the pine.
+  await page.evaluate(id => { const g = (window as unknown as { __bonsai: Sky }).__bonsai; g.debug.sky({ day: 100, hour: 11, weather: 'snow' }); g.debug.lookAt(id, 2.4) }, ids.pine)
+  const snowOn = (id: number) => page.evaluate(i => (window as unknown as { __bonsai: Sky }).__bonsai.debug.treeSnow(i), id)
+  // Caps appear and grow in number as it falls, and flakes are seen landing.
+  await expect.poll(async () => (await snowOn(ids.pine))?.caps ?? 0, { timeout: 30_000 }).toBeGreaterThan(0)
+  const first = (await snowOn(ids.pine))?.caps ?? 0
+  await expect.poll(async () => (await snowOn(ids.pine))?.caps ?? 0, { timeout: 40_000 }).toBeGreaterThan(first + 50)
+  expect((await snowOn(ids.pine))?.landed ?? 0).toBeGreaterThan(0)
+  // The tree on the table, indoors, has none.
+  expect((await snowOn(ids.inside))?.caps ?? 0).toBe(0)
   expect(errors).toEqual([])
 })

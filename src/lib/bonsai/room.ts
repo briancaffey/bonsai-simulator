@@ -461,6 +461,8 @@ export function buildRoom (seed: number, wind: Wind): Room {
   eaveGroup.position.set(-HALF - 1.5, BEAM + 0.42, 0)
   eaveGroup.rotation.set(Math.PI / 2, 0.16, 0)
   veranda.add(eaveGroup)
+  // How deep the eave is, and why: the sun's height through the year (things.ts).
+  eaveGroup.userData.info = 'hisashi'
   const eave = std(darkWood, [1.5, 6], { side: DoubleSide })
   // Out past the corner as far as the west eave reaches, so the two meet in a hip.
   const EZ1 = HALF + 3.1

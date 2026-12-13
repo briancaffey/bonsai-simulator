@@ -241,7 +241,7 @@
           <label class="pop__label"><span>{{ L.ui.sunlight }} <small class="pop__val">{{ clock(s.hour) }}</small></span>
             <input type="range" min="0" max="24" step="0.25" :value="s.hour" data-testid="bonsai-hour" @input="game?.setHour(+($event.target as HTMLInputElement).value)">
           </label>
-          <div class="pop__label">{{ L.ui.weather }}
+          <div class="pop__label"><span>{{ L.ui.weather }} <button class="pop__q" :title="L.ui.weather" data-testid="bonsai-weather-about" @click="game?.showAbout(skyThing)">?</button></span>
             <div class="seg seg--wrap">
               <button v-for="w in weathers" :key="w" :class="{ 'seg--on': s.weather === w }" :data-testid="'bonsai-weather-' + w" @click="game?.setWeather(w)">{{ L.weathers[w] }}</button>
             </div>
@@ -539,6 +539,8 @@ const maxTrees = 9
 const speeds = [0, 1, 5, 20, 60]
 /** The weathers offered in the Care menu: as it comes, then the few a visitor would choose. */
 const weathers: WeatherChoice[] = ['auto', 'clear', 'fair', 'overcast', 'mist', 'rain', 'snow']
+/** What the sky's "?" tells of, by season: the warbler in spring, the June rains, the eaves and the sun's height, snow on the pine. */
+const skyThing = computed(() => ({ spring: 'uguisu', summer: 'tsuyu', autumn: 'hisashi', winter: 'yukimochi' } as const)[s.value?.season ?? 'spring'])
 /** An hour of the day as a clock reads it. */
 const clock = (h: number) => `${Math.floor(h) % 24}:${String(Math.round((h % 1) * 60)).padStart(2, '0')}`
 const woods: TableWood[] = ['walnut', 'keyaki', 'cedar', 'ebony']
@@ -1469,6 +1471,7 @@ kbd {
 .seg--wrap { flex-wrap: wrap; }
 .seg--wrap button { flex: 1 0 auto; border-left: 1px solid var(--line); margin-left: -1px; }
 .pop__val { opacity: 0.6; font-variant-numeric: tabular-nums; }
+.pop__q { width: 1.1rem; height: 1.1rem; margin-left: 4px; border-radius: 50%; border: 1px solid var(--line); font-size: 0.7rem; line-height: 1; opacity: 0.7; }
 .num { width: 2.6rem; padding: 0 2px; border-radius: 4px; border: 1px solid var(--line); background: rgba(0, 0, 0, 0.35); color: var(--paper); font-size: 0.78rem; text-align: center; }
 .btnb { padding: 7px 12px; border-radius: 6px; background: var(--seal); font-size: 0.85rem; letter-spacing: 0.02em; }
 .btnb:disabled { opacity: 0.4; cursor: default; }

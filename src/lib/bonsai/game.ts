@@ -2214,6 +2214,8 @@ export class BonsaiGame {
 
   /** Put the question away. */
   closeAbout () { this.state.about = null; this.pushState() }
+  /** Show an entry from things.ts by its key. */
+  showAbout (key: string) { this.state.about = key; this.audio.click(); this.pushState() }
 
   // ------------------------------------------------------------ on foot
 

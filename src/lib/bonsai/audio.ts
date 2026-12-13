@@ -32,6 +32,9 @@ export class BonsaiAudio {
   private waterOn = true
   private hiss: { src: AudioBufferSourceNode, gain: GainNode, filter: BiquadFilterNode } | null = null
   private nextPatter = 0
+  /** The trickle into the pond: a thread of water falling, and the bubbles it makes. */
+  private trickle: { src: AudioBufferSourceNode, gain: GainNode } | null = null
+  private nextBubble = 0
   /** The effects' volume; `sfx` is where they go in, ahead of it. */
   private sfxOut!: GainNode
   /** A send for things heard from outside: mostly room, little direct sound. */
@@ -181,6 +184,7 @@ export class BonsaiAudio {
     if (this.timer) { clearInterval(this.timer) }
     this.timer = null
     this.hiss = null
+    this.trickle = null
     if (this.ctx) { void (this.ctx as AudioContext).close?.() }
     this.ctx = null
   }
@@ -577,6 +581,85 @@ export class BonsaiAudio {
         break
       }
     }
+  }
+
+  /**
+   * A bubble in water: a pure tone that rises as the bubble comes up and
+   * dies within a few hundredths of a second. The sound of a drop landing,
+   * or of a fish taking air.
+   */
+  private bubble (when: number, f0: number, dur: number, gain: number, dest: AudioNode = this.sfx) {
+    const ctx = this.ctx as BaseAudioContext
+    const o = ctx.createOscillator()
+    o.frequency.setValueAtTime(f0, when)
+    o.frequency.exponentialRampToValueAtTime(f0 * (1.5 + Math.random() * 0.4), when + dur)
+    const g = ctx.createGain(); g.gain.value = 0
+    g.gain.setValueCurveAtTime(this.curve('hit', 0.08, 4), when, dur)
+    const level = ctx.createGain(); level.gain.value = gain
+    o.connect(g).connect(level).connect(dest)
+    o.start(when); o.stop(when + dur + 0.03)
+  }
+
+  /**
+   * The bamboo pipe trickling into the pond, for as long as it is heard:
+   * `level` 0..1 is how near it is. A soft, high wash of falling water, and
+   * small bubbles where the thread of it enters the pond.
+   */
+  setTrickle (level: number) {
+    if (!this.ctx) { return }
+    const ctx = this.ctx
+    const on = this.waterOn ? Math.max(0, Math.min(1, level)) : 0
+    const t = this.now()
+    if (on > 0.01 && !this.trickle) {
+      const src = ctx.createBufferSource(); src.buffer = this.noise; src.loop = true
+      const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 2600; f.Q.value = 0.9
+      const g = ctx.createGain(); g.gain.value = 0
+      src.connect(f).connect(g).connect(this.far)
+      src.start(t, Math.random())
+      this.trickle = { src, gain: g }
+    }
+    if (!this.trickle) { return }
+    if (on <= 0.01) {
+      const tr = this.trickle; this.trickle = null
+      tr.gain.gain.cancelScheduledValues(t)
+      tr.gain.gain.setTargetAtTime(0, t, 0.2)
+      tr.src.stop(t + 1.5)
+      return
+    }
+    // Never quite steady: the thread of water wavers.
+    this.trickle.gain.gain.setTargetAtTime(0.03 * on * (0.8 + 0.4 * Math.random()), t, 0.15)
+    if (t > this.nextBubble) {
+      const n = 1 + Math.floor(Math.random() * 2)
+      for (let k = 0; k < n; k++) { this.bubble(t + Math.random() * 0.06, 900 + Math.random() * 1500, 0.02 + Math.random() * 0.03, 0.025 * on, this.far) }
+      this.nextBubble = t + 0.05 + Math.random() * 0.12
+    }
+  }
+
+  /**
+   * Something breaking the pond's surface: a fish rising to take air or
+   * food, or a pinch of food landing. `amount` 0..1, already softened for
+   * distance. A dull slap of water and a bubble or two.
+   */
+  plop (amount: number) {
+    if (!this.ctx || amount < 0.01) { return }
+    const t = this.now()
+    const others = this.voice('plop', t, 0.15, 4)
+    if (others < 0) { return }
+    const k = Math.min(1, amount)
+    this.noiseVoice(t, 0.07 + 0.06 * k, { type: 'lowpass', f: 500 + 700 * k, q: 0.8, gain: 0.07 * k, env: this.curve('hit', 0.1, 3), dest: this.far })
+    this.bubble(t + 0.01, 260 + Math.random() * 220, 0.05 + 0.04 * k, 0.05 * k, this.far)
+    if (k > 0.25) { this.bubble(t + 0.04 + Math.random() * 0.05, 500 + Math.random() * 500, 0.03, 0.025 * k, this.far) }
+  }
+
+  /** The wicket gate: light bamboo swinging on its post, a dry creak, and a hollow knock as it comes to. */
+  gate (opening: boolean) {
+    if (!this.ctx) { return }
+    const t = this.now()
+    const c = (opening ? 420 : 380) * (0.92 + Math.random() * 0.16)
+    this.noiseVoice(t + 0.05, 0.5, { type: 'bandpass', f: c, f1: c * (opening ? 1.3 : 0.85), q: 18, gain: 0.03, env: this.curve('swell', 0.6, 1.3) })
+    this.noiseVoice(t, 0.6, { type: 'bandpass', f: 1400, q: 0.8, gain: 0.012, env: this.curve('swell', 0.7, 1.2), lp: 4000 })
+    const f = 610 * (0.95 + Math.random() * 0.1)
+    this.strike(t + 1.1, [[f, 12, 0.5], [f * 2.4, 10, 0.25], [f * 4.1, 8, 0.1]], 0.35, { tone: 3600, thud: 240 })
   }
 
   /** A glass wind bell, far off: the clapper ticks the rim and the glass sings, its partials beating a little. */

@@ -9,7 +9,8 @@ export type ZoneId = 'zashiki' | 'south' | 'chanoma' | 'west'
 
 export interface DoorPlan {
   id: string
-  kind: 'shoji' | 'fusuma'
+  /** A gate swings on its post: its first panel is the leaf, the second stands still. */
+  kind: 'shoji' | 'fusuma' | 'gate'
   /** The axis the wall, and so the panels, run along. */
   axis: 'x' | 'z'
   /** Where the wall stands on the other axis. */
@@ -56,7 +57,7 @@ export class SlidingDoor {
     this.panels = panels
     this.open = this.goal = this.from = plan.start
     // Fusuma are heavier and are slid a little more slowly.
-    this.secs = plan.kind === 'fusuma' ? 1.05 : 0.85
+    this.secs = plan.kind === 'fusuma' ? 1.05 : plan.kind === 'gate' ? 1.2 : 0.85
     group.userData.door = plan.id
     this.place()
   }
@@ -96,6 +97,11 @@ export class SlidingDoor {
 
   private place () {
     const p = this.plan
+    if (p.kind === 'gate') {
+      // Swung back on its post through most of a right angle.
+      this.panels[0].rotation.y = this.open * 1.55
+      return
+    }
     this.panels.forEach((obj, i) => {
       const s = p.panels[i as 0 | 1]
       const c = s.shut + (s.open - s.shut) * this.open

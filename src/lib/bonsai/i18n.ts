@@ -47,12 +47,12 @@ const en = {
     code: 'Code', copy: 'Copy', copied: 'Copied', fromCode: 'Grow from a code', codeHint: 'e.g. pine-moyogi-vq7', codeTip: 'A code always grows the same tree. It describes the tree as first grown, not what has been done to it since.', badCode: 'That is not a tree code.',
     startOver: 'Start the garden afresh', startOverSure: 'Give every tree away and start again?', startOverTip: 'Replaces the whole collection with the nine trees the garden begins with.',
     // The house: sliding doors on foot.
-    doorHelp: 'E for screens and trees'
+    doorHelp: 'E for screens, gates and trees'
   },
   // Spots: where trees stand about the house, and carrying them there.
   spots: {
-    name: { table: 'Table', shelf: 'Shelf', toko: 'Alcove', jiita: 'Living room', south: 'South veranda', west: 'West veranda', bench: 'Garden bench' },
-    at: { table: 'on the table', shelf: 'on the shelf', toko: 'in the alcove', jiita: 'on the board in the living room', south: 'on the south veranda', west: 'on the west veranda', bench: 'on the bench in the garden' },
+    name: { table: 'Table', shelf: 'Shelf', toko: 'Alcove', jiita: 'Living room', south: 'South veranda', west: 'West veranda', bench: 'Garden bench', tana: 'Benches by the pond', pond: 'Stone by the pond' },
+    at: { table: 'on the table', shelf: 'on the shelf', toko: 'in the alcove', jiita: 'on the board in the living room', south: 'on the south veranda', west: 'on the west veranda', bench: 'on the bench in the garden', tana: 'on the benches in the pond garden', pond: 'on the stone at the water' },
     elsewhere: 'About the house',
     moveTo: 'Move to',
     sent: '{species}: {place}.',
@@ -125,7 +125,8 @@ const en = {
     soil: 'Click to set a stone here', stone: 'Click to lift the stone', weed: 'Click to pull the weed', wire: 'Click to wire the tree in, or cut the wires', tool: 'Pick up: {tool}', toolDown: 'Put down: {tool}', tree: '{species} · click to look at it',
     book: 'Open the book', bend: 'Drag to wire and bend this branch · click a wired branch to take the wire off', jin: 'Click to strip the bark ({pct}% of the foliage goes)',
     lift: 'E or click to pick up the {species}', carry: 'Carrying the {species} · E on an empty place to set it down · Esc to put it back',
-    set: 'E or click to set it down {place}', big: 'The pot is too large for this place'
+    set: 'E or click to set it down {place}', big: 'The pot is too large for this place',
+    feed: 'E or click to scatter food for the koi'
   },
   tour: [
     { t: 'A room for bonsai', b: 'This is a quiet room with nine small trees in it. Would you like to be shown around? It takes about two minutes, and you can stop whenever you like.' },
@@ -272,11 +273,11 @@ const ja: Strings = {
     code: '符号', copy: '写す', copied: '写しました', fromCode: '符号から育てる', codeHint: '例:pine-moyogi-vq7', codeTip: '同じ符号からは、いつも同じ樹が育ちます。符号が表すのは育てた時の姿で、その後の手入れは含みません。', badCode: '樹の符号ではありません。',
     startOver: '庭を最初からやり直す', startOverSure: 'すべての樹を手放して、やり直しますか?', startOverTip: '所蔵をすべて、庭の最初の九本に入れ替えます。',
     // The house: sliding doors on foot.
-    doorHelp: 'E で戸を引く・樹を運ぶ'
+    doorHelp: 'E で戸や木戸を開ける・樹を運ぶ'
   },
   spots: {
-    name: { table: '卓', shelf: '棚', toko: '床の間', jiita: '茶の間の地板', south: '南の縁側', west: '西の縁側', bench: '庭の盆栽棚' },
-    at: { table: '卓の上', shelf: '棚の上', toko: '床の間', jiita: '茶の間の地板', south: '南の縁側', west: '西の縁側', bench: '庭の盆栽棚' },
+    name: { table: '卓', shelf: '棚', toko: '床の間', jiita: '茶の間の地板', south: '南の縁側', west: '西の縁側', bench: '庭の盆栽棚', tana: '池の庭の盆栽棚', pond: '池のほとりの石' },
+    at: { table: '卓の上', shelf: '棚の上', toko: '床の間', jiita: '茶の間の地板', south: '南の縁側', west: '西の縁側', bench: '庭の盆栽棚', tana: '池の庭の盆栽棚', pond: '池のほとりの石' },
     elsewhere: '家のあちこち',
     moveTo: '置き場所を替える',
     sent: '{species}を{place}へ移しました。',
@@ -349,7 +350,8 @@ const ja: Strings = {
     soil: 'クリックで石を置きます', stone: 'クリックで石を外します', weed: 'クリックで雑草を抜きます', wire: 'クリックで針金を掛ける/切る', tool: '持ち替える:{tool}', toolDown: '置く:{tool}', tree: '{species}・クリックで見ます',
     book: '本を開く', bend: 'ドラッグで針金を掛けて曲げる・針金のある枝はクリックで外す', jin: 'クリックで皮を剥ぎます(葉の {pct}% がなくなります)',
     lift: 'E かクリックで{species}を持ち上げる', carry: '{species}を運んでいます・空いた所で E を押すと置く・Esc で元に戻す',
-    set: 'E かクリックで置く:{place}', big: 'この鉢には狭すぎる場所です'
+    set: 'E かクリックで置く:{place}', big: 'この鉢には狭すぎる場所です',
+    feed: 'E かクリックで鯉に餌をまく'
   },
   tour: [
     { t: '盆栽の部屋', b: '九本の小さな樹がある、静かな部屋です。ひととおりご案内しましょうか。二分ほどで、いつでもやめられます。' },
@@ -494,11 +496,11 @@ const zh: Strings = {
     code: '编码', copy: '复制', copied: '已复制', fromCode: '按编码培育', codeHint: '例如 pine-moyogi-vq7', codeTip: '同一个编码永远长出同一棵树。编码记录的是树最初的样子,不包括之后的修剪。', badCode: '这不是树的编码。',
     startOver: '重新开始整个庭院', startOverSure: '把所有的树送走,重新开始?', startOverTip: '把全部收藏换成庭院最初的九棵树。',
     // The house: sliding doors on foot.
-    doorHelp: '按 E 推拉门、端起树'
+    doorHelp: '按 E 开门、开柴门、端起树'
   },
   spots: {
-    name: { table: '桌子', shelf: '架子', toko: '壁龛', jiita: '起居室', south: '南缘侧', west: '西缘侧', bench: '庭院盆景台' },
-    at: { table: '桌上', shelf: '架上', toko: '壁龛里', jiita: '起居室的地板台上', south: '南边的缘侧上', west: '西边的缘侧上', bench: '庭院里的盆景台上' },
+    name: { table: '桌子', shelf: '架子', toko: '壁龛', jiita: '起居室', south: '南缘侧', west: '西缘侧', bench: '庭院盆景台', tana: '池边盆景架', pond: '池边的石头' },
+    at: { table: '桌上', shelf: '架上', toko: '壁龛里', jiita: '起居室的地板台上', south: '南边的缘侧上', west: '西边的缘侧上', bench: '庭院里的盆景台上', tana: '池庭的盆景架上', pond: '水边的石头上' },
     elsewhere: '屋里屋外',
     moveTo: '移到',
     sent: '{species}移到了{place}。',
@@ -571,7 +573,8 @@ const zh: Strings = {
     soil: '点击在这里放一块石头', stone: '点击取走石头', weed: '点击拔掉杂草', wire: '点击固定或剪断铝线', tool: '拿起:{tool}', toolDown: '放下:{tool}', tree: '{species} · 点击查看',
     book: '打开这本书', bend: '拖动给这根枝缠线并弯曲 · 点击缠了线的枝取下铝线', jin: '点击剥皮(会失去 {pct}% 的叶子)',
     lift: '按 E 或点击,端起这棵{species}', carry: '正端着{species} · 对着空位按 E 放下 · 按 Esc 放回原处',
-    set: '按 E 或点击放下:{place}', big: '这个盆放在这里太大了'
+    set: '按 E 或点击放下:{place}', big: '这个盆放在这里太大了',
+    feed: '按 E 或点击,给锦鲤撒食'
   },
   tour: [
     { t: '盆景之室', b: '这是一间安静的屋子,里面有九棵小树。要不要带你看一圈?大约两分钟,随时可以停下。' },

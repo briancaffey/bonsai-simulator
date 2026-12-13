@@ -6,16 +6,19 @@
 // nothing is left nothing more is drawn. A closed screen shows its paper,
 // lit from behind, and nothing beyond it.
 //
-// The living room and the west veranda are built a little after the page
-// opens, in idle time, or at once if they are needed sooner.
+// The living room, the west veranda and the west garden with its pond are
+// built a little after the page opens, in idle time, or at once if they are
+// needed sooner.
 
 import { Box3, Group, Matrix4, Vector3, Vector4, type Camera, type Object3D, type Raycaster } from 'three'
+import type { Season } from './species'
 import { FLOOR, BEAM, type Room } from './room'
 import { buildChanoma, type Chanoma } from './chanoma'
 import { buildEngawa, type Engawa } from './engawa'
 import { LINKS, DOORS, zoneAt, walled, type ZoneId } from './plan'
-import type { SlidingDoor } from './doors'
+import { SlidingDoor } from './doors'
 import { buildBench, type Bench } from './bench'
+import { buildWestGarden, GATE, type WestGarden } from './pond'
 
 type Rect = [number, number, number, number]
 const FULL: Rect = [-1, -1, 1, 1]
@@ -25,6 +28,10 @@ export class House {
   private groups: Record<ZoneId, Group | null>
   private chanoma: Chanoma | null = null
   private engawa: Engawa | null = null
+  /** The west garden: the pond, its koi, the benches and the potting bench. */
+  garden: WestGarden | null = null
+  private season: Season = 'spring'
+  private sunDir = new Vector3(0, 1, 0)
   /** The bench for trees in the dry garden: small, so it is built with the garden. */
   private bench: Bench
   private sun = 1
@@ -54,13 +61,18 @@ export class House {
     const root = this.room.group
     const c = this.chanoma = buildChanoma(kit)
     const e = this.engawa = buildEngawa(kit)
+    const w = this.garden = buildWestGarden(kit)
     const west = new Group()
-    west.add(e.group, this.room.westWall)
+    west.add(e.group, this.room.westWall, w.group)
     this.groups.chanoma = c.group
     this.groups.west = west
     root.add(c.group, west)
     for (const d of c.doors) { root.add(d.group); this.doors.push(d) }
-    c.setSun(this.sun); e.setSun(this.sun)
+    // The wicket gate is a door between the dry garden and the west garden.
+    const gate = new SlidingDoor(GATE, w.gate.group, w.gate.panels)
+    root.add(gate.group)
+    this.doors.push(gate)
+    c.setSun(this.sun); e.setSun(this.sun); w.setSun(this.sun); w.setSeason(this.season)
   }
 
   door (id: string) { return this.doors.find(d => d.plan.id === id) }
@@ -70,7 +82,12 @@ export class House {
 
   setSun (v: number) {
     this.sun = v
-    this.chanoma?.setSun(v); this.engawa?.setSun(v); this.bench.setSun(v)
+    this.chanoma?.setSun(v); this.engawa?.setSun(v); this.bench.setSun(v); this.garden?.setSun(v)
+  }
+
+  setSeason (season: Season) {
+    this.season = season
+    this.garden?.setSeason(season)
   }
 
   /** Show what can be seen from the camera, move the doors, and stir what moves. */
@@ -83,11 +100,18 @@ export class House {
     for (const [id, grp] of Object.entries(this.groups) as Array<[ZoneId, Group | null]>) {
       if (grp) { grp.visible = seen.has(id) }
     }
-    for (const d of this.doors) { d.group.visible = seen.has(d.plan.zones[0]) || seen.has(d.plan.zones[1]) }
+    // A door shows from either side; the gate, out in the west garden's corner, only with the west garden.
+    for (const d of this.doors) { d.group.visible = d.plan.kind === 'gate' ? seen.has('west') : seen.has(d.plan.zones[0]) || seen.has(d.plan.zones[1]) }
     this.shown = [...seen]
     // Away from the bonsai room the sun's shadow is spread over the whole house.
     this.room.setShadowWide(this.here === 'chanoma' || this.here === 'west')
     if (this.chanoma && seen.has('chanoma')) { this.chanoma.update(time, dt) }
+    // The pond moves only while it is seen; the fish keep their places meanwhile.
+    if (this.garden && seen.has('west')) {
+      const sun = this.room.sun
+      this.sunDir.copy(sun.position).sub(sun.target.position).normalize()
+      this.garden.update(time, dt, this.sunDir)
+    }
   }
 
   /** From above: the verandas and gardens, the doors seen from outside; the rooms under the roof are not drawn. */

@@ -127,7 +127,6 @@ function nearTrees (): Planting[] {
     at('akamatsu', -17.2, -4.5, 28, 0.2, [0.42, 0.06], 13),
     // A wild cherry down the slope in front, and maples by the stream and the west wall.
     at('yamazakura', -44, 18, 34, 2.1, [-0.06, 0.04], 14),
-    at('momiji', -9.5, 13.2, 13, 0.7, [0.03, 0.1], 15),
     at('momiji', 24, 40, 20, 1.8, [0.04, 0.16], 16),
     at('konara', 44, 26, 40, 2.6, [0, 0.05], 17),
     // Cedars and a cypress where the lane comes round under the hill to the gate.

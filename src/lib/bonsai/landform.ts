@@ -16,6 +16,8 @@ export const BANK = -0.45
 export const PLOT = { x0: -13.8, x1: 23.6, z0: -9.6, z1: 21.6 }
 /** The dry garden that exists; the ground under its gravel is kept out of sight. */
 const DRY = { x0: -13.4, x1: -5.1, z0: -9.0, z1: 8.0 }
+/** The pond garden west of the house, wall to wall (see `WEST_WALL` in garden.ts). */
+const POND = { x0: -13.4, x1: 18.9, z0: 7.0, z1: 19.9 }
 /** Where the roofed gate stands in the north wall. */
 export const GATE = { x: PLOT.x1, z: -2.6 }
 
@@ -190,6 +192,8 @@ function natural (x: number, z: number): number {
   if (inBank) { h = lerp(h, BANK, 1 - smooth(0, 7, Math.hypot(bx, bz))) }
   // Out of sight under the gravel of the dry garden.
   if (x > DRY.x0 && x < DRY.x1 && z > DRY.z0 && z < DRY.z1) { h = SHELF - 0.25 }
+  // And well under the pond garden, whose own ground is hollowed for the water.
+  if (x > POND.x0 && x < POND.x1 && z > POND.z0 && z < POND.z1) { h = SHELF - 1.7 }
   return h
 }
 

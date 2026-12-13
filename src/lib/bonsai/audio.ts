@@ -970,6 +970,7 @@ export class BonsaiAudio {
       case 'mushi': this.mushi(t, x); break
       case 'fukuro': this.fukuro(t, x); break
       case 'higurashi': this.higurashi(t, x); break
+      case 'semi': this.semi(t, x); break
     }
   }
 
@@ -1186,6 +1187,6 @@ export interface Place {
 }
 
 /** `[seconds, effect, ...arguments]`: a screen or door sliding, the gate, the wind bell, a fish, a bird or an insect (its argument is where, -1 left to 1 right). */
-export type PlaceEvent = [number, 'snip' | 'screen' | 'door' | 'gate' | 'chime' | 'plop' | 'uguisu' | 'suzume' | 'karasu' | 'tobi' | 'mushi' | 'fukuro' | 'higurashi', ...unknown[]]
+export type PlaceEvent = [number, 'snip' | 'screen' | 'door' | 'gate' | 'chime' | 'plop' | 'uguisu' | 'suzume' | 'karasu' | 'tobi' | 'mushi' | 'fukuro' | 'higurashi' | 'semi', ...unknown[]]
 
 function lerpN (a: number, b: number, k: number) { return a + (b - a) * Math.max(0, Math.min(1, k)) }

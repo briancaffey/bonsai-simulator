@@ -16,6 +16,7 @@ import { makeRng, lerp, smooth, hash3 } from './rng'
 import { woodSurface, plasterSurface } from './textures'
 import { heightAt, PLOT, GATE, SHELF } from './landform'
 import { WEST_WALL } from './garden'
+import { OUTSIDE } from './precip'
 import type { Season } from './species'
 import type { Wind } from './garden'
 import type { LandShade } from './landShade'
@@ -469,11 +470,19 @@ export function buildHouseShell (seed: number, wind: Wind, shade: LandShade): Ho
     const m = mats[k] as MeshStandardMaterial
     m.onBeforeCompile = (shader) => {
       shader.uniforms.uSnow = uSnow
+      shader.uniforms.uSnowSky = OUTSIDE.uSnowSky
       shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying float vUpW;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvUpW = normal.y;')
+      // White where the roof faces up, and lit by the sky as the snow on the ground is (precip.ts), so it reads as snow in a grey light.
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform float uSnow;\nvarying float vUpW;')
-        .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92, 0.93, 0.95), smoothstep(0.55, 0.9, vUpW) * uSnow);')
+        .replace('#include <common>', '#include <common>\nuniform float uSnow;\nuniform vec3 uSnowSky;\nvarying float vUpW;')
+        .replace('#include <color_fragment>', '#include <color_fragment>\nfloat roofSnow = smoothstep(0.45, 0.8, vUpW) * uSnow;\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.95, 0.98), roofSnow);')
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance = mix(totalEmissiveRadiance, uSnowSky, roofSnow * 0.85);')
+        // Snow is matt: no glaze, no metal, whatever the tile under it.
+        .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 0.0, roofSnow);')
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.85, roofSnow);')
     }
+    // Its own program: otherwise it may be given the one already compiled for a plain material of the same kind, without the snow.
+    m.customProgramCacheKey = () => 'shellSnow:' + k
   }
   // The land's light on everything: cloud shadows and the low sun's rim.
   for (const m of Object.values(mats)) {
@@ -543,7 +552,7 @@ export function buildHouseShell (seed: number, wind: Wind, shade: LandShade): Ho
     group: g,
     setSun (v: number) { smokeU.uColor.value.set('#dcdcd6').multiplyScalar(lerp(0.25, 1, v)) },
     setSeason () {},
-    setSnow (amount: number) { uSnow.value = 0.85 * amount },
+    setSnow (amount: number) { uSnow.value = Math.min(1, amount * 1.1) },
     setView () {},
     update (time: number) {
       const breeze = wind.uBreeze.value as number

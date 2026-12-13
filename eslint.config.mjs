@@ -8,7 +8,7 @@ import stylistic from '@stylistic/eslint-plugin'
 // The house style the simulator was written in: no semicolons, single
 // quotes, a space before a function's parentheses, braces always.
 export default tseslint.config(
-  { ignores: ['dist/**', 'node_modules/**', 'test-results/**', 'playwright-report/**'] },
+  { ignores: ['.claude/**', 'dist/**', 'node_modules/**', 'test-results/**', 'playwright-report/**'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   ...vue.configs['flat/recommended'],

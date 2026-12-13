@@ -8,6 +8,7 @@
 // Made of the house's own wood and stone (`HouseKit`), a handful of draw
 // calls in all. Nothing here casts a shadow, as in the rest of the garden.
 
+import { weathered } from './precip'
 import {
   Group, Mesh, Shape, ExtrudeGeometry, CylinderGeometry, TorusGeometry, MeshStandardMaterial, Color, Vector2, Vector3, Matrix4, Quaternion,
   type BufferGeometry, type Material
@@ -161,6 +162,8 @@ function outdoors (kit: HouseKit) {
     if (m.map) { m.emissiveMap = m.map }
     m.userData.sky = sky
     lit.push(m)
+    // Out in the open: it gets wet and takes snow (precip.ts).
+    weathered(m)
     return m
   }
   const setSun = (v: number) => { for (const m of lit) { m.emissiveIntensity = (m.userData.sky as number) * (0.03 + 0.97 * v) } }

@@ -21,7 +21,11 @@ export interface LandShade {
   uniforms: Record<string, IUniform>
   /** Toward the land's sun, in world space. */
   sunDir: Vector3
-  setSun (v: number): void
+  /**
+   * The day's light (0 night .. 1 full day), and where it comes from: the
+   * sun, or the moon at night. `sky` greys and hazes it for the weather.
+   */
+  setSun (v: number, dir?: Vector3, sky?: { grey: number, cloud: number, haze: number, wet?: number }): void
 }
 
 /** Value noise and the cloud shadow at a point on the ground (world xz). */
@@ -39,12 +43,14 @@ float landCloud (vec2 p, float t) {
 /** The land's light: albedo, world normal, world position, view direction (toward the eye), wrap, occlusion. */
 export const LAND_GLSL = `
 uniform vec3 uLandSun; uniform vec3 uSunCol; uniform vec3 uSkyCol; uniform vec3 uBounce; uniform vec3 uGold;
-uniform vec3 uHaze; uniform float uCloudAmt; uniform float uLandTime;
+uniform vec3 uHaze; uniform float uCloudAmt; uniform float uLandTime; uniform float uLandWet;
 /** How much of the sun reaches this point (the shade of the wood on the ground). */
 float landSunVis = 1.0;
 ${CLOUD_GLSL}
 vec3 landLight (vec3 albedo, vec3 n, vec3 p, vec3 v, float wrap, float ao) {
   float cl = landCloud(p.xz, uLandTime) * uCloudAmt;
+  // Wet ground and leaves are darker.
+  albedo *= 1.0 - 0.3 * uLandWet * smoothstep(-0.2, 0.6, n.y);
   float d = dot(n, uLandSun);
   float lit = max(0.0, (d + wrap) / (1.0 + wrap));
   lit = pow(lit, 1.0 + wrap);
@@ -72,6 +78,7 @@ export function makeLandShade (wind: Wind): LandShade {
     uGold: { value: new Color(0, 0, 0) },
     uHaze: { value: new Color('#b8c4cc') },
     uCloudAmt: { value: 0.3 },
+    uLandWet: { value: 0 },
     uLandTime: wind.uTime
   }
   return {
@@ -103,22 +110,32 @@ export function makeLandShade (wind: Wind): LandShade {
           '#include <opaque_fragment>'
         ].join('\n'))
     },
-    setSun (v: number) {
-      // Noon-ish at 0.75 and over: the sun at about 40 degrees from the south-west.
-      // Toward evening it sinks and swings west, and goes gold.
+    setSun (v: number, dir?: Vector3, sky?: { grey: number, cloud: number, haze: number, wet?: number }) {
+      const grey = sky?.grey ?? 0; const cloud = sky?.cloud ?? 0.3; const haze = sky?.haze ?? 0
       const day = smooth(0.04, 0.7, v)
-      const el = lerp(4, 40, day) * Math.PI / 180
-      const az = lerp(292, 225, day) * Math.PI / 180
-      // Compass bearing from north (+x) through east (-z): south is 180, west 270.
-      sunDir.set(Math.cos(az) * Math.cos(el), Math.sin(el), -Math.sin(az) * Math.cos(el)).normalize()
-      const gold = smooth(0.04, 0.14, v) * (1 - smooth(0.3, 0.55, v))
+      if (dir) {
+        // Below the horizon the light still has to come from somewhere: keep it just above.
+        sunDir.copy(dir)
+        if (sunDir.y < 0.03) { sunDir.y = 0.03 }
+        sunDir.normalize()
+      } else {
+        // Noon-ish at 0.75 and over: the sun at about 40 degrees from the south-west.
+        // Toward evening it sinks and swings west, and goes gold.
+        const el = lerp(4, 40, day) * Math.PI / 180
+        const az = lerp(292, 225, day) * Math.PI / 180
+        // Compass bearing from north (+x) through east (-z): south is 180, west 270.
+        sunDir.set(Math.cos(az) * Math.cos(el), Math.sin(el), -Math.sin(az) * Math.cos(el)).normalize()
+      }
+      const gold = smooth(0.04, 0.14, v) * (1 - smooth(0.3, 0.55, v)) * (1 - grey)
       const up = smooth(0.0, 0.2, v)
-      u.uSunCol.value.set('#fff4e2').lerp(new Color('#ffc080'), gold * 0.55).multiplyScalar(lerp(0.05, 1.6, up) * lerp(0.8, 1, day))
-      u.uSkyCol.value.set('#a8bcd4').lerp(new Color('#8a96b8'), gold * 0.6).multiplyScalar(lerp(0.06, 0.7, up))
+      // Under a closed sky the sun is gone and the sky itself gives the light.
+      u.uSunCol.value.set('#fff4e2').lerp(new Color('#ffc080'), gold * 0.55).multiplyScalar(lerp(0.05, 1.6, up) * lerp(0.8, 1, day) * Math.pow(1 - grey, 1.6))
+      u.uSkyCol.value.set('#a8bcd4').lerp(new Color('#8a96b8'), gold * 0.6).lerp(new Color('#b4b8bc'), grey).multiplyScalar(lerp(0.06, 0.7, up) * (1 + 0.85 * grey))
       u.uBounce.value.set('#7a7458').multiplyScalar(lerp(0.03, 0.34, up))
       u.uGold.value.set('#ffb070').multiplyScalar(gold * 0.7)
-      u.uHaze.value.set('#b4c2cc').lerp(new Color('#d8b898'), gold * 0.6).multiplyScalar(lerp(0.08, 1, up))
-      u.uCloudAmt.value = lerp(0.1, 0.26, smooth(0.15, 0.6, v))
+      u.uHaze.value.set('#b4c2cc').lerp(new Color('#d8b898'), gold * 0.6).lerp(new Color('#c4c8ca'), Math.max(grey, haze) * 0.8).multiplyScalar(lerp(0.08, 1, up))
+      u.uCloudAmt.value = (lerp(0.1, 0.26, smooth(0.15, 0.6, v)) + cloud * 0.45) * (1 - grey)
+      u.uLandWet.value = sky?.wet ?? 0
     }
   }
 }

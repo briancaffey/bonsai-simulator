@@ -26,6 +26,7 @@
 //
 // Scale: a unit is 40 cm. -x is south, +x north, +z west, -z east.
 
+import { addRainWater } from './precip'
 import {
   Group, Mesh, InstancedMesh, BufferGeometry, Float32BufferAttribute, PlaneGeometry, CylinderGeometry, ShapeGeometry, Shape, ShaderMaterial,
   MeshBasicMaterial, PointsMaterial, Points, Matrix4, Quaternion, Euler, Vector2, Vector3, Vector4, Color, DoubleSide, Object3D,
@@ -422,6 +423,8 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
   const rings = Array.from({ length: 16 }, () => new Vector4(0, 0, -100, 0))
   let ringNext = 0
   const ring = (x: number, z: number, amp: number) => { (rings[ringNext] as Vector4).set(x, z, uTime.value, amp); ringNext = (ringNext + 1) % rings.length }
+  // Rain makes its rings on the pond as it does on any standing water.
+  for (const l of LOBES) { addRainWater(l.x, WATER_Y + 0.01, l.z, Math.min(l.rx, l.rz) * 0.85) }
   /** Things on the bank tall enough to be seen in the water: x, z, radius, height above the water. */
   const tall: Vector4[] = [
     new Vector4(LANTERN_W.x, LANTERN_W.z + 0.05, 0.9, 2.25),

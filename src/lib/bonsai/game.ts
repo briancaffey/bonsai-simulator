@@ -29,6 +29,9 @@ import { Specimen, type SpecimenData } from './specimen'
 import { disposePotSurfaces } from './pot'
 import { Thumbnailer } from './thumbs'
 import type { Land } from './land'
+import { Weather, type WeatherChoice, type SkyNow } from './sky'
+import { buildPrecip, OUTSIDE, type Precip } from './precip'
+import { buildTreeSnow, type TreeSnow } from './treeSnow'
 import {
   stepCare, runSchedule, pour, feed, waterUse, lightScore, sunAt, outlook, newCare, defaultSchedule, seasonOf,
   SEASON_DAYS, YEAR_DAYS, DRY_AT, type Schedule, type Outlook
@@ -88,7 +91,12 @@ export type HoverInfo =
 export interface GameState {
   day: number
   season: Season
+  /** The share of the day's light the trees get under today's sky, as care reads it. */
   sun: number
+  /** The hour of the day, local solar time, 0..24. Not the clock: the days pass under it. */
+  hour: number
+  /** The weather asked for, or 'auto' to let it come with the season. */
+  weather: WeatherChoice
   speed: number
   music: boolean
   focus: number
@@ -310,6 +318,17 @@ export class BonsaiGame {
   private feedAt: Vector3 | null = null
   /** Quiet rings on the empty spots, shown only while a tree is carried. */
   private rings: InstancedMesh
+  // ---- the sky (sky.ts): the sun by hour and season, and the weather
+  private weather = new Weather()
+  private sky!: SkyNow
+  private skyTimer = 0
+  private envLight = -1
+  /** What the weather has already been said to have done, so each is said once a spell. */
+  private told = { rain: false, snow: false, parched: -99 }
+  /** Rain and snow falling round the eye, the eave's drips and the rings on water. */
+  private precip: Precip = buildPrecip(91)
+  /** Snow lying on the trees that stand out in it. */
+  private treeSnow: TreeSnow = buildTreeSnow()
   /** The spot of the tree the camera circles, when it stands away from the bonsai room's table and shelf. */
   private viewSpot: Spot | null = null
 
@@ -325,7 +344,7 @@ export class BonsaiGame {
     this.container = container
     this.onState = onState
     this.state = {
-      day: 0, season: 'spring', sun: 0.75, speed: 1, music: false, focus: -1, trees: [], onTable: 0, cuts: 0, tidied: 0, clippings: 0,
+      day: 0, season: 'spring', sun: 0.75, hour: 10.5, weather: 'auto', speed: 1, music: false, focus: -1, trees: [], onTable: 0, cuts: 0, tidied: 0, clippings: 0,
       hint: null, events: [], hover: null, canUndo: false, schedule: defaultSchedule(), settings: defaultSettings(), wallPhoto: -1, kept: false, walk: false, about: null, guide: 0, held: true, bare: false, kneel: false, carrying: -1, aerial: false
     }
 
@@ -385,6 +404,8 @@ export class BonsaiGame {
     this.rings.renderOrder = 2
     this.rings.raycast = () => {}
     this.scene.add(this.rings)
+    this.scene.add(this.precip.group)
+    this.scene.add(this.treeSnow.group)
 
     const el = renderer.domElement
     el.addEventListener('pointermove', this.onMove)
@@ -397,7 +418,8 @@ export class BonsaiGame {
     document.addEventListener('visibilitychange', this.onVisibility)
     window.addEventListener('pagehide', this.onHide)
 
-    this.setSun(this.state.sun)
+    this.weather.settle(0, this.state.hour)
+    this.applySky()
     this.restore(saved)
     this.resize()
     this.frameAll(false)
@@ -420,7 +442,7 @@ export class BonsaiGame {
     if (this.disposed) { return }
     this.land = buildLand(31, this.assets.uniforms)
     this.land.setSeason(this.state.season)
-    this.land.setSun(this.state.sun)
+    this.land.setSky(this.sky)
     this.scene.add(this.land.group)
     this.scene.fog = this.land.fog
     // The painted distance behind the garden gives way to the real one.
@@ -442,7 +464,10 @@ export class BonsaiGame {
       s.schedule = { ...defaultSchedule(), ...d.schedule }
       s.settings = { ...defaultSettings(), ...d.settings }
       this.nextId = d.nextId
-      this.setSun(d.sun)
+      s.hour = typeof d.hour === 'number' ? d.hour : 10.5
+      s.weather = this.weather.choice = d.weather ?? 'auto'
+      this.weather.settle(this.dayF, s.hour)
+      this.applySky()
       for (const t of d.trees) {
         try { this.adopt(t) } catch (e) { console.error('A saved tree could not be restored', e) }
       }
@@ -919,15 +944,66 @@ export class BonsaiGame {
 
   // ------------------------------------------------------------ public controls
 
-  setSun (v: number) {
-    this.house.setSun(clamp(v))
-    this.state.sun = clamp(v)
-    this.room.setSun(this.state.sun)
-    this.assets.uniforms.uSun.value = this.state.sun
-    this.land?.setSun(this.state.sun)
+  /** Set the hour of the day (0..24). */
+  setHour (h: number) {
+    this.state.hour = clamp(h, 0, 24)
+    this.applySky()
+    this.saveSoon()
+  }
+
+  /** Choose the weather, or 'auto' to let it come by itself. It changes over a minute or so. */
+  setWeather (w: WeatherChoice) {
+    this.state.weather = this.weather.choice = w
+    this.applySky()
+    this.saveSoon()
+    this.pushState()
+  }
+
+  /** The weather moves on, and the sky is handed to everything it lights. */
+  private stepSky (dt: number) {
+    this.weather.step(dt, this.dayF, this.state.hour, this.sky.light)
+    this.skyTimer += dt
+    // Five times a second is plenty for light that changes over a minute.
+    if (this.skyTimer > 0.2) { this.skyTimer = 0; this.applySky() }
+  }
+
+  /** Whether the screens to the garden stand open, any of them. */
+  private screensOpen () {
+    return this.house.doors.some(d => d.open > 0.3 && (d.plan.id === 'south' || d.plan.id === 'west'))
+  }
+
+  /** Snow on the trees outside, built while it falls and melting with the snow on the ground. */
+  private stepTreeSnow (dt: number) {
+    const sky = this.sky
+    this.treeSnow.update(dt, { falling: sky.look.snow, lying: sky.snow, sunDir: sky.sunDir, direct: sky.direct, light: sky.light },
+      this.trees, t => t !== this.carry?.spec && this.spotOf(t).exposure.sky === 'open', this.camera.position, this.spec(this.state.focus) ?? null)
+  }
+
+  /** Light everything from the sky as it is now. */
+  private applySky () {
+    const s = this.state
+    const sky = this.sky = this.weather.now(this.dayF, s.hour)
+    const look = sky.look
+    const moon = sky.sunAlt < -4 && sky.moonAlt > 3
+    this.room.setSun(sky.light)
+    this.room.setSunDir(moon ? sky.moonDir : sky.sunDir, moon ? (0.25 + 0.75 * sky.moonFull) * (1 - look.grey) : sky.direct, moon)
+    this.house.setSun(sky.light)
+    const u = this.assets.uniforms
+    // Leaves glow with the sun behind them only when there is a sun to see.
+    u.uSun.value = sky.light * (0.25 + 0.75 * sky.direct)
+    u.uBreeze.value = 0.6 + look.wind * 1.4
+    this.land?.setSky(sky)
+    this.room.setRain(look.rain)
+    OUTSIDE.uWet.value = sky.wet
+    // What is heard outside: from the room it comes through the screens, duller; from above, far off.
+    const out = this.state.aerial ? 0.5 : (this.state.walk && this.house.here !== 'zashiki' && this.house.here !== 'chanoma') ? 0 : this.screensOpen() ? 0.45 : 0.85
+    this.audio.setWorld({ season: s.season, hour: s.hour, rain: look.rain, snow: look.snow, wind: look.wind, inside: out })
+    OUTSIDE.uSnow.value = sky.snow
+    OUTSIDE.uSnowSky.value.setRGB(0.17, 0.18, 0.2).multiplyScalar(lerp(0.03, 1, sky.light))
+    // What the trees get from the day: less under a grey sky.
+    s.sun = 0.75 * (1 - 0.35 * look.grey - 0.1 * look.mist)
     // The room has changed: photograph it again for the reflections, shortly.
-    this.envTimer = 0.35
-    this.dirty = true
+    if (Math.abs(sky.light - this.envLight) > 0.04) { this.envLight = sky.light; this.envTimer = 0.35 }
   }
 
   setSpeed (v: number) { this.state.speed = Math.max(0, v); this.dirty = true }
@@ -1041,6 +1117,8 @@ export class BonsaiGame {
     for (const t of this.trees) { t.care.lastWater += skip; t.care.lastFeed += skip }
     this.dayF = day; this.state.day = day
     this.applySeason()
+    this.weather.settle(day, this.state.hour)
+    this.applySky()
     this.pushState()
   }
 
@@ -1125,7 +1203,7 @@ export class BonsaiGame {
   /** What a year under the current schedule holds for each tree. */
   outlooks (): Record<number, Outlook> {
     const out: Record<number, Outlook> = {}
-    for (const t of this.trees) { out[t.id] = outlook(t.care, t.species, this.state.sun, t.fill, this.state.schedule, this.state.day, this.spotOf(t).exposure) }
+    for (const t of this.trees) { out[t.id] = outlook(t.care, t.species, 0.72, t.fill, this.state.schedule, this.state.day, this.spotOf(t).exposure) }
     return out
   }
 
@@ -1226,7 +1304,7 @@ export class BonsaiGame {
   private snapshot (): SaveData {
     const s = this.state
     return {
-      v: 3, at: Date.now(), day: this.dayF, sun: s.sun, speed: s.speed, focus: s.focus, nextId: this.nextId, tidied: s.tidied,
+      v: 4, at: Date.now(), day: this.dayF, hour: s.hour, weather: s.weather, speed: s.speed, focus: s.focus, nextId: this.nextId, tidied: s.tidied,
       schedule: s.schedule, settings: s.settings, wallPhoto: s.wallPhoto, trees: this.trees.map(t => t.data())
     }
   }
@@ -1263,6 +1341,8 @@ export class BonsaiGame {
     this.audio.dispose()
     this.room.dispose()
     this.land?.dispose()
+    this.precip.dispose()
+    this.treeSnow.dispose()
     this.thumbs.dispose()
     this.assets.dispose()
     disposePotSurfaces()
@@ -1429,6 +1509,42 @@ export class BonsaiGame {
       const sp = SPOTS.find(o => o.id === id)
       return sp ? this.toScreen(sp.at.clone().add(new Vector3(0, 0.3, 0))) : null
     },
+    /** The sky at once, for checks and pictures: hour, weather (settled at once), snow and wetness lying, the day. */
+    sky: (o: { hour?: number, weather?: WeatherChoice, snow?: number, wet?: number, day?: number }) => {
+      const s = this.state
+      if (typeof o.day === 'number') { this.dayF = o.day; s.day = Math.floor(o.day); this.applySeason() }
+      if (typeof o.hour === 'number') { s.hour = o.hour }
+      if (o.weather) { s.weather = this.weather.choice = o.weather }
+      this.weather.settle(this.dayF, s.hour)
+      if (typeof o.snow === 'number') { this.weather.snow = o.snow }
+      if (typeof o.wet === 'number') { this.weather.wet = o.wet }
+      this.applySky()
+      this.envTimer = 0.05
+      this.pushState()
+      const k = this.sky
+      return { target: this.weather.target, sunAlt: k.sunAlt, light: k.light, direct: k.direct, snow: k.snow, wet: k.wet, look: { ...k.look } }
+    },
+    /** Look at a tree from its own side: how far, how far down from overhead, and how far round from straight on. */
+    lookAt: (id: number, dist: number, polar = 1.2, round = 0, up = 0) => {
+      const spec = this.spec(id)
+      if (!spec) { return null }
+      if (this.state.walk) { this.setWalk(false) }
+      const sp = this.spotOf(spec)
+      const t = spec.mid(new Vector3()); t.y += up
+      const az = sp.face + round
+      this.goTo(t, new Vector3(t.x + dist * Math.sin(polar) * Math.sin(az), t.y + dist * Math.cos(polar), t.z + dist * Math.sin(polar) * Math.cos(az)), sp.zone === 'zashiki' ? null : sp, false)
+      this.camTree = id
+      this.state.focus = id
+      return { x: this.camera.position.x, y: this.camera.position.y, z: this.camera.position.z }
+    },
+    /** Snow on one tree: set its load at once if given, else read it. Shake it with `shake`. */
+    treeSnow: (id: number, amount?: number, shake?: boolean) => {
+      const spec = this.spec(id)
+      if (!spec) { return null }
+      if (typeof amount === 'number') { this.treeSnow.set(spec, amount) }
+      if (shake) { this.treeSnow.shake(spec) }
+      return this.treeSnow.info(spec)
+    },
     orbit: (speed: number) => { this.camGoal = null; this.controls.autoRotate = speed !== 0; this.controls.autoRotateSpeed = speed },
     /** Jump straight to a view from above: angle round, angle down from overhead, distance. */
     aloft: (az: number, polar: number, dist: number, target?: [number, number, number], free = false) => {
@@ -1506,6 +1622,13 @@ export class BonsaiGame {
   private workable (t: Specimen) {
     if (t === this.carry?.spec || t.moving) { return false }
     return t.where === 'table' || (this.away(t) && this.camTree === t.id && !this.state.walk)
+  }
+
+  /** How much faster than usual a pot outside dries today: hard sun in summer, under a clear sky. */
+  private heat (season: Season) {
+    const look = this.sky.look
+    const k = season === 'summer' ? 1 : season === 'spring' ? 0.4 : season === 'autumn' ? 0.25 : 0
+    return 1 + 0.45 * k * (1 - look.grey) * (1 - 0.5 * look.cloud) * (1 - look.rain)
   }
 
   private applySeason () {
@@ -2107,6 +2230,8 @@ export class BonsaiGame {
 
   /** Put the question away. */
   closeAbout () { this.state.about = null; this.pushState() }
+  /** Show an entry from things.ts by its key. */
+  showAbout (key: string) { this.state.about = key; this.audio.click(); this.pushState() }
 
   // ------------------------------------------------------------ on foot
 
@@ -2232,6 +2357,8 @@ export class BonsaiGame {
   private lift (t: Specimen) {
     if (t.moving || this.carry) { return }
     this.carry = { spec: t, pos: t.group.position.clone(), turn: t.group.rotation.y, phase: 0 }
+    // Lifting it shakes its snow off.
+    this.treeSnow.shake(t)
     this.aimAt = null
     this.state.carrying = t.id
     this.state.focus = t.id
@@ -2559,6 +2686,8 @@ export class BonsaiGame {
     if (!res) { return }
     this.audio.snip(clamp((h.radius - 0.004) / 0.03))
     this.kit.cut()
+    // Cutting a branch brings down the snow on and around it.
+    this.treeSnow.shake(spec, h.point.lengthSq() > 0 ? h.point : undefined)
     const piece = this.spawnPiece(spec, res.piece)
     spec.rebuild(this.state.settings.guide)
     spec.cuts++
@@ -2728,9 +2857,31 @@ export class BonsaiGame {
       this.dirty = true
     }
 
+    // The weather on the trees outside: rain waters those in the open, hard sun dries all outside faster.
+    const look = this.sky.look
+    const heatOut = this.heat(season)
+    let rainedOn: PlaceId | null = null; let snowedOn: PlaceId | null = null
+    for (const t of this.trees) {
+      const sky = this.spotOf(t).exposure.sky
+      if (sky === 'open' && t !== this.carry?.spec) {
+        if (look.rain > 0.2 && days > 0) {
+          t.care.moisture = Math.max(t.care.moisture, Math.min(0.9, t.care.moisture + look.rain * 3 * days))
+          t.care.lastWater = s.day
+          rainedOn ??= t.where
+        }
+        if (look.snow > 0.3) { snowedOn ??= t.where }
+      }
+    }
+    if (rainedOn && !this.told.rain) { this.told.rain = true; this.log('rained', { place: rainedOn }) }
+    if (look.rain < 0.05) { this.told.rain = false }
+    if (snowedOn && !this.told.snow) { this.told.snow = true; this.log('snowed', { place: snowedOn }) }
+    if (look.snow < 0.05) { this.told.snow = false }
+    if (heatOut > 1.25 && s.day - this.told.parched > 12 && this.trees.some(t => this.spotOf(t).exposure.sky !== 'indoors')) { this.told.parched = s.day; this.log('parched') }
+
     for (const t of this.trees) {
       // Where it stands decides how much of the sun reaches it and how fast its soil dries.
-      const g = stepCare(t.care, t.species, { sun: s.sun, season, fill: t.fill, exposure: this.spotOf(t).exposure }, days)
+      const exposure = this.spotOf(t).exposure
+      const g = stepCare(t.care, t.species, { sun: s.sun, season, fill: t.fill, exposure, heat: exposure.sky === 'indoors' ? 1 : heatOut }, days)
       t.pending = Math.min(t.pending + days, 8)
       t.pot.setMoisture(t.care.moisture)
       if (s.day !== before) { t.pot.setCakes(t.care.cakes) }
@@ -2832,7 +2983,7 @@ export class BonsaiGame {
     const season = s.season
     s.trees = this.trees.map((t): TreeInfo => {
       const exposure = this.spotOf(t).exposure
-      const use = waterUse(t.species, { sun: s.sun, season, fill: t.fill, exposure })
+      const use = waterUse(t.species, { sun: s.sun, season, fill: t.fill, exposure, heat: exposure.sky === 'indoors' ? 1 : this.heat(season) })
       return {
         id: t.id, species: t.speciesId, style: t.styleId, where: t.where, slot: t.slot,
         moisture: t.care.moisture, nutrients: t.care.nutrients, cakes: t.care.cakes, health: t.care.health, soggy: t.care.soggy,
@@ -2965,8 +3116,10 @@ export class BonsaiGame {
     this.frameNo++
 
     this.simulate(dt)
+    this.stepSky(dt)
     let moving = false
     for (const t of this.trees) { if (t.update(dt)) { moving = true } }
+    this.stepTreeSnow(dt)
     if (this.worldDirty && !moving) { this.rebuildWorld() }
     this.stepPieces(dt)
     if (this.room.update(this.clock, dt)) { this.audio.thock() }
@@ -3024,6 +3177,8 @@ export class BonsaiGame {
     // A tree is drawn only when the part of the house it stands in is; the one in the hands always is. From above none are.
     for (const t of this.trees) { t.group.visible = !this.state.aerial && (t === this.carry?.spec || this.house.shown.includes(this.spotOf(t).zone)) }
     if (this.land) { this.cullLand(); if (this.land.group.visible) { this.land.update(this.clock, dt, this.camera) } }
+    const look = this.sky.look
+    this.precip.update(this.camera, { rain: look.rain, snow: look.snow, wind: look.wind, light: this.sky.light, time: this.clock }, this.sky.wet)
     this.thumbs.step()
     this.renderer.shadowMap.needsUpdate = this.frameNo % this.shadowEvery === 0
     this.renderer.render(this.scene, this.camera)

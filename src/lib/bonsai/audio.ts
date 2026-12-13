@@ -182,6 +182,7 @@ export class BonsaiAudio {
 
   dispose () {
     if (this.timer) { clearInterval(this.timer) }
+    this.stopWorld()
     this.timer = null
     this.hiss = null
     this.trickle = null
@@ -804,4 +805,234 @@ export class BonsaiAudio {
       this.nextChime += rand(r, 22, 50)
     }
   }
+
+  // ------------------------------------------------------------ the world outside (sky piece)
+  //
+  // What is heard from outside, all made here: birds by season and hour,
+  // insects, the rain on the tiles and leaves, drips from the eave, the wind
+  // in the cedars. Never all at once and never constant: each voice comes
+  // now and then, and long stretches are quiet. Heard from the room it is
+  // further off and duller; in rain the birds stop, and in snow nearly
+  // everything does.
+
+  private outdoor: { bus: GainNode, dull: BiquadFilterNode, rain: { g: GainNode, f: BiquadFilterNode, low: GainNode }, wind: { g: GainNode, f: BiquadFilterNode } } | null = null
+  private world = { season: 'spring', hour: 10, rain: 0, snow: 0, wind: 0.3, inside: 0, open: 1 }
+  private nextCall: Record<string, number> = {}
+  private worldTimer: ReturnType<typeof setInterval> | null = null
+
+  /**
+   * Tell the sound outside how things are: the season and hour, the rain,
+   * snow and wind falling (0..1), and how far inside the listener is (0 out
+   * in it, 1 in the room with the screens shut).
+   */
+  setWorld (w: { season: string, hour: number, rain: number, snow: number, wind: number, inside: number }) {
+    Object.assign(this.world, w)
+    if (!this.ctx || this.offset) { return }
+    if (!this.outdoor) { this.buildOutdoor() }
+    const o = this.outdoor
+    if (!o) { return }
+    const t = this.ctx.currentTime
+    // Through screens and walls: quieter and duller.
+    o.dull.frequency.setTargetAtTime(lerpN(9000, 1600, w.inside), t, 0.6)
+    o.bus.gain.setTargetAtTime(lerpN(1, 0.45, w.inside), t, 0.6)
+    // Rain: a hiss on the leaves and gravel and a soft roar on the tiles, as hard as it falls.
+    o.rain.g.gain.setTargetAtTime(0.05 * w.rain, t, 1.5)
+    o.rain.low.gain.setTargetAtTime(0.06 * w.rain * (0.4 + 0.6 * w.inside), t, 1.5)
+    o.rain.f.frequency.setTargetAtTime(2600 + 1800 * w.rain, t, 2)
+    if (!this.worldTimer) { this.worldTimer = setInterval(() => this.stepWorld(), 250) }
+  }
+
+  private buildOutdoor () {
+    const ctx = this.ctx as BaseAudioContext
+    const bus = ctx.createGain(); bus.gain.value = 0
+    const dull = ctx.createBiquadFilter(); dull.type = 'lowpass'; dull.frequency.value = 9000; dull.Q.value = 0.4
+    bus.connect(dull).connect(this.sfxOut)
+    const loop = (type: BiquadFilterType, f: number, q: number) => {
+      const src = ctx.createBufferSource(); src.buffer = this.noise; src.loop = true
+      const flt = ctx.createBiquadFilter(); flt.type = type; flt.frequency.value = f; flt.Q.value = q
+      const g = ctx.createGain(); g.gain.value = 0
+      src.connect(flt).connect(g).connect(bus)
+      src.start(ctx.currentTime, Math.random() * 1.5)
+      return { g, f: flt }
+    }
+    const hiss = loop('bandpass', 3200, 0.5)
+    const roar = loop('lowpass', 500, 0.3)
+    const wind = loop('lowpass', 380, 0.6)
+    this.outdoor = { bus, dull, rain: { g: hiss.g, f: hiss.f, low: roar.g }, wind }
+  }
+
+  private stepWorld () {
+    if (!this.ctx || !this.outdoor) { return }
+    const ctx = this.ctx
+    const t = ctx.currentTime
+    const w = this.world
+    const o = this.outdoor
+    const h = w.hour
+    const r = Math.random
+    const quiet = Math.max(w.rain > 0.15 ? 1 : 0, w.snow > 0.15 ? 1 : 0)
+    const day = h > 5 && h < 18.5
+    const due = (k: string, gap: number) => {
+      const at = this.nextCall[k]
+      if (at === undefined) { this.nextCall[k] = t + gap * (0.3 + r()); return false }
+      if (t < at) { return false }
+      this.nextCall[k] = t + gap * (0.6 + r() * 0.8)
+      return true
+    }
+    // The wind comes in gusts through the cedars and bamboo.
+    if (due('gust', 7)) {
+      const k = (0.15 + w.wind) * (w.snow > 0.2 ? 0.5 : 1)
+      o.wind.g.gain.setTargetAtTime(0.05 * k * (0.4 + r() * 0.8), t, 1.6 + r() * 2)
+      o.wind.f.frequency.setTargetAtTime(260 + r() * 400 * k, t, 2)
+    }
+    // Rain: drips off the eave, and the odd heavier drop on a leaf.
+    if (w.rain > 0.05 && due('drip', 0.9 / (0.3 + w.rain))) {
+      const n = 1 + Math.floor(r() * 3 * w.rain)
+      for (let i = 0; i < n; i++) {
+        const f = 1400 + r() * 2200
+        this.strike(t + r() * 0.5, [[f, 14, 0.5], [f * 2.3, 10, 0.2]], 0.05 + 0.05 * r(), { dest: this.pan(r() * 1.6 - 0.8), tone: 7000 })
+      }
+    }
+    if (quiet) { return }
+    const s = w.season
+    // Spring: the bush warbler, by day; most in the morning.
+    if (s === 'spring' && day && due('uguisu', h < 10 ? 26 : 50)) { this.uguisu(t, r() * 1.4 - 0.7) }
+    // Early summer: the lesser cuckoo, mornings and now and then at night.
+    if (s === 'summer' && (h < 9 || h > 21) && due('hototogisu', 70)) { this.hototogisu(t, r() * 1.4 - 0.7) }
+    // Summer afternoons: cicadas in the trees, in long swells; at dusk, the evening cicada.
+    if (s === 'summer' && h > 11 && h < 17.5 && due('semi', 24)) { this.semi(t, r() * 1.2 - 0.6) }
+    if (s === 'summer' && h > 17.8 && h < 19.6 && due('higurashi', 16)) { this.higurashi(t, r() * 1.4 - 0.7) }
+    // Autumn evenings and nights: crickets, and the bell cricket.
+    if ((s === 'autumn' || (s === 'summer' && h > 20)) && (h > 17.5 || h < 4) && due('mushi', 3)) { this.mushi(t, r() * 1.6 - 0.8) }
+    // Sparrows at the eaves in the mornings, all year.
+    if (h > 5.5 && h < 9.5 && due('suzume', 9)) { this.suzume(t, r() * 1.2 - 0.6) }
+    // A crow somewhere off in the valley; a kite overhead on clear days.
+    if (day && due('karasu', 80)) { this.karasu(t, r() * 1.8 - 0.9) }
+    if (day && h > 9 && h < 16 && s !== 'winter' && due('tobi', 140)) { this.tobi(t, r() * 1.2 - 0.6) }
+    // Winter nights: an owl, far off.
+    if (s === 'winter' && (h > 20 || h < 4) && due('fukuro', 45)) { this.fukuro(t, r() * 1.4 - 0.7) }
+  }
+
+  /** A place to the side, roughly. */
+  private pan (x: number): AudioNode {
+    const ctx = this.ctx as BaseAudioContext
+    const p = ctx.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, x))
+    p.connect((this.outdoor as NonNullable<typeof this.outdoor>).bus)
+    return p
+  }
+
+  /** A whistled note: a pure tone along a path of pitches, under an envelope. */
+  private whistle (when: number, dur: number, path: number[], gain: number, dest: AudioNode, o: { env?: Float32Array, vib?: number, type?: OscillatorType } = {}) {
+    const ctx = this.ctx as BaseAudioContext
+    const osc = ctx.createOscillator(); osc.type = o.type ?? 'sine'
+    osc.frequency.setValueCurveAtTime(Float32Array.from(path), when, dur)
+    if (o.vib) {
+      const lfo = ctx.createOscillator(); lfo.frequency.value = 6 + Math.random() * 3
+      const d = ctx.createGain(); d.gain.value = o.vib
+      lfo.connect(d).connect(osc.frequency); lfo.start(when); lfo.stop(when + dur + 0.05)
+    }
+    const g = ctx.createGain(); g.gain.value = 0
+    g.gain.setValueCurveAtTime(o.env ?? this.curve('swell', 0.4, 0.5), when, dur)
+    const lvl = ctx.createGain(); lvl.gain.value = gain
+    osc.connect(g).connect(lvl).connect(dest)
+    osc.start(when); osc.stop(when + dur + 0.03)
+  }
+
+  /** Hō… hokekyo. A long held note, then the quick phrase that ends on a falling flourish. */
+  private uguisu (t: number, x: number) {
+    const d = this.pan(x)
+    const k = 0.9 + Math.random() * 0.2
+    this.whistle(t, 1.3, [1150 * k, 1180 * k, 1200 * k, 1190 * k], 0.05, d, { vib: 6 })
+    this.whistle(t + 1.45, 0.18, [1700 * k, 2500 * k], 0.045, d)
+    this.whistle(t + 1.68, 0.12, [2350 * k, 2250 * k], 0.05, d)
+    this.whistle(t + 1.84, 0.32, [2900 * k, 2700 * k, 2100 * k, 1700 * k], 0.05, d, { env: this.curve('hit', 0.1, 1.5) })
+  }
+
+  /** Tokkyo-kyokakyoku: a quick, sharp run of notes. */
+  private hototogisu (t: number, x: number) {
+    const d = this.pan(x)
+    const notes = [1500, 2100, 1900, 1600, 2200, 1700]
+    notes.forEach((f, i) => this.whistle(t + i * 0.16, 0.13, [f * 0.9, f, f * 0.95], 0.035, d, { type: 'triangle' }))
+  }
+
+  /** Cicadas: a buzzing sizzle that swells and falls away over many seconds. */
+  private semi (t: number, x: number) {
+    const ctx = this.ctx as BaseAudioContext
+    const dur = 7 + Math.random() * 7
+    const env = this.noiseVoice(t, dur, { type: 'bandpass', f: 4800 + Math.random() * 1200, q: 3, gain: 0.05, env: this.curve('swell', 0.6, 0.8), dest: this.pan(x) })
+    // The buzz: a fast flutter in its loudness.
+    const lfo = ctx.createOscillator(); lfo.type = 'square'; lfo.frequency.value = 55 + Math.random() * 30
+    const depth = ctx.createGain(); depth.gain.value = 0.35
+    lfo.connect(depth).connect(env.gain); lfo.start(t); lfo.stop(t + dur)
+  }
+
+  /** Kana-kana-kana: a high pulsing call that falls and fades. */
+  private higurashi (t: number, x: number) {
+    const d = this.pan(x)
+    const n = 14 + Math.floor(Math.random() * 10)
+    for (let i = 0; i < n; i++) {
+      const k = i / n
+      this.whistle(t + i * 0.09, 0.07, [4500 - 500 * k, 4300 - 500 * k], 0.03 * (1 - k * 0.8), d, { env: this.curve('hit', 0.2, 1.2) })
+    }
+  }
+
+  /** Crickets: two or three bright pulses; the bell cricket's longer ringing ri-in. */
+  private mushi (t: number, x: number) {
+    const d = this.pan(x)
+    if (Math.random() < 0.4) {
+      this.whistle(t, 0.5, [4300, 4350, 4300], 0.035, d, { vib: 30, env: this.curve('swell', 0.3, 0.7) })
+    } else {
+      const f = 3800 + Math.random() * 1000
+      const n = 2 + Math.floor(Math.random() * 3)
+      for (let i = 0; i < n; i++) { this.whistle(t + i * 0.06, 0.04, [f, f], 0.03, d, { env: this.curve('hit', 0.2, 1) }) }
+    }
+  }
+
+  /** Sparrows: a few quick chirps. */
+  private suzume (t: number, x: number) {
+    const d = this.pan(x)
+    const n = 2 + Math.floor(Math.random() * 5)
+    let at = t
+    for (let i = 0; i < n; i++) {
+      const f = 3600 + Math.random() * 900
+      this.whistle(at, 0.06, [f, f * 0.78], 0.03, d, { env: this.curve('hit', 0.15, 1.3) })
+      at += 0.12 + Math.random() * 0.3
+    }
+  }
+
+  /** A crow, far off: a hoarse kaa, two or three times. */
+  private karasu (t: number, x: number) {
+    const ctx = this.ctx as BaseAudioContext
+    const d = this.pan(x)
+    const n = 1 + Math.floor(Math.random() * 3)
+    for (let i = 0; i < n; i++) {
+      const at = t + i * (0.5 + Math.random() * 0.2)
+      const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1300; f.Q.value = 2
+      const far = ctx.createBiquadFilter(); far.type = 'lowpass'; far.frequency.value = 2600
+      f.connect(far).connect(d)
+      this.whistle(at, 0.38, [560, 600, 540, 470], 0.06, f, { type: 'sawtooth', env: this.curve('swell', 0.25, 0.6) })
+    }
+  }
+
+  /** The black kite: pii-hyororo, a high whistle sliding down into a trill. */
+  private tobi (t: number, x: number) {
+    const d = this.pan(x)
+    this.whistle(t, 0.7, [2200, 2600, 2650, 2500], 0.03, d)
+    const path: number[] = []
+    for (let i = 0; i < 24; i++) { path.push(2400 - i * 25 + (i % 2 ? 160 : -160)) }
+    this.whistle(t + 0.75, 1.1, path, 0.025, d, { env: this.curve('swell', 0.3, 0.4) })
+  }
+
+  /** An owl, far off in the cold: soft low hoots in its pattern. */
+  private fukuro (t: number, x: number) {
+    const d = this.pan(x)
+    const hoots: Array<[number, number, number]> = [[0, 0.35, 430], [0.55, 0.2, 400], [0.85, 0.2, 410], [1.2, 0.45, 380], [1.9, 0.5, 360]]
+    for (const [at, dur, f] of hoots) { this.whistle(t + at, dur, [f * 0.95, f, f * 0.93], 0.04, d, { env: this.curve('swell', 0.4, 0.4) }) }
+  }
+
+  stopWorld () {
+    if (this.worldTimer) { clearInterval(this.worldTimer) }
+    this.worldTimer = null
+  }
 }
+
+function lerpN (a: number, b: number, k: number) { return a + (b - a) * Math.max(0, Math.min(1, k)) }

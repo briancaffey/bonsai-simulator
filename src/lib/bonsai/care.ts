@@ -47,7 +47,8 @@ export const newCare = (): Care => ({ moisture: 0.7, nutrients: 0.6, cakes: 0.4,
  */
 export interface Exposed { light: number, drying: number }
 
-export interface Env { sun: number, season: Season, fill: number, exposure?: Exposed }
+/** `heat`: hard sun and dry air outside dry a pot faster than the light alone says (1 is none). */
+export interface Env { sun: number, season: Season, fill: number, exposure?: Exposed, heat?: number }
 
 /** The sun a tree actually gets where it stands. */
 export const sunAt = (sun: number, e?: Exposed) => Math.min(1, sun * (e?.light ?? 1))
@@ -65,7 +66,7 @@ export const defaultSchedule = (): Schedule => ({ water: 'off', waterEvery: 7, f
 
 /** Moisture the tree and the air take from the pot in a day. */
 export function waterUse (sp: Species, env: Env): number {
-  return sp.thirst * (0.3 + 0.7 * sunAt(env.sun, env.exposure)) * (0.55 + 0.45 * Math.min(1, env.fill)) * THIRST[env.season] * (env.exposure?.drying ?? 1)
+  return sp.thirst * (0.3 + 0.7 * sunAt(env.sun, env.exposure)) * (0.55 + 0.45 * Math.min(1, env.fill)) * THIRST[env.season] * (env.exposure?.drying ?? 1) * (env.heat ?? 1)
 }
 
 export const lightScore = (sp: Species, sun: number) => clamp(1 - Math.max(0, Math.abs(sun - sp.light) - 0.12) / sp.lightTol)

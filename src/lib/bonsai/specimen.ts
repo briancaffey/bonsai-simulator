@@ -249,6 +249,8 @@ export class Specimen {
   }
 
   toWorld (v: Vector3) { return v.applyMatrix4(this.treeGroup.matrixWorld) }
+  /** The tree's own space, that turns and sways with it: snow on it lives here (treeSnow.ts). */
+  get space () { return this.treeGroup }
   dirToWorld (v: Vector3) { return v.transformDirection(this.treeGroup.matrixWorld) }
   /** Middle of the tree in world space, for the camera. */
   mid (out: Vector3) { return out.copy(this.centre).applyMatrix4(this.treeGroup.matrixWorld) }

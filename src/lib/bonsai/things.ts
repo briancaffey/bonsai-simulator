@@ -91,7 +91,12 @@ const en: Record<string, Thing> = {
   tana: { name: 'Bonsai bench', native: '盆栽棚', text: 'Bonsai live outdoors, in sun, wind and rain, on benches at about waist height, where they can be seen, watered and kept from slugs and splashing mud. They come into the house only to be shown, and only for a few days.' },
   hakobu: { name: 'Carrying a tree', native: '運ぶ', text: 'A bonsai is carried with both hands under the pot, close to the body, never by the trunk: the roots hold the tree in the soil far less firmly than it looks. Set it down gently, front facing out.' },
   tebukuro: { name: 'Cotton gloves', native: '軍手', text: 'Work gloves of thick knitted cotton, taken off and left on the bench. The palms are grey with soil.' },
-  hoki: { name: 'Hand broom', native: '手箒', text: 'A small broom of bound straw for sweeping the bench and the soil of the pots after work: needles, clippings, spilled grit.' }
+  hoki: { name: 'Hand broom', native: '手箒', text: 'A small broom of bound straw for sweeping the bench and the soil of the pots after work: needles, clippings, spilled grit.' },
+  // The sky: the sun through the year, the rains and the snow, a bird of spring.
+  hisashi: { name: 'Deep eaves', native: '庇', text: 'At 35° north the noon sun stands nearly 80° high at midsummer and barely 31° at midwinter. The eave is made just deep enough for that: in summer it shades the veranda and the mats, in winter the low sun runs under it and across the floor to the back of the room.' },
+  yukimochi: { name: 'Snow on the pine', native: '雪持ち', text: 'Snow held on the pads of a pine is one of the classic sights of a Japanese winter, and a pine well shaped carries it well: flat pads, open between, the snow resting on top and never underneath. Heavy wet snow can break a branch, so it is shaken off gently; in old gardens ropes hung from a pole, yukitsuri, take the weight.' },
+  uguisu: { name: 'Bush warbler', native: '鶯', text: 'A small olive-brown bird, heard far more than seen. Its hō-hokekyo in the first warm days is the sound of spring; the first song of the year is waited for and noted. Young birds sing it badly at first and get it right as the weeks go on.' },
+  tsuyu: { name: 'The June rains', native: '梅雨', text: 'Tsuyu, "plum rain": some six weeks of soft, steady rain from early June, when the plums ripen. It is the season for moss, hydrangeas and frogs. For bonsai it is a time to water less, keep pots from standing in water, and watch for fungus.' }
 }
 
 const ja: Record<string, Thing> = {
@@ -178,7 +183,12 @@ const ja: Record<string, Thing> = {
   tana: { name: '盆栽棚', text: '盆栽は外で、日と風と雨のなかで暮らします。腰ほどの高さの棚に並べれば、よく見え、水をやりやすく、なめくじや泥はねからも守れます。家に入るのは飾るときだけ、それも数日です。' },
   hakobu: { name: '運ぶ', text: '盆栽は両手で鉢の底を支え、体に寄せて運びます。幹を持ってはいけません。根が土をつかむ力は、見た目よりずっと弱いのです。正面を外に向けて、そっと置きます。' },
   tebukuro: { name: '軍手', text: '厚手の木綿の作業手袋。外して棚に置いたまま。手のひらが土で灰色です。' },
-  hoki: { name: '手箒', text: '藁を束ねた小さな箒。作業のあとで棚の上や鉢の土を掃きます。落ち葉、切りくず、こぼれた用土。' }
+  hoki: { name: '手箒', text: '藁を束ねた小さな箒。作業のあとで棚の上や鉢の土を掃きます。落ち葉、切りくず、こぼれた用土。' },
+  // 空:一年の日の高さ、雨と雪、春の鳥。
+  hisashi: { name: '深い庇', native: '庇', text: '北緯35度では、正午の太陽は夏至に80度近く、冬至には31度ほどの高さです。庇はちょうどそれに合わせた深さに作られています。夏は縁側と畳を日陰にし、冬は低い日が庇の下をくぐって部屋の奥まで差し込みます。' },
+  yukimochi: { name: '雪持ちの松', native: '雪持ち', text: '松の枝葉に雪が積もった姿は、日本の冬を代表する眺めです。よく仕立てた松ほど雪をよく持ちます。平らな葉張りの間が空いていて、雪は上に乗り、下にはつきません。重い湿った雪は枝を折ることがあるので、そっと払います。古い庭では柱から縄を張る雪吊りで重みを支えます。' },
+  uguisu: { name: '鶯', native: '鶯', text: '姿より声で知られる、オリーブ色の小さな鳥。暖かくなりはじめの「ホーホケキョ」は春の音で、その年の初音は心待ちにされ、記録されます。若い鳥は最初は下手で、日を追うごとに上手になります。' },
+  tsuyu: { name: '梅雨', native: '梅雨', text: '梅の実が熟す六月初めから、六週間ほど穏やかな雨が降り続きます。苔と紫陽花と蛙の季節です。盆栽にとっては水やりを控え、鉢を水に浸けたままにせず、カビに気をつける時期です。' }
 }
 
 const zh: Record<string, Thing> = {
@@ -265,7 +275,12 @@ const zh: Record<string, Thing> = {
   tana: { name: '盆景台', native: '盆栽棚', text: '盆景生活在室外,在阳光、风和雨里,摆在齐腰高的台架上:看得清,浇水方便,也躲得开蛞蝓和溅起的泥。只有陈设时才搬进屋,而且只住几天。' },
   hakobu: { name: '搬树', native: '運ぶ', text: '搬盆景要用双手托住盆底,贴近身体,绝不能抓树干:根抓住土的力气远比看上去小。轻轻放下,正面朝外。' },
   tebukuro: { name: '棉线手套', native: '軍手', text: '厚棉线织的劳动手套,摘下来留在台上。手心沾满了土,发灰。' },
-  hoki: { name: '小扫帚', native: '手箒', text: '稻草扎的小扫帚,干完活用来扫台面和盆土:落叶、剪下的碎枝、撒出来的颗粒土。' }
+  hoki: { name: '小扫帚', native: '手箒', text: '稻草扎的小扫帚,干完活用来扫台面和盆土:落叶、剪下的碎枝、撒出来的颗粒土。' },
+  // 天空:一年里太阳的高度,雨和雪,春天的鸟。
+  hisashi: { name: '深檐', native: '庇', text: '北纬35度,正午的太阳夏至时高近80度,冬至时只有31度左右。屋檐正好按这个深度做成:夏天遮住缘侧和榻榻米,冬天低低的阳光从檐下穿过,一直照到屋子深处。' },
+  yukimochi: { name: '松上积雪', native: '雪持ち', text: '松枝上托着雪,是日本冬天最经典的景色。修剪得好的松树最能托雪:枝片平展,片与片之间留空,雪落在上面,不沾下面。又重又湿的雪会压断树枝,所以要轻轻抖掉;老庭园里用柱子吊绳的“雪吊”来分担重量。' },
+  uguisu: { name: '树莺', native: '鶯', text: '橄榄褐色的小鸟,闻其声多于见其形。天气初暖时的“ホーホケキョ”就是春天的声音,一年里的第一声被人等待、记下。幼鸟起初唱得不好,一周周唱得越来越准。' },
+  tsuyu: { name: '梅雨', native: '梅雨', text: '六月初梅子成熟时开始,约六周绵绵细雨。这是苔藓、绣球花和青蛙的季节。对盆景来说,要少浇水,别让盆泡在水里,留意霉菌。' }
 }
 
 export const THINGS: Record<Lang, Record<string, Thing>> = { en, ja, zh }

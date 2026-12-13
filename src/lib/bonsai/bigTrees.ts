@@ -26,6 +26,8 @@ export interface BigTrees {
   group: Group
   setSun (v: number): void
   setSeason (season: Season): void
+  /** Snow lying on the limbs, 0..1. */
+  setSnow (amount: number): void
   /** In the room only what can be seen through the screens is drawn: the far trees sorted to the front of each batch. */
   setView (view: 'room' | 'out' | 'aerial'): void
   update (time: number, dt: number, camera: Camera): void
@@ -576,7 +578,6 @@ export function buildBigTrees (seed: number, wind: Wind, shade: LandShade, nearA
   // ------------------------------------------------------------ seasons
   const tone = (hex: string, k: number) => col.set(hex).multiplyScalar(k)
   const setSeason = (season: Season) => {
-    uSnow.value = season === 'winter' ? 0.55 : 0
     // Near: every card takes its tree's colours, and only as many stay as the season leaves.
     const lr = makeRng(seed + 77)
     let nf = 0
@@ -605,6 +606,7 @@ export function buildBigTrees (seed: number, wind: Wind, shade: LandShade, nearA
     group: g,
     setSun (v: number) { fruitMat.emissive.set('#3a1400').multiplyScalar(lerp(0.2, 1, v)) },
     setSeason,
+    setSnow (amount: number) { uSnow.value = 0.6 * amount },
     setView (view) {
       const room = view === 'room'
       woodGeo.setDrawRange(0, room ? southIdx : Infinity)

@@ -6,7 +6,8 @@
 // Beyond it the pond garden is still to be made: for now the ground is bare
 // and raked, closed by the plot wall where the west garden ends (the wall is
 // built with the dry garden's, in garden.ts). Wire to take off: the sky here
-// stands in until the valley (land.ts) is round the house.
+// stands in until the valley (land.ts) is round the house, and so does the
+// bare earth: both are marked `far` and hidden once the land is built.
 
 import {
   Group, Mesh, InstancedMesh, PlaneGeometry, CylinderGeometry, MeshStandardMaterial, MeshBasicMaterial, BufferGeometry,
@@ -159,7 +160,7 @@ export function buildEngawa (kit: HouseKit): Engawa {
   const GX0 = WEST_WALL.x0; const GX1 = WEST_WALL.x1; const GZ1 = WEST_WALL.z1
   // Bare earth, raked level, waiting for the pond garden.
   const earth = outdoor({ ...tile(grit, [16, 8]), color: '#9a8466', roughness: 1, normalScale: new Vector2(0.9, 0.9) }, 0.08)
-  add(ground, new PlaneGeometry(GX1 - GX0, GZ1 - VZ1), earth, (GX0 + GX1) / 2, GY + 0.004, (VZ1 + GZ1) / 2, { rx: -Math.PI / 2, receive: false })
+  add(ground, new PlaneGeometry(GX1 - GX0, GZ1 - VZ1), earth, (GX0 + GX1) / 2, GY + 0.004, (VZ1 + GZ1) / 2, { rx: -Math.PI / 2, receive: false }).userData.far = true
   // Under the eave, where the rain comes off the roof: dark river pebbles, as along the south.
   const drain = outdoor({ ...tile(grit, [0.2, 9]), color: '#74777a', roughness: 0.75, normalScale: new Vector2(2.2, 2.2) }, 0.1)
   add(ground, new PlaneGeometry(0.46, VX1 + 6.9), drain, (VX1 - 6.9) / 2, GY + 0.03, VZ1 + 0.23, { rx: -Math.PI / 2, receive: false }).rotation.z = Math.PI / 2
@@ -217,7 +218,7 @@ export function buildEngawa (kit: HouseKit): Engawa {
 
   // ------------------------------------------------------------ the sky beyond (wire: until land.ts)
   const sky = keep(new MeshBasicMaterial({ map: keep(skyTexture(kit.seed + 306)), side: BackSide, fog: false }))
-  add(g, new CylinderGeometry(30, 30, 26, 40, 1, true, -0.06 * Math.PI, 1.12 * Math.PI), sky, -2.9, 7, 0, { receive: false })
+  add(g, new CylinderGeometry(30, 30, 26, 40, 1, true, -0.06 * Math.PI, 1.12 * Math.PI), sky, -2.9, 7, 0, { receive: false }).userData.far = true
 
   g.traverse(o => { if ((o as Mesh).isMesh && o.parent !== veranda && o.parent !== eaveGroup) { o.castShadow = false } })
 

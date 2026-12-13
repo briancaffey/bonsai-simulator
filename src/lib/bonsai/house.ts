@@ -90,6 +90,13 @@ export class House {
     if (this.chanoma && seen.has('chanoma')) { this.chanoma.update(time, dt) }
   }
 
+  /** From above: the verandas and gardens, the doors seen from outside; the rooms under the roof are not drawn. */
+  showOutside () {
+    for (const [id, grp] of Object.entries(this.groups) as Array<[ZoneId, Group | null]>) { if (grp) { grp.visible = id === 'south' || id === 'west' } }
+    for (const d of this.doors) { d.group.visible = true }
+    this.shown = ['south', 'west']
+  }
+
   /** Draw as from the table: the room and the south garden only, for photographing the room's light. */
   asAtTable (fn: () => void) {
     const was = new Map<Object3D, boolean>()

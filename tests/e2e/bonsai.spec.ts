@@ -242,6 +242,25 @@ test('bonsai simulator starts, prunes, grows a tree, changes tools and language,
     await expect(widget).not.toHaveClass(/bonsai--walk/)
   })
 
+  await test.step('up above the house and down again, with the tools put away while aloft', async () => {
+    const tools = widget.locator('nav.tools')
+    await expect(tools).toBeVisible()
+    const eye = () => page.evaluate(() => (window as unknown as { __bonsai: Hook }).__bonsai.debug.eye().y)
+    const low = await eye()
+    const above = page.getByTestId('bonsai-aerial')
+    await above.click()
+    await expect(widget).toHaveClass(/bonsai--aerial/)
+    await expect(above).toHaveClass(/dock__b--on/)
+    await expect(tools).toBeHidden()
+    // The flight ends high over the land.
+    await expect.poll(eye, { timeout: 20_000 }).toBeGreaterThan(low + 40)
+    await above.click()
+    await expect(widget).not.toHaveClass(/bonsai--aerial/)
+    await expect(above).not.toHaveClass(/dock__b--on/)
+    await expect(tools).toBeVisible()
+    await expect.poll(eye, { timeout: 20_000 }).toBeLessThan(low + 10)
+  })
+
   await test.step('a photograph goes into the book', async () => {
     await page.getByTestId('bonsai-photo').click()
     await page.getByTestId('bonsai-photos-tab').click()

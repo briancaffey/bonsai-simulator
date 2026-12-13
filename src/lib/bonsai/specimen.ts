@@ -12,7 +12,7 @@ import { buildWood, foliageCount, layoutFoliage, type Wood } from './treeMesh'
 import { buildPot, type PotSet, type Stone, type Weed } from './pot'
 import { growRoots } from './roots'
 import { newCare, type Care } from './care'
-import { clamp, lerp } from './rng'
+import { clamp, lerp, makeRng } from './rng'
 import type { TreeAssets } from './assets'
 import type { PlaceId } from './spots'
 
@@ -44,6 +44,9 @@ const blobGeo = new PlaneGeometry(1, 1)
 const rootMat = new MeshStandardMaterial({ color: '#c2a070', roughness: 0.9 })
 const wireMat = new MeshStandardMaterial({ color: '#b9825a', roughness: 0.35, metalness: 0.9 })
 const q = new Quaternion()
+
+const FILM_A = new Matrix4(); const FILM_R = new Matrix4(); const FILM_Q = new Quaternion(); const FILM_V = new Vector3()
+const FILM_FLAT = new Matrix4().makeScale(1, 0.35, 1)
 
 export class Specimen {
   readonly id: number
@@ -82,6 +85,8 @@ export class Specimen {
   private leafGoal = 1
   /** The foliage's own placement, kept while it is drawn in. */
   private leafBase: Float32Array | null = null
+  /** A film's leaves (`filmLeaves`): the placement they come from, and when each began to fall. */
+  private filmLeaf: { mesh: InstancedMesh, base: Float32Array, start: Float32Array, rnd: Float32Array, last: number } | null = null
   /** Days of growth owed, and whether the mesh is behind the skeleton. */
   pending = 0
   /** Growth the care conditions allow at the moment. */
@@ -421,7 +426,7 @@ export class Specimen {
   get bare () { return this.leafGoal < 1 }
 
   private stepLeaves (dt: number) {
-    if (this.leafShow === this.leafGoal) { return }
+    if (this.filmLeaf || this.leafShow === this.leafGoal) { return }
     // A quarter of a second either way.
     const step = dt / 0.25
     this.leafShow = this.leafGoal > this.leafShow ? Math.min(this.leafGoal, this.leafShow + step) : Math.max(this.leafGoal, this.leafShow - step)
@@ -452,6 +457,72 @@ export class Specimen {
         arr[i + c] = (base[i + c] as number) * ((c & 3) === 3 ? 1 : k)
       }
     }
+    f.instanceMatrix.needsUpdate = true
+  }
+
+  /**
+   * For a film, the leaves as the shot has them at time `t`: `out`, how far
+   * they have come from the bud (1 full grown), and `fall`, the share that
+   * has let go. Each leaf that goes drifts and turns down from its twig over
+   * a second or two and lies where it lands, on the soil or on `floor` (a
+   * height in the tree's own space) beyond the pot. Null puts them back.
+   */
+  filmLeaves (o: { out: number, fall: number, t: number, floor: number } | null) {
+    const f = this.foliage
+    let L = this.filmLeaf
+    if (!o) {
+      if (L && f === L.mesh) { (f.instanceMatrix.array as Float32Array).set(L.base); f.instanceMatrix.needsUpdate = true; f.visible = true }
+      this.filmLeaf = null
+      return
+    }
+    if (!f) { return }
+    const n = f.count
+    if (!L || L.mesh !== f || L.base.length !== n * 16) {
+      const r = makeRng(this.seed * 13 + 5)
+      L = { mesh: f, base: Float32Array.from((f.instanceMatrix.array as Float32Array).subarray(0, n * 16)), start: new Float32Array(n).fill(-1), rnd: Float32Array.from({ length: n * 4 }, () => r()), last: -1 }
+      this.filmLeaf = L
+    }
+    // Back to the start: nothing has fallen yet.
+    if (o.t < L.last) { L.start.fill(-1) }
+    L.last = o.t
+    const arr = f.instanceMatrix.array as Float32Array
+    const base = L.base
+    const e = clamp(o.out); const k = e * e * (3 - 2 * e)
+    const A = FILM_A; const R = FILM_R; const Q = FILM_Q; const ax = FILM_V
+    const hx = this.pot.hx; const hz = this.pot.hz
+    for (let i = 0; i < n; i++) {
+      const j = i * 16
+      const r0 = L.rnd[i * 4] as number; const r1 = L.rnd[i * 4 + 1] as number; const r2 = L.rnd[i * 4 + 2] as number; const r3 = L.rnd[i * 4 + 3] as number
+      // Each leaf goes when the share fallen passes its turn.
+      if (L.start[i] as number < 0 && o.fall > r0) { L.start[i] = o.t }
+      const st = L.start[i] as number
+      if (st < 0 || o.t < st) {
+        for (let c = 0; c < 16; c++) { arr[j + c] = (base[j + c] as number) * ((c & 3) === 3 || c >= 12 ? 1 : k) }
+        continue
+      }
+      const px = base[j + 12] as number; const py = base[j + 13] as number; const pz = base[j + 14] as number
+      // Down at a leaf's slow pace, swinging from side to side and drifting out, turning over as it goes.
+      const sideX = (r1 - 0.5) * 2; const sideZ = (r2 - 0.5) * 2
+      const out = Math.hypot(px, pz) > 1e-4 ? 1 / Math.hypot(px, pz) : 0
+      const ground = Math.abs(px) < hx * 0.9 && Math.abs(pz) < hz * 0.9 ? 0.01 : o.floor + 0.004
+      const drop = Math.max(0, py - ground)
+      const speed = 0.42 + 0.2 * r3
+      const s = Math.min(o.t - st, drop / speed)
+      const y = py - speed * s
+      const swing = Math.sin(s * (2.2 + r1) + r2 * 6) * 0.05 * Math.min(1, s)
+      const x = px + (px * out * 0.07 + sideX * 0.04) * s + swing * sideZ
+      const z = pz + (pz * out * 0.07 + sideZ * 0.04) * s - swing * sideX
+      ax.set(r1 - 0.5, 0.3, r2 - 0.5).normalize()
+      Q.setFromAxisAngle(ax, s * (2.5 + 2 * r3))
+      R.makeRotationFromQuaternion(Q)
+      A.fromArray(base, j); A.setPosition(0, 0, 0)
+      A.premultiply(R)
+      // Lying, it is pressed flat.
+      if (s >= drop / speed - 1e-4) { A.premultiply(FILM_FLAT) }
+      A.setPosition(x, y, z)
+      A.toArray(arr, j)
+    }
+    f.visible = k > 0.001 || o.fall > 0
     f.instanceMatrix.needsUpdate = true
   }
 

@@ -341,6 +341,13 @@ export interface TreeSnow {
   shake (spec: Specimen, at?: Vector3): void
   /** Set a tree's load at once, for looking. */
   set (spec: Specimen, amount: number): void
+  /**
+   * Set a tree's load and leave alone what has slid off it, which fills again
+   * only as snow falls (a film, where the load follows the shot).
+   */
+  hold (spec: Specimen, amount: number): void
+  /** The heaviest pad of a tree lets a clump go, now: `r` is how much of it, in tree units. */
+  shed (spec: Specimen, r?: number): void
   /** For tests: caps showing on a tree, flakes landed on it, and its load. */
   info (spec: Specimen): { caps: number, landed: number, amount: number }
   forget (spec: Specimen): void
@@ -548,6 +555,26 @@ export function buildTreeSnow (): TreeSnow {
       l.amount = clamp(amount)
       for (const s of l.sites) { s.keep = 1 }
       l.draw()
+    },
+    hold (spec, amount) {
+      const l = loadOf(spec, spec === front ? FRONT : OTHER)
+      l.amount = clamp(amount)
+      if (Math.abs(l.amount - l.drawn) > 0.002 || l.drawn < 0) { l.draw() }
+    },
+    shed (spec, r = 0.1) {
+      const l = loads.get(spec)
+      if (!l || l.amount < 0.2) { return }
+      // The fullest place high on a pad, toward its edge, where a load would go first.
+      let best: Site | null = null; let score = -Infinity
+      for (const s of l.sites) {
+        if (s.kind !== 0 || s.keep < 0.9) { continue }
+        const v = s.y + 0.4 * Math.hypot(s.x, s.z) + 0.05 * s.hold
+        if (v > score) { score = v; best = s }
+      }
+      if (!best) { return }
+      const out: Vector3[] = []
+      l.shed(best.x, best.y, best.z, r, out)
+      dropBits(l, out)
     },
     info (spec) {
       const l = loads.get(spec)

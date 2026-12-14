@@ -29,58 +29,6 @@ function washi (ctx: CanvasRenderingContext2D, W: number, H: number, r: Rng, bas
   }
 }
 
-/**
- * The paper of one shoji panel, seen from the room. The lattice is real
- * geometry in front of it; here the paper is only a little duller where each
- * bar lies against it, and brighter in the middle of each pane.
- */
-export function shojiPaperTexture (cols: number, rows: number, seed: number): CanvasTexture {
-  const W = 512; const H = 1024
-  const { c, ctx } = canvas(W, H)
-  const r = makeRng(seed)
-  washi(ctx, W, H, r, '#f3ebd6')
-  const g = ctx.createLinearGradient(0, 0, 0, H)
-  g.addColorStop(0, 'rgba(255,251,238,0.3)'); g.addColorStop(0.55, 'rgba(255,250,235,0)'); g.addColorStop(1, 'rgba(176,152,110,0.3)')
-  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H)
-  const edge = (x0: number, y0: number, x1: number, y1: number, a: number) => {
-    const lg = ctx.createLinearGradient(x0, y0, x1, y1)
-    lg.addColorStop(0, `rgba(96,74,44,${a})`); lg.addColorStop(1, 'rgba(96,74,44,0)')
-    ctx.fillStyle = lg
-    ctx.fillRect(Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0) || W, Math.abs(y1 - y0) || H)
-  }
-  const soft = 16
-  for (let i = 0; i <= cols; i++) {
-    const x = W * i / cols
-    edge(x, 0, x + soft, 0, 0.3); edge(x, 0, x - soft, 0, 0.3)
-  }
-  for (let j = 0; j <= rows; j++) {
-    const y = H * j / rows
-    edge(0, y, 0, y + soft, 0.3); edge(0, y, 0, y - soft, 0.3)
-  }
-  // Old paper: a patch or two where a pane was mended with a newer sheet.
-  for (let i = 0; i < 2; i++) {
-    const px = Math.floor(rand(r, 0, cols)); const py = Math.floor(rand(r, 0, rows))
-    ctx.fillStyle = 'rgba(255,253,246,0.2)'
-    ctx.fillRect(W * px / cols, H * py / rows, W / cols, H / rows)
-  }
-  return tex(c, { repeat: false })
-}
-
-/** Paper behind the round window: darker toward the rim, where the wall shades it. */
-export function moonPaperTexture (seed: number): CanvasTexture {
-  const W = 512
-  const { c, ctx } = canvas(W, W)
-  const r = makeRng(seed)
-  washi(ctx, W, W, r, '#f1e8d2')
-  const g = ctx.createRadialGradient(W / 2, W / 2, W * 0.3, W / 2, W / 2, W / 2)
-  g.addColorStop(0, 'rgba(80,60,30,0)'); g.addColorStop(0.8, 'rgba(80,60,30,0.12)'); g.addColorStop(1, 'rgba(60,44,22,0.55)')
-  ctx.fillStyle = g; ctx.fillRect(0, 0, W, W)
-  const lg = ctx.createLinearGradient(0, 0, 0, W)
-  lg.addColorStop(0, 'rgba(255,252,240,0.2)'); lg.addColorStop(1, 'rgba(150,128,90,0.25)')
-  ctx.fillStyle = lg; ctx.fillRect(0, 0, W, W)
-  return tex(c, { repeat: false })
-}
-
 /** One face of the floor lantern: warm paper, brightest where the flame stands behind it. */
 export function lanternPaperTexture (seed: number): CanvasTexture {
   const W = 128; const H = 256
@@ -413,20 +361,3 @@ export function tanzakuTexture (seed: number): CanvasTexture {
   return tex(c, { repeat: false })
 }
 
-/** The skin of a peeled, polished cedar log. */
-export function logSurface (seed: number): Surface {
-  const W = 256
-  const a: [number, number, number] = [150, 108, 66]; const b: [number, number, number] = [196, 156, 104]; const d: [number, number, number] = [92, 60, 34]
-  const p = paint(W, W, (u, v) => {
-    // Fine ripples across a peeled, polished cedar log, and a few small knots.
-    const ripple = pfbm2(u * 3, v * 22, 3, 22, 3, seed)
-    const streak = pfbm2(u * 24, v * 2, 24, 2, 3, seed + 2)
-    const w = pworley2(u * 3, v * 5, 3, 5, seed + 5)
-    const knot = w.id > 0.7 ? smooth(0.2, 0.02, w.f1) : 0
-    const t = clamp(0.25 + 0.4 * ripple + 0.35 * streak)
-    const c: [number, number, number] = [0, 1, 2].map(i => (a[i] as number) + ((b[i] as number) - (a[i] as number)) * t) as [number, number, number]
-    const k = knot * 0.8
-    return { c: [c[0] + (d[0] - c[0]) * k, c[1] + (d[1] - c[1]) * k, c[2] + (d[2] - c[2]) * k], h: ripple * 0.7 + streak * 0.2 + knot * 0.6 }
-  })
-  return { map: tex(p.c), normalMap: tex(normalFromHeight(p.height, W, W, 1.6), { srgb: false }), roughness: 0.4 }
-}

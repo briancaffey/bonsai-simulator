@@ -10,23 +10,28 @@
 import {
   Group, Mesh, InstancedMesh, BoxGeometry, PlaneGeometry, CircleGeometry, CylinderGeometry, TorusGeometry, SphereGeometry, ShapeGeometry,
   Shape, Path, MeshStandardMaterial, MeshPhysicalMaterial, MeshBasicMaterial, PointsMaterial, Points, BufferGeometry, Float32BufferAttribute,
-  DirectionalLight, HemisphereLight, PointLight, Color, Vector2, Vector3, Matrix4, Quaternion, DoubleSide, AdditiveBlending,
+  DirectionalLight, HemisphereLight, PointLight, Color, Vector2, Vector3, Matrix4, Quaternion, Euler, DoubleSide, AdditiveBlending,
   type Material, type Texture, type Object3D
 } from 'three'
 import { makeRng, rand, lerp, smooth } from './rng'
 import {
-  woodSurface, tatamiSurface, plasterSurface, scrollTexture, fusumaTexture, heriTexture, weaveSurface,
+  woodSurface, plasterSurface, scrollTexture, fusumaTexture, weaveSurface,
   blobTexture, beamTexture, type Surface
 } from './textures'
 import {
-  shojiPaperTexture, moonPaperTexture, lanternPaperTexture, boardsSurface, clothSurface, speckleSurface, glazeTexture, shadeTexture,
-  leafShadowTexture, bookCoverTexture, pageEdgeTexture, bellPaintTexture, tanzakuTexture, logSurface
+  lanternPaperTexture, boardsSurface, clothSurface, speckleSurface, glazeTexture, shadeTexture,
+  leafShadowTexture, bookCoverTexture, pageEdgeTexture, bellPaintTexture, tanzakuTexture
 } from './roomTextures'
 import {
-  woodBox, merge, at, uvMap, tube, lathe, tableLeg, apron, cushion, kyusu, teacup, saucer, tray, vase, logPost, branch, blossom, leaf, book,
+  woodBox, merge, at, uvMap, tube, lathe, tableLeg, apron, cushion, kyusu, teacup, saucer, tray, vase, branch, blossom, leaf, book,
   type Part, type WoodOpts
 } from './roomParts'
-import { buildGarden, type Wind } from './garden'
+import { Fabric, eased, panel, linedPanel, barLines, plasterBox, rail, tatami as tatamiShape, type Shade } from './roomFabric'
+import { surface, type SurfaceMaterial } from './surfaces'
+import { deform, pole, post as woodPost } from './variationShapes'
+import { boardRun, instanced } from './variationRuns'
+import { vary, unit } from './variation'
+import { buildGarden, GARDEN_BOUNDS, type Wind } from './garden'
 import { SlidingDoor, type DoorPlan } from './doors'
 import type { TableWood } from './store'
 import type { Season } from './species'
@@ -75,7 +80,6 @@ export interface HouseKit {
   plaster: Material
   ceiling: Material
   boards: Material
-  eave: Material
   mat: Material
   heri: Material
   paper: Material
@@ -103,6 +107,13 @@ export interface HouseKit {
   pad: { body: BufferGeometry, trim: BufferGeometry }
   /** The room's woods, for things that want their own finish. */
   woods: { dark: Surface, post: Surface, cedar: Surface }
+  /**
+   * What the verandas are made of: the oiled boards (worn where feet go),
+   * weathered cedar for their timbers and the boarded soffit of the eave, the
+   * stones the posts stand on, and a run of boards `span` across (x) and
+   * `len` long (z), its top at y = 0, as one mesh (variationRuns.ts).
+   */
+  veranda: { deck: Material, timber: Material, soffit: Material, footing: Material, run: (seed: number, span: number, len: number) => InstancedMesh }
 }
 
 /** Where trees stand on the table, for one, two or three of them. */
@@ -202,44 +213,80 @@ export function buildRoom (seed: number, wind: Wind): Room {
     }
   }
 
+  // The old canvas woods and plaster: what the other rooms are still made of (the kit).
   const darkWood = woodSurface('#1c110b', '#4a2c1a', seed + 1, 22)
   const postWood = woodSurface('#3a2416', '#6b4528', seed + 2, 40)
   const cedar = woodSurface('#8a6a44', '#b89466', seed + 3, 34)
-  const tatami = tatamiSurface(seed + 4)
   const plaster = plasterSurface('#b9ad8c', '#cfc4a4', seed + 5)
   const weave = weaveSurface(seed + 6)
   const speckle = speckleSurface(seed + 7)
   const ceilBoards = boardsSurface(cedar, 6, seed + 8, 0.55)
   const floorBoards = boardsSurface(cedar, 8, seed + 9, 0.85)
-  const log = logSurface(seed + 14)
-  for (const s of [darkWood, postWood, cedar, tatami, plaster, weave, speckle, ceilBoards, floorBoards, log]) { keep(s.map); keep(s.normalMap) }
+  for (const s of [darkWood, postWood, cedar, plaster, weave, speckle, ceilBoards, floorBoards]) { keep(s.map); keep(s.normalMap) }
 
-  // Timber takes its texture coordinates from the piece (see woodBox), so one
-  // material serves every post, rail and bar of the same wood.
   const postMat = std(postWood, [1, 1], { roughness: 0.62 })
   const darkMat = std(darkWood, [1, 1], { roughness: 0.5, normalScale: new Vector2(0.5, 0.5) })
   const lacquer = keep(new MeshPhysicalMaterial({
     color: '#14100e', roughness: 0.34, roughnessMap: speckle.map, clearcoat: 0.55, clearcoatRoughness: 0.25, normalMap: speckle.normalMap, normalScale: new Vector2(0.12, 0.12)
   }))
+  const wallMat = std(plaster, [5, 3])
+  const ceilMat = std(ceilBoards, [5.2, 4.6], { roughness: 0.8 })
+
+  // ------------------------------------------------------------ what this room is made of
+  // From the shelf of surfaces (surfaces.ts), at their real size: hinoki
+  // aged to honey for the frame, thin cedar for the ceiling, earth plaster,
+  // rush mats in cloth borders, kozo paper. Each piece of timber is its own
+  // (`surfVar`), and the vertex colour carries what hands and years did.
+  const coloured = <T extends MeshStandardMaterial>(m: T): T => { m.vertexColors = true; return m }
+  /**
+   * Planed wood on eased pieces. The shelf's cypress has a sheen across the
+   * grain (anisotropy), its direction taken from screen derivatives; on the
+   * narrow arrises of an eased box that goes wrong and blazes, enough to
+   * brighten the whole room's photograph (the light indoors). So off.
+   */
+  const planed = <T extends MeshStandardMaterial>(m: T): T => { (m as unknown as MeshPhysicalMaterial).anisotropy = 0; return coloured(m) }
+  const timber = planed(surface('cypressNew', { seed: seed + 21, age: 0.9, variation: 'attribute', tint: '#a98260' }))
+  const ceilingWood = surface('cypressNew', { seed: seed + 22, age: 0.8, boards: [0.82, 11], tint: '#c79e78' })
+  const earth = coloured(surface('tsuchikabe', { seed: seed + 23, age: 0.25, tint: '#efe0c4', bump: 0.4 }))
+  const rush = coloured(surface('tatami', { seed: seed + 24, age: 0.6, variation: 'attribute' }))
+  const cloth = surface('tatamiHeri', { seed: seed + 25 })
+  const washi = coloured(surface('washi', { seed: seed + 26, age: 0.35, skyFill: true, side: DoubleSide, variation: 'attribute' }))
+  // Paths the feet have worn into the mats: in from the veranda to the kneeler's place, and from the living room.
+  rush.surface.wear(0, [-4.9, -0.6], [-1.2, 2.1], 0.85)
+  rush.surface.wear(1, [-1.2, 2.1], [1.2, 2.2], 0.75)
+  rush.surface.wear(2, [4.9, -0.2], [1.4, 2.0], 0.7)
 
   // ------------------------------------------------------------ floor
+  // Eight mats laid so that no four corners meet (祝儀敷き): two along the
+  // back wall, parallel to the alcove (never pointing at it), two either
+  // side running the other way, two in the middle, two along the front.
+  // Each mat its own: a hair apart, a millimetre higher or lower, its rush
+  // run across it so that neighbours laid the other way catch the light the
+  // other way, yellower where the sun from the veranda has faded it.
   const floor = part('tatami')
-  const matMat = std(tatami, [4, 4.6], { color: '#d9d4c4' })
-  const heri = keep(heriTexture()); heri.repeat.set(1, 60)
-  const heriMat = keep(new MeshStandardMaterial({ map: heri, roughness: 0.9 }))
-  const mw = HALF * 2 / 4; const ml = HALF
-  const matGeo = new PlaneGeometry(ml, mw - 0.16); const heriGeo = new PlaneGeometry(0.085, ml)
-  for (let i = 0; i < 4; i++) {
-    for (let j = 0; j < 2; j++) {
-      const x = -HALF + mw * (i + 0.5); const z = -HALF + ml * (j + 0.5)
-      add(floor, matGeo, matMat, x, FLOOR, z, { rx: -Math.PI / 2, rz: Math.PI / 2 })
-      for (const s of [-1, 1]) { add(floor, heriGeo, heriMat, x + s * (mw / 2 - 0.04), FLOOR + 0.002, z, { rx: -Math.PI / 2 }) }
-    }
+  const MAT_T = 0.14; const HERI = 0.075
+  const matF = new Fabric(seed + 90); const heriF = new Fabric(seed + 91)
+  const sunFade: Shade = (p) => {
+    const sun = Math.exp(-(p.x + HALF) / 3.5)
+    return [1 + 0.05 * sun, 1 + 0.01 * sun, 1 - 0.1 * sun]
   }
+  const LAYOUT: Array<[number, number, number, number]> = [[-5, 0, -5, -2.5], [0, 5, -5, -2.5], [-5, -2.5, -2.5, 2.5], [-2.5, 2.5, -2.5, 0], [2.5, 5, -2.5, 2.5], [-2.5, 2.5, 0, 2.5], [-5, 0, 2.5, 5], [0, 5, 2.5, 5]]
+  LAYOUT.forEach(([x0, x1, z0, z1], i) => {
+    const alongX = x1 - x0 > z1 - z0
+    const gap = 0.0015
+    const len = (alongX ? x1 - x0 : z1 - z0) - gap * 2; const wid = (alongX ? z1 - z0 : x1 - x0) - gap * 2
+    const t = tatamiShape(len, wid, HERI, MAT_T)
+    const m = at((x0 + x1) / 2, FLOOR + vary(seed, i, 0.004, 3), (z0 + z1) / 2, alongX ? Math.PI / 2 : 0, 0, vary(seed, i, 0.0006, 4))
+    matF.put(t.mat, m, { shade: sunFade })
+    heriF.put(t.heri, m)
+  })
+  add(floor, matF.build(), rush)
+  add(floor, heriF.build(), cloth)
 
   // ------------------------------------------------------------ soft shade
   // Contact shade: under anything that stands on a surface, and along the
-  // foot of the walls. It is what seats an object on the mats.
+  // foot of the walls. It is what seats an object on the mats. Those that
+  // never move are gathered into one mesh for each shape.
   const blob = keep(new MeshBasicMaterial({ map: keep(blobTexture()), transparent: true, depthWrite: false, opacity: 0.85 }))
   const shadeMaps = { rect: keep(shadeTexture('rect')), round: keep(shadeTexture('round')) }
   const shades: Array<{ mat: MeshBasicMaterial, base: number }> = []
@@ -249,148 +296,293 @@ export function buildRoom (seed: number, wind: Wind): Room {
     return mat
   }
   const shadeGeo = keep(new PlaneGeometry(1, 1))
+  const shadeParts = { rect: [] as Array<{ geo: BufferGeometry, m: Matrix4, a: number }>, round: [] as Array<{ geo: BufferGeometry, m: Matrix4, a: number }> }
   const shade = (x: number, y: number, z: number, w: number, d: number, strength = 0.6, shape: 'rect' | 'round' = 'rect', ry = 0) => {
-    const m = ghost(new Mesh(shadeGeo, shadeMat(shape, strength)))
-    m.position.set(x, y, z)
-    m.rotation.set(-Math.PI / 2, 0, ry)
-    m.scale.set(w, d, 1)
-    m.renderOrder = 1
-    g.add(m)
-    return m
+    const m = new Matrix4().compose(new Vector3(x, y, z), new Quaternion().setFromEuler(new Euler(-Math.PI / 2, 0, ry)), new Vector3(w, d, 1))
+    shadeParts[shape].push({ geo: new PlaneGeometry(1, 1), m, a: strength })
+  }
+  /** The fixed shades as one mesh a shape, each its own strength in the vertex alpha. */
+  const finishShades = () => {
+    for (const shape of ['rect', 'round'] as const) {
+      const list = shadeParts[shape]
+      if (!list.length) { continue }
+      const geo = merge(list.map(({ geo, m }) => ({ geo, m })))
+      const n = geo.getAttribute('position').count
+      const col = new Float32Array(n * 4)
+      let o = 0
+      for (const { a } of list) { for (let i = 0; i < 6; i++) { col.set([1, 1, 1, a], (o + i) * 4) } o += 6 }
+      geo.setAttribute('color', new Float32BufferAttribute(col, 4))
+      const mat = keep(new MeshBasicMaterial({ map: shadeMaps[shape], color: '#120a04', transparent: true, depthWrite: false, opacity: 1, vertexColors: true }))
+      shades.push({ mat, base: 1 })
+      const mesh = ghost(add(g, geo, mat, 0, 0, 0, { receive: false }))
+      mesh.renderOrder = 1
+    }
   }
 
   // ------------------------------------------------------------ structure
-  const walls = part('plaster')
-  const wallMat = std(plaster, [5, 3])
-  const stripMat = std(plaster, [0.2, 2.2])
+  // The frame as it is built: posts about 10.5 cm square; over the screens
+  // a lintel (鴨居) with two grooves, under them a sill (敷居) with two, the
+  // panels standing in them; a head rail (長押) on the faces of the posts
+  // above the lintel, tapering toward its top and mitred at the corners,
+  // with a bronze cover over each nail at the posts (釘隠し); on the solid
+  // wall a false lintel (付鴨居) to carry the line round. Above, plaster to a
+  // rail round the ceiling (回り縁), and the ceiling: thin boards laid across
+  // dark battens (竿縁) 45 cm apart that run parallel to the alcove. The
+  // plaster stands a centimetre behind the face of the timber (散り), and is
+  // dustier toward the floor and darker in the angle against each post.
   const H = CEIL - FLOOR
   const shojiH = BEAM - FLOOR
-  // Frieze above the lintel on every wall, and full plaster on the back.
-  add(walls, new PlaneGeometry(HALF * 2, H), wallMat, 0, FLOOR + H / 2, -HALF)
-  const friezeGeo = new PlaneGeometry(HALF * 2, CEIL - BEAM)
-  for (const [x, z, ry] of [[-HALF, 0, Math.PI / 2], [HALF, 0, -Math.PI / 2], [0, HALF, Math.PI]] as const) {
-    add(walls, friezeGeo, wallMat, x, (CEIL + BEAM) / 2, z, { ry })
+  /** Inner faces of the corner posts, and of the plaster a centimetre behind them. */
+  const PF = HALF - 0.23; const WF = PF + 0.03
+  const KH = 0.12; const GROOVE = 0.035
+  const walls = part('plaster')
+  const plasterF = new Fabric(seed + 92)
+  /** Plaster: dust toward the floor, darker into the angles where it meets the timber. */
+  const plasterShade = (x0: number, x1: number, y0: number, y1: number, k = 1): Shade => (p, _w, n) => {
+    const along = Math.abs(n.x) > 0.5 ? p.z : p.x
+    const edge = Math.min(along - x0, x1 - along, p.y - y0, y1 - p.y)
+    const corner = 1 - 0.16 * Math.exp(-Math.max(0, edge) / 0.06)
+    const foot = 1 - 0.1 * Math.exp(-Math.max(0, p.y - FLOOR) / 0.45)
+    return [k * corner * foot, k * corner * foot * 0.995, k * corner * foot * 0.985]
   }
+  /** A plaster panel standing on the wall at `line`, facing into the room, from a to b along it and y0 to y1. */
+  const wallPanel = (f: Fabric, axis: 'x' | 'z', line: number, face: 1 | -1, a: number, b: number, y0: number, y1: number, k = 1) => {
+    const w = b - a; const h = y1 - y0
+    const geo = panel(w, h, 0.36, (a + b) / 2 * (axis === 'x' ? 1 : -1), (y0 + y1) / 2)
+    const ry = axis === 'x' ? (face > 0 ? 0 : Math.PI) : (face > 0 ? Math.PI / 2 : -Math.PI / 2)
+    const m = axis === 'x' ? at((a + b) / 2, (y0 + y1) / 2, line, ry) : at(line, (y0 + y1) / 2, (a + b) / 2, ry)
+    f.put(geo, m, { shade: plasterShade(Math.min(a, b), Math.max(a, b), y0, y1, k) })
+  }
+  // The back wall: the alcove's back the best of it, finer and darker; round the window, its own pieces.
+  const MX = 2.6; const MR = 1.15; const MY = FLOOR + 2.7; const RING = 1.29
+  const TOKO = { x0: -3.85, x1: -0.55, z: -HALF + 0.8, top: BEAM + 0.3 }
+  wallPanel(plasterF, 'x', -WF, 1, -PF, TOKO.x0, FLOOR, CEIL)
+  wallPanel(plasterF, 'x', -WF, 1, TOKO.x0, TOKO.x1, FLOOR + 0.2, CEIL, 0.78)
+  wallPanel(plasterF, 'x', -WF, 1, TOKO.x1, MX - RING, FLOOR, CEIL)
+  wallPanel(plasterF, 'x', -WF, 1, MX + RING, PF, FLOOR, CEIL)
+  wallPanel(plasterF, 'x', -WF, 1, MX - RING, MX + RING, FLOOR, MY - RING)
+  wallPanel(plasterF, 'x', -WF, 1, MX - RING, MX + RING, MY + RING, CEIL)
+  {
+    // Round the window: a square with the circle cut out of it.
+    const s = new Shape()
+    s.moveTo(-RING, -RING); s.lineTo(RING, -RING); s.lineTo(RING, RING); s.lineTo(-RING, RING); s.closePath()
+    const hole = new Path(); hole.absarc(0, 0, MR, 0, Math.PI * 2, true)
+    s.holes.push(hole)
+    const geo = uvMap(new ShapeGeometry(s, 48), p => [p.x + MX, p.y + MY])
+    plasterF.put(geo, at(MX, MY, -WF), { color: 0.97 })
+  }
+  // The frieze above the head rail, on the three walls with doors.
+  for (const [axis, line, face] of [['z', -WF, 1], ['z', WF, -1], ['x', WF, -1]] as const) {
+    wallPanel(plasterF, axis, line, face, -PF, PF, BEAM + KH, CEIL)
+  }
+  // The short lengths of wall either side of the fusuma, on this side.
+  for (const s of [-1, 1]) { wallPanel(plasterF, 'z', WF, -1, s > 0 ? 4.46 : -PF, s > 0 ? PF : -4.46, FLOOR, BEAM) }
+  // The alcove: its closed side, and the small wall above its lintel (落掛).
+  plasterF.put(plasterBox(0.07, TOKO.top - FLOOR - 0.2, TOKO.z - 0.06 + WF), at(TOKO.x0, (TOKO.top + FLOOR + 0.2) / 2, (TOKO.z - 0.06 - WF) / 2), { color: 0.86 })
+  wallPanel(plasterF, 'x', TOKO.z - 0.02, 1, TOKO.x0, TOKO.x1, TOKO.top + 0.1, CEIL)
+  add(walls, plasterF.build(), earth)
+  {
+    // Behind the plaster, the wall's core: wherever a rounded arris leaves a crack between plaster and timber, it shows dark, not daylight.
+    const core: Part[] = []
+    const back = (w: number, h: number, m: Matrix4) => core.push({ geo: new PlaneGeometry(w, h), m })
+    const fh = CEIL - BEAM + 0.1
+    back(HALF * 2, H + 0.2, at(0, (CEIL + FLOOR) / 2, -HALF - 0.05))
+    back(HALF * 2, fh, at(-HALF - 0.06, BEAM + fh / 2, 0, Math.PI / 2))
+    back(HALF * 2, fh, at(0, BEAM + fh / 2, HALF + 0.06, Math.PI))
+    back(HALF * 2, fh, at(HALF + 0.06, BEAM + fh / 2, 0, -Math.PI / 2))
+    for (const s of [-1, 1]) { back(0.56, shojiH, at(HALF + 0.06, FLOOR + shojiH / 2, s * 4.72, -Math.PI / 2)) }
+    const mesh = add(walls, merge(core), keep(new MeshBasicMaterial({ color: '#140d07' })), 0, 0, 0, { receive: false })
+    mesh.castShadow = false
+  }
+
   // The south and west walls, with their doors, can be seen from outside
   // when the room cannot: what stands in them belongs to the door's group,
-  // which is shown from either side. Each gathers its timber in one batch.
+  // which is shown from either side.
   const southWall = new Group(); const westWall = new Group(); const northWall = new Group()
   for (const w of [southWall, westWall, northWall]) { w.userData.info = 'shoji'; root.add(w) }
   northWall.userData.info = 'fusuma'
-  // Short lengths of wall between the corner posts and the first screen.
-  const sideGeo = new BoxGeometry(0.2, shojiH, 0.06)
-  const endGeo = new BoxGeometry(0.34, shojiH, 0.06)
-  const strips = { south: [] as Part[], west: [] as Part[] }
-  for (const s of [-1, 1]) {
-    strips.south.push({ geo: sideGeo.clone(), m: at(-HALF + 0.02, FLOOR + shojiH / 2, s * 4.68, Math.PI / 2) })
-    strips.west.push({ geo: endGeo.clone(), m: at(s * 4.61, FLOOR + shojiH / 2, HALF - 0.03) })
-    add(walls, endGeo, stripMat, HALF - 0.03, FLOOR + shojiH / 2, s * 4.61, { ry: Math.PI / 2 })
-  }
-  sideGeo.dispose()
-  for (const [w, list] of [[southWall, strips.south], [westWall, strips.west]] as const) { add(w, merge(list), stripMat).userData.info = 'plaster' }
-
-  const frame = batch()
-  const wallFrame = { south: batch(), west: batch() }
-  // Corner posts, with their arrises planed off. They stand at the corners of
-  // the house, seen from every side, so they are always there.
-  const corners = batch()
-  for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
-    corners.box(0.26, H, 0.26, x * (HALF - 0.1), FLOOR + H / 2, z * (HALF - 0.1), { r: 0.022, grain: 'y' })
-  }
-  // Jambs where the screens and doors stop.
-  for (const s of [-1, 1]) {
-    wallFrame.south.box(0.1, shojiH, 0.06, -HALF + 0.05, FLOOR + shojiH / 2, s * 4.58, { grain: 'y' })
-    wallFrame.west.box(0.06, shojiH, 0.1, s * 4.43, FLOOR + shojiH / 2, HALF - 0.05, { grain: 'y' })
-    frame.box(0.1, shojiH, 0.06, HALF - 0.05, FLOOR + shojiH / 2, s * 4.43, { grain: 'y' })
-  }
-  for (const [x, z, ry, sill, to] of [[0, -HALF + 0.08, 0, false, frame], [0, HALF - 0.08, 0, true, wallFrame.west], [-HALF + 0.08, 0, Math.PI / 2, true, wallFrame.south], [HALF - 0.08, 0, Math.PI / 2, true, frame]] as const) {
-    // The lintel the screens run in, and the track they run on.
-    to.box(HALF * 2, 0.2, 0.16, x, BEAM + 0.1, z, { ry, r: 0.012, grain: 'x' })
-    if (sill) {
-      to.box(HALF * 2 - 0.3, 0.05, 0.2, x, FLOOR - 0.012, z, { ry, r: 0.006, grain: 'x' })
-    } else {
-      to.box(HALF * 2 - 0.3, 0.07, 0.03, x, FLOOR + 0.035, -HALF + 0.015, { grain: 'x' })
+  // Short lengths of wall between the corner posts and the jambs, plastered both sides.
+  for (const [w, axis, j] of [[southWall, 'z', 4.61], [westWall, 'x', 4.46]] as const) {
+    const f = new Fabric(seed + 93)
+    for (const s of [-1, 1]) {
+      const c = s * (j - 0.02 + PF) / 2; const wd = PF - j + 0.02
+      if (axis === 'z') { f.put(plasterBox(0.2, shojiH, wd), at(-HALF + 0.1, FLOOR + shojiH / 2, c)) } else { f.put(plasterBox(wd, shojiH, 0.2), at(c, FLOOR + shojiH / 2, HALF - 0.1)) }
     }
+    add(w, f.build(), earth).userData.info = 'plaster'
   }
-  // A rail above the lintel, standing proud of it, all round the room except over the alcove.
-  for (const [x, z, ry, len, to] of [[2.14, -HALF + 0.185, 0, 5.3, frame], [0, HALF - 0.185, 0, 9.5, wallFrame.west], [-HALF + 0.185, 0, Math.PI / 2, 9.5, wallFrame.south], [HALF - 0.185, 0, Math.PI / 2, 9.5, frame]] as const) {
-    to.box(len, 0.15, 0.06, x, BEAM + 0.215, z, { ry, r: 0.01, grain: 'x' })
+
+  const frame = new Fabric(seed + 94)
+  const wallFrame = { south: new Fabric(seed + 95), west: new Fabric(seed + 96) }
+  /** Posts are darker and polished where hands go, and greyer at the foot. */
+  const handled: Shade = (p, w) => {
+    const hand = Math.max(0, w[2] - 0.25)
+    const foot = 1 - 0.08 * Math.exp(-Math.max(0, p.y - FLOOR) / 0.3)
+    return (1 - 0.22 * hand) * foot
   }
-  // Ceiling: cedar boards on dark battens, with a rail where it meets the walls.
-  for (let i = -4; i <= 4; i++) { frame.box(HALF * 2, 0.07, 0.09, 0, CEIL - 0.035, i * 1.1, { r: 0.008, grain: 'x' }) }
-  for (const [x, z, ry] of [[0, -HALF + 0.05, 0], [0, HALF - 0.05, 0], [-HALF + 0.05, 0, Math.PI / 2], [HALF - 0.05, 0, Math.PI / 2]] as const) {
-    frame.box(HALF * 2, 0.12, 0.1, x, CEIL - 0.06, z, { ry, r: 0.01, grain: 'x' })
+  // Corner posts. They stand at the corners of the house, seen from every side, so they are always there.
+  const corners = new Fabric(seed + 97)
+  for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
+    corners.put(woodPost(H, 0.26, 0.26, seed + 40 + x * 3 + z, { r: 0.012, wear: 0.5 }), at(x * (HALF - 0.1), FLOOR, z * (HALF - 0.1)), { color: 0.9, shade: handled })
   }
+  /**
+   * A sill (up 1, its top at y) or a lintel (up -1, its underside at y) along
+   * a wall, from `from` to `to` along it: a board with a groove for each
+   * track, the lands between them standing. `out` and `inn` are its edges
+   * across the wall, outside and toward the room.
+   */
+  const grooved = (f: Fabric, axis: 'x' | 'z', tracks: number[], gw: number, out: number, inn: number, y: number, up: 1 | -1) => {
+    const e0 = Math.min(out, inn); const e1 = Math.max(out, inn)
+    const len = PF * 2
+    const put = (c0: number, c1: number, y0: number, y1: number) => {
+      const d = c1 - c0; const h = y1 - y0
+      if (axis === 'z') { f.box(d, h, len, (c0 + c1) / 2, (y0 + y1) / 2, 0, { grain: 2, r: 0.004 }) } else { f.box(len, h, d, 0, (y0 + y1) / 2, (c0 + c1) / 2, { grain: 0, r: 0.004 }) }
+    }
+    if (up > 0) { put(e0, e1, y - 0.06, y - GROOVE + 0.005) } else { put(e0, e1, y + GROOVE, y + KH) }
+    let c = e0
+    for (const t of [...tracks].sort((a, b) => a - b)) {
+      if (t - gw / 2 - c > 0.004) { put(c, t - gw / 2, up > 0 ? y - GROOVE + 0.005 : y, up > 0 ? y + 0.005 : y + GROOVE) }
+      c = t + gw / 2
+    }
+    if (e1 - c > 0.004) { put(c, e1, up > 0 ? y - GROOVE + 0.005 : y, up > 0 ? y + 0.005 : y + GROOVE) }
+  }
+  // South (x = -5): the shoji; west (z = 5): the shoji; north (x = 5): the fusuma.
+  for (const [y, up] of [[FLOOR, 1], [BEAM, -1]] as const) {
+    grooved(wallFrame.south, 'z', [-4.96, -4.88], 0.052, -HALF - 0.02, -PF - 0.02, y, up)
+    grooved(wallFrame.west, 'x', [4.97, 4.895], 0.05, HALF + 0.02, PF + 0.02, y, up)
+    grooved(frame, 'z', [4.955, 4.895], 0.046, HALF + 0.02, PF + 0.02, y, up)
+  }
+  // Jambs where the screens and doors stop, as deep as the lintel.
+  for (const s of [-1, 1]) {
+    wallFrame.south.box(0.23, shojiH, 0.06, -HALF + 0.095, FLOOR + shojiH / 2, s * 4.58, { grain: 1, r: 0.006, shade: handled })
+    wallFrame.west.box(0.06, shojiH, 0.23, s * 4.43, FLOOR + shojiH / 2, HALF - 0.095, { grain: 1, r: 0.006, shade: handled })
+    frame.box(0.23, shojiH, 0.06, HALF - 0.095, FLOOR + shojiH / 2, s * 4.43, { grain: 1, r: 0.006, shade: handled })
+  }
+  // The false lintel on the back wall, either side of the alcove, and the strip at the foot of that wall (畳寄せ).
+  for (const [a, b] of [[-PF, TOKO.x0 - 0.06], [TOKO.x1 + 0.1, PF]] as const) {
+    frame.box(b - a, KH, 0.05, (a + b) / 2, BEAM + KH / 2, -WF + 0.025, { grain: 0, r: 0.006 })
+    frame.box(b - a, 0.02, 0.06, (a + b) / 2, FLOOR - 0.008, -WF + 0.03, { grain: 0, r: 0.004, color: 0.85 })
+  }
+  // The head rail, on the faces of the posts, mitred where the walls meet; it stops at the alcove.
+  const NH = 0.22; const ND = 0.085
+  const nageshi = (len: number, mitre: Array<-1 | 1>) => rail(len, NH, ND, { taper: 0.6, mitre, r: 0.006 })
+  const NY = BEAM + KH - 0.02 + NH / 2
+  frame.put(nageshi(PF * 2, [-1, 1]), at(-PF + ND / 2, NY, 0, Math.PI / 2))
+  frame.put(nageshi(PF * 2, [-1, 1]), at(0, NY, PF - ND / 2, Math.PI))
+  frame.put(nageshi(PF * 2, [-1, 1]), at(PF - ND / 2, NY, 0, -Math.PI / 2))
+  frame.put(nageshi(PF - TOKO.x1 - 0.12, [1]), at((PF + TOKO.x1 + 0.12) / 2, NY, -PF + ND / 2))
+  frame.put(nageshi(TOKO.x0 - 0.06 + PF, [-1]), at((TOKO.x0 - 0.06 - PF) / 2, NY, -PF + ND / 2))
+  // The rail round the ceiling, against the plaster, mitred at the corners.
+  const RH = 0.12; const RD = 0.1
+  for (const [x, z, ry] of [[0, -WF + RD / 2, 0], [WF - RD / 2, 0, -Math.PI / 2], [0, WF - RD / 2, Math.PI], [-WF + RD / 2, 0, Math.PI / 2]] as const) {
+    frame.put(rail(WF * 2, RH, RD, { r: 0.006 }), at(x, CEIL - RH / 2, z, ry), { color: 0.8 })
+  }
+  // The battens, dark, from rail to rail.
+  for (let i = -4; i <= 4; i++) { frame.box(WF * 2 - RD * 2 + 0.02, 0.06, 0.075, 0, CEIL - 0.03, i * 1.1 + vary(seed, i, 0.01, 5), { grain: 0, r: 0.006, color: 0.62 }) }
   const beams = part('beams')
-  frame.build(beams, postMat)
-  corners.build(part('beams', root), postMat)
-  wallFrame.south.build(southWall, postMat).userData.info = 'beams'
-  wallFrame.west.build(westWall, postMat).userData.info = 'beams'
-  const ceilMat = std(ceilBoards, [5.2, 4.6], { roughness: 0.8 })
-  add(beams, new PlaneGeometry(HALF * 2 + 4, HALF * 2 + 1), ceilMat, -1.5, CEIL, 0, { rx: Math.PI / 2, cast: true })
+  // The nail covers: a bronze rosette on the head rail at each corner post and where it stops at the alcove.
+  const nails: Part[] = []
+  {
+    const cover = lathe([[0, 0.022], [0.03, 0.02], [0.045, 0.012], [0.05, 0.004], [0.052, 0]], 20)
+    for (const [x, z, ry] of [
+      [-PF + ND * 0.55, -PF + 0.16, Math.PI / 2], [-PF + ND * 0.55, PF - 0.16, Math.PI / 2], [PF - ND * 0.55, -PF + 0.16, -Math.PI / 2], [PF - ND * 0.55, PF - 0.16, -Math.PI / 2],
+      [-PF + 0.16, PF - ND * 0.55, Math.PI], [PF - 0.16, PF - ND * 0.55, Math.PI], [PF - 0.16, -PF + ND * 0.55, 0], [TOKO.x1 + 0.2, -PF + ND * 0.55, 0], [-PF + 0.16, -PF + ND * 0.55, 0]
+    ] as const) { nails.push({ geo: cover.clone(), m: at(x, NY - 0.01, z, ry, Math.PI / 2) }) }
+    cover.dispose()
+  }
+  add(part('beams', root), corners.build(), timber)
+  add(southWall, wallFrame.south.build(), timber).userData.info = 'beams'
+  add(westWall, wallFrame.west.build(), timber).userData.info = 'beams'
+  {
+    // The ceiling: boards running across the battens, and beyond the walls, where it is not seen, it still keeps the sun out.
+    const geo = panel(HALF * 2 + 4, HALF * 2 + 1, 20, -1.5, 0)
+    add(beams, geo, ceilingWood, -1.5, CEIL, 0, { rx: Math.PI / 2, cast: true })
+  }
   // Shade where the mats meet the walls.
   for (const [x, z, ry] of [[0, -HALF + 0.3, 0], [0, HALF - 0.3, 0], [-HALF + 0.3, 0, Math.PI / 2], [HALF - 0.3, 0, Math.PI / 2]] as const) {
     shade(x, FLOOR + 0.003, z, HALF * 2 + 1.2, 1.3, 0.34, 'rect', ry)
   }
-
   // ------------------------------------------------------------ shoji
-  // Each screen is a frame of stiles and rails with a board at the foot and a
-  // lattice of thin bars standing in front of the paper.
-  const paperMats: MeshStandardMaterial[] = []
+  // A shoji as a joiner makes it (腰付障子): stiles and rails of planed
+  // wood 3 cm thick, a board at the foot behind a middle rail, and above
+  // it the lattice (組子), bars 9 mm wide and 18 mm deep, half-lapped where
+  // they cross, the paper pasted on their outer face. From the room the
+  // lattice stands in front of the paper; from outside its shadow shows
+  // through (the paper's vertex colour), as it does with a lamp behind.
+  // The stiles are darker where hands slide them, with a slot for the
+  // fingers; here and there a pane has been patched. The top runs up into
+  // the lintel's groove and the foot stands in the sill's.
+  const paperMats: MeshStandardMaterial[] = [washi]
   const COLS = 4; const ROWS = 8
-  const paperTex = keep(shojiPaperTexture(COLS, ROWS, seed + 10))
-  const paperMat = keep(new MeshStandardMaterial({ map: paperTex, emissiveMap: paperTex, emissive: new Color('#ffffff'), emissiveIntensity: 1, roughness: 0.92, side: DoubleSide }))
-  paperMats.push(paperMat)
-  const stile = 0.09; const hip = 0.72; const footRail = 0.14; const midRail = 0.07; const headRail = 0.1
+  const stile = 0.075; const SD = 0.07; const hip = 0.72; const footRail = 0.14; const midRail = 0.06; const headRail = 0.09
   const lattice0 = -shojiH / 2 + footRail + hip + midRail
   const latticeH = shojiH / 2 - headRail - lattice0
-  const paperGeos = new Map<number, PlaneGeometry>()
-  const paperGeo = (w: number) => {
-    let geo = paperGeos.get(w)
-    if (!geo) { geo = keep(new PlaneGeometry(w - stile * 2, latticeH)); paperGeos.set(w, geo) }
+  const BAR = 0.022; const BAR_D = 0.045; const PAPER_Z = -0.026
+  type Sink = { wood: Fabric, paper: Fabric, parent: Object3D }
+  let sinks = 0
+  const sinkOf = (parent: Object3D): Sink => { sinks++; return { wood: new Fabric(seed + 200 + sinks), paper: new Fabric(seed + 300 + sinks), parent } }
+  /** Where hands take a screen to slide it, about 85 cm up. */
+  const PULL_Y = FLOOR + 2.1
+  const grime: Shade = (p) => 1 - 0.24 * Math.exp(-Math.pow((p.y - PULL_Y) / 0.3, 2))
+  const SHOJI_WOOD = 1.16
+  let shojiCount = 0
+  /** Paper with the lattice's shadow along the bars and a darker line where it is pasted to the frame. */
+  const paperShade = (geo: BufferGeometry, xs: number[], ys: number[], w: number, h: number) => {
+    const p = geo.getAttribute('position')
+    const col = new Float32Array(p.count * 3)
+    const on = (v: number, list: number[]) => list.some(c => Math.abs(v - c) <= BAR / 2 + 1e-5)
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i); const y = p.getY(i)
+      const edge = Math.abs(Math.abs(x) - w / 2) < 1e-5 || Math.abs(Math.abs(y) - h / 2) < 1e-5
+      const k = on(x, xs) || on(y, ys) ? 0.6 : edge ? 0.74 : 1
+      col.set([k, k, k * 0.98], i * 3)
+    }
+    geo.setAttribute('color', new Float32BufferAttribute(col, 3))
     return geo
   }
-  const BAR = 0.024; const BAR_D = 0.036
-  const size = new Matrix4()
-  const barGeo = keep(new BoxGeometry(1, 1, 1))
-  const barMat = std(postWood, [0.08, 0.6], { roughness: 0.7, color: '#d9c9b8' })
-  const lath = (parent: Object3D, list: Matrix4[], mat: Material) => {
-    const m = keep(new InstancedMesh(barGeo, mat, list.length))
-    list.forEach((mx, i) => m.setMatrixAt(i, mx))
-    m.receiveShadow = true
-    parent.add(m)
-    return m
-  }
-  type Sink = { frame: ReturnType<typeof batch>, parent: Object3D, bars: Matrix4[], papers: Part[] }
-  /** One shoji of width w, placed by `pm` (its centre, facing +z), into a set of batches. */
-  const shojiInto = (sink: Sink, pm: Matrix4, w: number, rng = r) => {
+  /** One shoji of width w, placed by `pm` (its centre, facing +z), into a sink. `pulls`: the stiles (-1, 1) that hands slide it by. */
+  const shojiInto = (sink: Sink, pm: Matrix4, w: number, o: { pulls?: number[], patch?: boolean } = {}) => {
+    const n = shojiCount++
     const latticeW = w - stile * 2
     const local = (lx: number, ly: number, lz: number) => pm.clone().multiply(at(lx, ly, lz))
-    for (const s of [-1, 1]) { sink.frame.put(woodBox(stile, shojiH, 0.07, { grain: 'y', r: 0.006, off: rng() }), local(s * (w / 2 - stile / 2), 0, 0)) }
-    sink.frame.put(woodBox(latticeW, headRail, 0.06, { grain: 'x', off: rng() }), local(0, shojiH / 2 - headRail / 2, 0))
-    sink.frame.put(woodBox(latticeW, footRail, 0.06, { grain: 'x', off: rng() }), local(0, -shojiH / 2 + footRail / 2, 0))
-    sink.frame.put(woodBox(latticeW, midRail, 0.06, { grain: 'x', off: rng() }), local(0, lattice0 - midRail / 2, 0))
-    // The board at the foot: two thin planks, set back in the frame.
+    const wood = { color: SHOJI_WOOD }
+    const pullCuts = [-0.55, -0.3, -0.12, 0.12, 0.3, 0.55].map(d => PULL_Y + d - (FLOOR + shojiH / 2) - 0.015)
     for (const s of [-1, 1]) {
-      sink.frame.put(woodBox(latticeW / 2 + 0.004, hip + 0.004, 0.016, { grain: 'x', off: rng(), u: 0.6 }), local(s * latticeW / 4, -shojiH / 2 + footRail + hip / 2, -0.008))
+      const held = o.pulls?.includes(s)
+      sink.wood.put(eased(stile, shojiH + 0.03, SD, { grain: 1, r: 0.005, seed: n * 7 + s + 2, cuts: held ? [[], pullCuts, []] : undefined }), local(s * (w / 2 - stile / 2), 0.015, 0), { ...wood, shade: held ? grime : undefined })
+      if (held) {
+        // The finger slot: a shallow recess in the stile's face, dark with use.
+        for (const f of [-1, 1]) { sink.wood.put(eased(0.028, 0.15, 0.003, { lod: 'far' }), local(s * (w / 2 - stile / 2), PULL_Y - (FLOOR + shojiH / 2), f * (SD / 2 - 0.001)), { color: 0.3 }) }
+      }
     }
-    sink.frame.put(woodBox(0.032, hip, 0.03, { grain: 'y', off: rng() }), local(0, -shojiH / 2 + footRail + hip / 2, 0.004))
-    sink.papers.push({ geo: paperGeo(w).clone(), m: local(0, lattice0 + latticeH / 2, -0.014) })
-    for (let i = 1; i < COLS; i++) {
-      sink.bars.push(local(-latticeW / 2 + latticeW * i / COLS, lattice0 + latticeH / 2, 0.005).multiply(size.makeScale(BAR, latticeH, BAR_D)))
+    sink.wood.put(eased(latticeW + 0.01, headRail + 0.03, SD - 0.008, { grain: 0, r: 0.004, seed: n * 7 + 3 }), local(0, shojiH / 2 - headRail / 2 + 0.015, 0), wood)
+    sink.wood.put(eased(latticeW + 0.01, footRail, SD - 0.006, { grain: 0, r: 0.005, seed: n * 7 + 4 }), local(0, -shojiH / 2 + footRail / 2, 0), { color: SHOJI_WOOD * 0.93 })
+    sink.wood.put(eased(latticeW + 0.01, midRail, SD - 0.012, { grain: 0, r: 0.004, seed: n * 7 + 5 }), local(0, lattice0 - midRail / 2, 0), wood)
+    // The board at the foot: two thin planks set back in the frame, and the bar between them.
+    for (const s of [-1, 1]) {
+      sink.wood.put(eased(latticeW / 2 + 0.004, hip + 0.004, 0.016, { grain: 0, r: 0.002, lod: 'far' }), local(s * latticeW / 4, -shojiH / 2 + footRail + hip / 2, -0.008), { color: SHOJI_WOOD * 0.95 })
     }
-    for (let j = 1; j < ROWS; j++) {
-      sink.bars.push(local(0, lattice0 + latticeH * j / ROWS, 0.003).multiply(size.makeScale(latticeW, BAR, BAR_D - 0.004)))
+    sink.wood.put(eased(0.032, hip, 0.03, { grain: 1, r: 0.003 }), local(0, -shojiH / 2 + footRail + hip / 2, 0.004), wood)
+    // The lattice, each bar a hair off true.
+    const ly = lattice0 + latticeH / 2
+    const xs: number[] = []; const ys: number[] = []
+    for (let i = 1; i < COLS; i++) { xs.push(-latticeW / 2 + latticeW * i / COLS + vary(seed + n, i, 0.0015, 6)) }
+    for (let j = 1; j < ROWS; j++) { ys.push(-latticeH / 2 + latticeH * j / ROWS + vary(seed + n, j, 0.0015, 7)) }
+    const bars = { color: SHOJI_WOOD * 1.05 }
+    for (const x of xs) { sink.wood.put(eased(BAR, latticeH + 0.01, BAR_D, { grain: 1, r: 0.002 }), local(x, ly, PAPER_Z + BAR_D / 2 + 0.001), bars) }
+    for (const y of ys) { sink.wood.put(eased(latticeW + 0.01, BAR, BAR_D - 0.003, { grain: 0, r: 0.002 }), local(0, ly + y, PAPER_Z + (BAR_D - 0.003) / 2 + 0.001), bars) }
+    // The paper, with the bars' shadow laid along them.
+    const paper = paperShade(linedPanel(barLines(latticeW, xs, BAR, 0.004), barLines(latticeH, ys, BAR, 0.004)), xs, ys, latticeW, latticeH)
+    sink.paper.put(paper, local(0, ly, PAPER_Z))
+    if (o.patch) {
+      // A torn pane mended with a square of newer paper, pasted on from outside.
+      const ci = Math.floor(unit(seed, n, 8) * COLS); const rj = 1 + Math.floor(unit(seed, n, 9) * (ROWS - 2))
+      const cx = -latticeW / 2 + latticeW * (ci + 0.5) / COLS + vary(seed, n, 0.03, 10); const cy = -latticeH / 2 + latticeH * (rj + 0.5) / ROWS + vary(seed, n, 0.03, 11)
+      sink.paper.put(panel(0.17, 0.15, 1), local(cx, ly + cy, PAPER_Z - 0.0015).multiply(at(0, 0, 0, 0, 0, vary(seed, n, 0.08, 12))), { color: 0.84, tone: 0.95 })
     }
   }
-  const sinkOf = (parent: Object3D): Sink => ({ frame: batch(), parent, bars: [], papers: [] })
   const finish = (sink: Sink) => {
-    sink.frame.build(sink.parent, postMat)
-    const paper = new Mesh(merge(sink.papers), paperMat)
-    paper.receiveShadow = false
-    keep(paper.geometry)
-    sink.parent.add(paper)
-    lath(sink.parent, sink.bars, barMat)
+    add(sink.parent, sink.wood.build(), timber)
+    add(sink.parent, sink.paper.build(), washi, 0, 0, 0, { receive: false })
   }
   /** A panel that slides: its own group, centred on its wall at x = z = 0. */
   const panelGroup = (ry: number, parent: Object3D, info: string) => {
@@ -405,7 +597,7 @@ export function buildRoom (seed: number, wind: Wind): Room {
     const pg = new Group()
     pg.userData.info = 'shoji'
     const sink = sinkOf(pg)
-    shojiInto(sink, at(0, FLOOR + shojiH / 2, 0), w, makeRng(seed + 11 + Math.round(w * 100)))
+    shojiInto(sink, at(0, FLOOR + shojiH / 2, 0), w, { pulls: [-1, 1] })
     finish(sink)
     return pg
   }
@@ -418,11 +610,11 @@ export function buildRoom (seed: number, wind: Wind): Room {
   const southMoving: Object3D[] = []
   const SOUTH_OUT = 2.37
   for (const [z, x, moving] of [[-3.365, -HALF + 0.04, -1], [-3.05, -HALF + 0.12, 0], [1.95, -HALF + 0.12, 1], [3.365, -HALF + 0.04, -1]] as const) {
-    if (moving < 0) { shojiInto(southOuter, at(x, FLOOR + shojiH / 2, z, Math.PI / 2), SOUTH_OUT); continue }
+    if (moving < 0) { shojiInto(southOuter, at(x, FLOOR + shojiH / 2, z, Math.PI / 2), SOUTH_OUT, { pulls: [z < 0 ? -1 : 1], patch: z < 0 }); continue }
     const pg = panelGroup(Math.PI / 2, southWall, 'shoji')
     pg.position.set(x, 0, z)
     const sink = sinkOf(pg)
-    shojiInto(sink, at(0, FLOOR + shojiH / 2, 0), PANEL)
+    shojiInto(sink, at(0, FLOOR + shojiH / 2, 0), PANEL, { pulls: [-1, 1] })
     finish(sink)
     southMoving.push(pg)
   }
@@ -432,11 +624,11 @@ export function buildRoom (seed: number, wind: Wind): Room {
   const westMoving: Object3D[] = []
   for (let i = 0; i < 4; i++) {
     const x = -3.3 + i * PANEL
-    if (i === 0 || i === 3) { shojiInto(westOuter, at(x * 0.994, FLOOR + shojiH / 2, HALF - 0.03, Math.PI), PANEL); continue }
+    if (i === 0 || i === 3) { shojiInto(westOuter, at(x * 0.994, FLOOR + shojiH / 2, HALF - 0.03, Math.PI), PANEL, { pulls: [x < 0 ? -1 : 1] }); continue }
     const pg = panelGroup(Math.PI, westWall, 'shoji')
     pg.position.set(x, 0, HALF + westPlan.track)
     const sink = sinkOf(pg)
-    shojiInto(sink, at(0, FLOOR + shojiH / 2, 0), PANEL)
+    shojiInto(sink, at(0, FLOOR + shojiH / 2, 0), PANEL, { pulls: [-1, 1], patch: i === 2 })
     finish(sink)
     westMoving.push(pg)
   }
@@ -457,34 +649,65 @@ export function buildRoom (seed: number, wind: Wind): Room {
     new SlidingDoor(westPlan, westWall, westMoving as [Object3D, Object3D])
   ]
 
-  // The veranda: boards, an eave on rafters overhead and two posts. It runs
-  // on past the west end of the room, where it turns the corner into the
-  // west veranda (engawa.ts), under the same eave.
+  // The veranda (縁側): boards laid across it with their ends showing at the
+  // edge (切目縁), dark with oil and polished paler along the line feet take,
+  // resting on an edge beam; posts standing on stones on the ground; the eave
+  // overhead on its rafters, boarded between them. It runs on past the west
+  // end of the room, where it turns the corner into the west veranda
+  // (engawa.ts), under the same eave and of the same stuff (`kit.veranda`).
   const veranda = part('engawa', south)
   const boardMat = std(floorBoards, [1, 6.4], { roughness: 0.5, color: '#86694a' })
-  const VZ0 = -7; const VZ1 = 6.9
-  add(veranda, new PlaneGeometry(1.9, VZ1 - VZ0), boardMat, -HALF - 0.95, FLOOR - 0.02, (VZ0 + VZ1) / 2, { rx: -Math.PI / 2 })
+  const VZ0 = -7; const VZ1 = 6.9; const BOARDS = FLOOR - 0.02; const VX = -HALF - 1.9
+  const deck = surface('floorBoards', { seed: seed + 27, age: 0.65 })
+  // Worn along both verandas near the screens, down to the shoe stone, and out to the step into the dry garden.
+  deck.surface.wear(0, [-5.55, -6.8], [-5.55, 5.55], 0.42)
+  deck.surface.wear(1, [-5.55, 5.55], [12.3, 5.55], 0.42)
+  deck.surface.wear(2, [0, 5.6], [0, 6.9], 0.34)
+  deck.surface.wear(3, [-6.9, -0.8], [-5.3, -0.4], 0.38)
+  const outTimber = coloured(surface('cedarOld', { seed: seed + 29, age: 0.5, variation: 'attribute', tint: '#b8a08a' }))
+  const soffit = surface('cedarOld', { seed: seed + 30, age: 0.35, boards: [0.55, 7], side: DoubleSide, tint: '#b09a86' })
+  const footing = surface('granite', { seed: seed + 34, age: 0.7, mapping: 'box' })
+  /** A run of veranda boards, `span` across and `len` long, as one mesh. */
+  const deckRun = (s: number, span: number, len: number) => {
+    const run = boardRun(s, { span, length: len, lod: 'mid' })
+    const mesh = instanced(run.geo, deck, run.inst, { weather: false, vary: false })
+    keep(run.geo); keep(mesh.geometry); keep(mesh)
+    mesh.receiveShadow = true
+    return mesh
+  }
+  {
+    const boards = deckRun(seed + 28, VZ1 - VZ0, 1.9)
+    boards.rotation.y = -Math.PI / 2
+    boards.position.set(-HALF, BOARDS, VZ0)
+    veranda.add(boards)
+  }
+  const GY0 = GARDEN_BOUNDS.y
+  /** Weathered outside: greyer and dirtier toward the ground. */
+  const outdoors: Shade = (p, w) => (1 - 0.18 * Math.max(0, w[2] - 0.3)) * (1 - 0.25 * Math.exp(-Math.max(0, p.y - GY0) / 0.5))
+  const porch = new Fabric(seed + 98)
+  const stones = new Fabric(seed + 88)
+  // The edge beam under the board ends, and the beam the rafters rest on.
+  porch.box(0.13, 0.14, VZ1 - VZ0 + 0.06, VX + 0.07, BOARDS - 0.075 - 0.07, (VZ0 + VZ1) / 2, { grain: 2, r: 0.008, shade: outdoors })
+  porch.box(0.16, 0.2, 14, -HALF - 1.75, FLOOR + 4.56, 0, { grain: 2, r: 0.01 })
+  for (const z of [-4.3, 3.1, HALF + 1.75]) {
+    const foot = GY0 + 0.1
+    porch.put(woodPost(FLOOR + 4.46 - foot, 0.2, 0.2, seed + 50 + Math.round(z * 10), { r: 0.014, wear: 0.6 }), at(-HALF - 1.75, foot, z), { shade: outdoors })
+    stones.put(eased(0.38, 0.16, 0.38, { r: 0.03, lod: 'mid', seed: Math.round(z * 10) }), at(-HALF - 1.75, GY0 + 0.02, z, vary(seed, Math.round(z), 0.2, 1)))
+  }
+  add(veranda, porch.build(), outTimber, 0, 0, 0, { cast: true })
+  add(veranda, stones.build(), footing, 0, 0, 0, { cast: true })
   const eaveGroup = new Group()
   eaveGroup.position.set(-HALF - 1.5, BEAM + 0.42, 0)
   eaveGroup.rotation.set(Math.PI / 2, 0.16, 0)
   veranda.add(eaveGroup)
   // How deep the eave is, and why: the sun's height through the year (things.ts).
   eaveGroup.userData.info = 'hisashi'
-  const eave = std(darkWood, [1.5, 6], { side: DoubleSide })
   // Out past the corner as far as the west eave reaches, so the two meet in a hip.
   const EZ1 = HALF + 3.1
-  add(eaveGroup, new PlaneGeometry(3.2, EZ1 + 7), eave, 0, (EZ1 - 7) / 2, 0, { cast: true, receive: false })
-  const rafters = batch()
-  for (let i = 0; i < 28; i++) { rafters.box(2.95, 0.07, 0.1, -0.125, -6.75 + i * 0.5, 0.052, { grain: 'x', r: 0.006 }) }
-  const r2 = makeRng(seed + 80)
-  for (let i = 28; i < 30; i++) { rafters.box(2.95, 0.07, 0.1, -0.125, -6.75 + i * 0.5, 0.052, { grain: 'x', r: 0.006, off: r2() }) }
-  rafters.build(eaveGroup, postMat, { receive: false })
-  const porch = batch()
-  for (const z of [-4.3, 3.1]) { porch.box(0.2, 4.5, 0.2, -HALF - 1.75, FLOOR - 0.02 + 2.25, z, { r: 0.02, grain: 'y' }) }
-  porch.box(0.16, 0.2, 14, -HALF - 1.75, FLOOR + 4.56, 0, { r: 0.012, grain: 'z' })
-  // The post at the corner, where the west veranda's beam comes in.
-  porch.box(0.2, 4.5, 0.2, -HALF - 1.75, FLOOR - 0.02 + 2.25, HALF + 1.75, { r: 0.02, grain: 'y', off: r2() })
-  porch.build(veranda, postMat)
+  add(eaveGroup, panel(3.2, EZ1 + 7, 20, 0, (EZ1 - 7) / 2), soffit, 0, (EZ1 - 7) / 2, 0, { cast: true, receive: false })
+  const rafters = new Fabric(seed + 87)
+  for (let i = 0; i < 30; i++) { rafters.box(2.95, 0.085, 0.11, -0.125, -6.75 + i * 0.5 + vary(seed, i, 0.008, 2), 0.056, { grain: 0, r: 0.008 }) }
+  add(eaveGroup, rafters.build(), outTimber, 0, 0, 0, { receive: false })
   // The wall above the lintel also keeps the sun out.
   caster(add(root, new PlaneGeometry(HALF * 2 + 0.6, CEIL - BEAM + 0.4), unseen, -HALF - 0.02, (CEIL + BEAM) / 2 + 0.2, 0, { ry: Math.PI / 2 }))
 
@@ -578,38 +801,47 @@ export function buildRoom (seed: number, wind: Wind): Room {
   /** Shoji for the other rooms that do not slide, gathered into one set of meshes. Each faces +z turned by `ry`. */
   const shojiSet = (list: Array<{ x: number, z: number, ry: number, w: number }>, parent: Object3D) => {
     const sink = sinkOf(parent)
-    const rng = makeRng(seed + 12)
-    for (const f of list) { shojiInto(sink, at(f.x, FLOOR + shojiH / 2, f.z, f.ry), f.w, rng) }
+    for (const f of list) { shojiInto(sink, at(f.x, FLOOR + shojiH / 2, f.z, f.ry), f.w, { pulls: [-1, 1] }) }
     finish(sink)
   }
 
   // ------------------------------------------------------------ alcove (back wall)
+  // The alcove (床の間): a lacquered front rail (床框) raises a single thick
+  // board of keyaki (床板) a hand above the mats; at its corner the alcove
+  // post (床柱), a polished cedar log fluted by its binding as it grew
+  // (絞り丸太), kept for its figure; across its top a lintel (落掛) set
+  // higher than the others, with a small wall above it and a ceiling of its
+  // own behind; its back wall the best plaster in the house. The scroll
+  // hangs from a hook up under that ceiling by a bamboo hanger (自在), its
+  // roller held still by two weights on cords (風鎮).
   const alcove = part('tokonoma')
-  const niche = std(plaster, [2, 3], { color: '#8a8068' })
-  add(alcove, new PlaneGeometry(3.3, BEAM - FLOOR), niche, -2.2, FLOOR + (BEAM - FLOOR) / 2, -HALF + 0.02)
-  // The raised floor: a polished board behind a lacquered sill.
-  const tokoMat = keep(new MeshPhysicalMaterial({
-    map: darkWood.map, normalMap: darkWood.normalMap, normalScale: new Vector2(0.3, 0.3), color: '#e8c9a8', roughness: 0.36, clearcoat: 0.45, clearcoatRoughness: 0.3
-  }))
-  add(alcove, woodBox(3.3, 0.17, 0.84, { r: 0.012, grain: 'x', u: 1.3 }), tokoMat, -2.2, FLOOR + 0.115, -HALF + 0.42, { cast: true })
-  add(alcove, woodBox(3.34, 0.205, 0.075, { r: 0.016, grain: 'x' }), lacquer, -2.2, FLOOR + 0.1, -HALF + 0.87, { cast: true })
-  // The corner post is a peeled log, kept for its shape.
-  const logMat = keep(new MeshPhysicalMaterial({ color: '#b08a66', map: log.map, normalMap: log.normalMap, normalScale: new Vector2(0.7, 0.7), roughness: 0.42, clearcoat: 0.3, clearcoatRoughness: 0.4 }))
-  add(alcove, logPost(BEAM - FLOOR, 0.118, seed % 7), logMat, -0.55, FLOOR, -HALF + 0.75, { cast: true })
-  const tokoFrame = batch()
-  tokoFrame.box(3.3, 0.16, 0.16, -2.2, BEAM - 0.5, -HALF + 0.8, { r: 0.012, grain: 'x' })
-  tokoFrame.box(0.12, shojiH, 0.12, -3.85, FLOOR + shojiH / 2, -HALF + 0.8, { r: 0.01, grain: 'y' })
-  tokoFrame.build(alcove, postMat)
-  // Plaster above the alcove's lintel and down its closed side.
-  add(alcove, new BoxGeometry(3.2, 0.42, 0.05), wallMat, -2.2, BEAM - 0.21, -HALF + 0.8)
-  add(alcove, new BoxGeometry(0.05, shojiH, 0.76), stripMat, -3.85, FLOOR + shojiH / 2, -HALF + 0.38)
+  const tokoBoard = planed(surface('cypressNew', { seed: seed + 31, age: 1, tint: '#a8653c' }) as SurfaceMaterial & MeshPhysicalMaterial)
+  tokoBoard.clearcoat = 0.4; tokoBoard.clearcoatRoughness = 0.28
+  add(alcove, eased(3.3, 0.17, 0.84, { grain: 0, r: 0.012, lod: 'near', uv: [0.3, 0.7] }), tokoBoard, -2.2, FLOOR + 0.115, -HALF + 0.42, { cast: true })
+  add(alcove, eased(3.34, 0.205, 0.075, { grain: 0, r: 0.016, lod: 'near' }), lacquer, -2.2, FLOOR + 0.1, -HALF + 0.87, { cast: true })
+  {
+    const logWood = surface('cypressNew', { seed: seed + 32, age: 0.45, tint: '#f2d2ae' }) as SurfaceMaterial & MeshPhysicalMaterial
+    logWood.clearcoat = 0.45; logWood.clearcoatRoughness = 0.3
+    const log = pole(H, { r0: 0.13, r1: 0.112, radial: 20, rings: 24, lod: 'near', crook: 0.003, oval: 0.05, seed: seed + 33 })
+    // The shallow flutes of a bound log, wandering a little as they go up.
+    deform(log, p => {
+      const a = Math.atan2(p.z, p.x); const k = 1 + 0.028 * Math.sin(a * 11 + 1.3 * Math.sin(p.y * 0.7)) + 0.012 * Math.sin(a * 5 + p.y * 0.4)
+      p.x *= k; p.z *= k
+    })
+    add(alcove, log, logWood, -0.55, FLOOR, -HALF + 0.75, { cast: true })
+  }
+  // Its other side: a square post, the lintel, the alcove's ceiling behind the small wall.
+  frame.box(0.12, TOKO.top - FLOOR, 0.12, TOKO.x0, (TOKO.top + FLOOR) / 2, TOKO.z, { grain: 1, r: 0.008, shade: handled })
+  frame.box(TOKO.x1 - TOKO.x0 + 0.02, 0.1, 0.11, (TOKO.x0 + TOKO.x1) / 2, TOKO.top + 0.05, TOKO.z, { grain: 0, r: 0.01, color: 0.72 })
+  frame.box(TOKO.x1 - TOKO.x0, 0.025, WF + TOKO.z, (TOKO.x0 + TOKO.x1) / 2, TOKO.top + 0.11, (TOKO.z - WF) / 2, { grain: 0, r: 0.003, color: 1.12 })
   shade(-2.2, FLOOR + 0.004, -HALF + 0.75, 4.2, 1.2, 0.5)
-  shade(-2.2, FLOOR + 0.204, -HALF + 0.2, 3.6, 0.9, 0.4)
+  shade(-2.2, FLOOR + 0.204, -HALF + 0.35, 3.6, 0.9, 0.4)
 
   // The hanging scroll: the mounted painting between a top rod and a
-  // weighted roller, on a cord from a nail.
+  // weighted roller, on its cord from the hanger.
   const scroll = part('scroll', alcove)
-  scroll.position.set(-2.5, FLOOR + 2.25, -HALF + 0.045)
+  const SZ = -WF + 0.012
+  scroll.position.set(-2.5, FLOOR + 2.25, SZ)
   const scrollTex = keep(scrollTexture(seed + 50))
   // The texture's last few rows paint a roller; a real one hangs there now.
   const cut = 44 / 1024
@@ -631,20 +863,33 @@ export function buildRoom (seed: number, wind: Wind): Room {
   const rollerY = 1.33 - sh - 0.02
   add(scroll, new CylinderGeometry(0.036, 0.036, 1.0, 20, 1, true), keep(new MeshStandardMaterial({ color: '#5b6248', roughness: 0.9, map: speckle.map })), 0, rollerY, 0.03, { rz: Math.PI / 2, cast: true })
   const knob = lathe([[0, 0], [0.03, 0], [0.034, 0.006], [0.03, 0.014], [0.027, 0.03], [0.031, 0.05], [0.036, 0.062], [0.033, 0.072], [0.02, 0.078], [0, 0.079]], 24, 30)
-  add(scroll, merge([{ geo: knob.clone(), m: at(0.5, rollerY, 0.03, 0, 0, -Math.PI / 2) }, { geo: knob, m: at(-0.5, rollerY, 0.03, 0, 0, Math.PI / 2) }]), bone, 0, 0, 0, { cast: true })
+  // The weights: two little drums of pale stone, each on a cord from a knob's end.
+  const weight = lathe([[0, 0], [0.022, 0], [0.026, 0.008], [0.027, 0.04], [0.023, 0.05], [0.006, 0.054], [0.004, 0.066], [0, 0.066]], 16)
+  const FU = 0.17
+  add(scroll, merge([
+    { geo: knob.clone(), m: at(0.5, rollerY, 0.03, 0, 0, -Math.PI / 2) }, { geo: knob, m: at(-0.5, rollerY, 0.03, 0, 0, Math.PI / 2) },
+    { geo: weight.clone(), m: at(0.535, rollerY - FU - 0.066, 0.034) }, { geo: weight, m: at(-0.535, rollerY - FU - 0.066, 0.034) }
+  ]), bone, 0, 0, 0, { cast: true })
   const rod = batch()
   rod.box(1.02, 0.03, 0.022, 0, 1.335, 0.004, { r: 0.008, grain: 'x' })
   rod.build(scroll, darkMat)
-  // Cord, nail, and the two loose strips that hang from the top.
+  // Cord and the two loose strips that hang from the top; the weights' cords; the hanger and its hook.
   const silk = keep(new MeshStandardMaterial({ color: '#a58c4e', roughness: 0.8, side: DoubleSide }))
   const strings: Part[] = []
   for (const s of [-1, 1]) {
     strings.push({ geo: tube([new Vector3(s * 0.3, 1.35, 0.006), new Vector3(s * 0.15, 1.44, 0.004), new Vector3(0, 1.525, 0.008)], () => 0.004, 5) })
     strings.push({ geo: new PlaneGeometry(0.035, 0.42), m: at(s * 0.2, 1.11, 0.008 + 0.006) })
+    strings.push({ geo: tube([new Vector3(s * 0.52, rollerY - 0.01, 0.034), new Vector3(s * 0.535, rollerY - FU * 0.5, 0.036), new Vector3(s * 0.535, rollerY - FU + 0.002, 0.034)], () => 0.0028, 4) })
   }
-  strings.push({ geo: new CylinderGeometry(0.006, 0.006, 0.05, 8), m: at(0, 1.53, -0.01, 0, Math.PI / 2) })
   add(scroll, merge(strings), silk)
-  ghost(add(scroll, new PlaneGeometry(1.5, 3.2), shadeMat('rect', 0.42), 0.05, -0.06, -0.02, { receive: false })).renderOrder = 1
+  {
+    // The hanger: a split of bamboo from the hook under the alcove's ceiling down to the cord, a notch at its foot.
+    const top = TOKO.top - 0.03 - scroll.position.y; const foot = 1.5
+    frame.box(0.022, top - foot, 0.006, -2.5, scroll.position.y + (top + foot) / 2, SZ + 0.006, { grain: 1, r: 0.002, color: [1.35, 1.25, 0.95] })
+    frame.box(0.03, 0.012, 0.02, -2.5, scroll.position.y + foot + 0.02, SZ + 0.014, { r: 0.003, color: [1.3, 1.2, 0.9] })
+    nails.push({ geo: new CylinderGeometry(0.006, 0.006, 0.05, 8), m: at(-2.5, scroll.position.y + top + 0.012, SZ + 0.02, 0, Math.PI / 2) })
+  }
+  ghost(add(scroll, new PlaneGeometry(1.5, 3.2), shadeMat('rect', 0.42), 0.05, -0.06, -0.006, { receive: false })).renderOrder = 1
 
   // Flowers in the alcove: a glazed vase, and a branch whose twigs carry
   // what the season gives them.
@@ -738,27 +983,54 @@ export function buildRoom (seed: number, wind: Wind): Room {
   }
   dress('spring')
 
-  // Round window on the right of the back wall: a paper screen behind a
-  // lattice, in a heavy wooden ring.
+  // Round window on the right of the back wall (丸窓): a circle cut through
+  // the wall, lined with bent wood, a lattice across it and the paper at its
+  // outer face, so the wall's thickness shows round the edge.
   const moon = part('marumado')
-  const MR = 1.15; const mx = 2.6; const my = FLOOR + 2.7
-  const moonTex = keep(moonPaperTexture(seed + 60))
-  const moonMat = keep(new MeshStandardMaterial({ map: moonTex, emissiveMap: moonTex, emissive: new Color('#ffffff'), emissiveIntensity: 1, roughness: 0.92 }))
-  paperMats.push(moonMat)
-  add(moon, new CircleGeometry(MR, 72), moonMat, mx, my, -HALF + 0.03, { receive: false })
-  const moonBars: Matrix4[] = []
-  for (let i = -3; i <= 3; i++) {
-    const x = i * 0.31
-    moonBars.push(at(mx + x, my, -HALF + 0.05).multiply(size.makeScale(BAR, 2 * Math.sqrt(MR * MR - x * x), 0.03)))
+  const MZ = -HALF + 0.02
+  {
+    // The lining, and the ring at the room's face.
+    const lining = lathe([[MR + 0.005, 0], [MR + 0.005, -MZ - WF]], 72)
+    // Turned inside out: the lathe faces away from its axis; the lining is seen from within.
+    const ix = lining.getIndex()
+    if (ix) { const a = ix.array; for (let i = 0; i < a.length; i += 3) { const t = a[i + 1] as number; a[i + 1] = a[i + 2] as number; a[i + 2] = t } }
+    const nr = lining.getAttribute('normal'); for (let i = 0; i < nr.count; i++) { nr.setXYZ(i, -nr.getX(i), -nr.getY(i), -nr.getZ(i)) }
+    frame.put(uvMap(lining, (p) => [p.y, Math.atan2(p.z, p.x) * MR]), at(MX, MY, MZ, 0, Math.PI / 2), { color: 0.62 })
+    const ring = uvMap(lathe([[1.283, 0], [1.28, 0.04], [1.262, 0.068], [1.225, 0.08], [1.16, 0.078], [1.125, 0.062], [1.105, 0.03], [1.1, 0]], 96, 16), (p) => [Math.hypot(p.x, p.z), Math.atan2(p.z, p.x) * 1.2])
+    frame.put(ring, at(MX, MY, -WF - 0.01, 0, Math.PI / 2), { color: 0.55 })
   }
-  for (let j = -4; j <= 4; j++) {
-    const y = j * 0.245 + 0.06
-    moonBars.push(at(mx, my + y, -HALF + 0.048).multiply(size.makeScale(2 * Math.sqrt(MR * MR - y * y), BAR, 0.026)))
+  // The lattice, against the paper on the room's side.
+  const mxs: number[] = []; const mys: number[] = []
+  for (let i = -3; i <= 3; i++) { mxs.push(i * 0.31) }
+  for (let j = -4; j <= 4; j++) { mys.push(j * 0.245 + 0.06) }
+  for (const x of mxs) { frame.box(BAR, 2 * Math.sqrt(MR * MR - x * x), 0.03, MX + x, MY, MZ + 0.017, { grain: 1, r: 0.002, color: SHOJI_WOOD * 1.05 }) }
+  for (const y of mys) { frame.box(2 * Math.sqrt(MR * MR - y * y), BAR, 0.026, MX, MY + y, MZ + 0.015, { grain: 0, r: 0.002, color: SHOJI_WOOD * 1.05 }) }
+  {
+    // The paper: the square's vertices pulled in onto the circle.
+    const geo = paperShade(linedPanel(barLines(MR * 2, mxs, BAR, 0.004), barLines(MR * 2, mys, BAR, 0.004)), mxs, mys, MR * 2, MR * 2)
+    const p = geo.getAttribute('position')
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i); const y = p.getY(i); const r = Math.hypot(x, y)
+      if (r > MR) { p.setXY(i, x * MR / r, y * MR / r) }
+    }
+    const f = new Fabric(seed + 86)
+    f.put(geo, at(MX, MY, MZ))
+    add(moon, f.build(), washi, 0, 0, 0, { receive: false })
   }
-  lath(moon, moonBars, barMat).receiveShadow = false
-  // The ring: a bent rail, wider than it is deep, with its edges rounded over.
-  const ringGeo = uvMap(lathe([[1.283, 0], [1.28, 0.04], [1.262, 0.068], [1.225, 0.08], [1.16, 0.078], [1.125, 0.062], [1.105, 0.03], [1.1, 0]], 96, 16), (_p, _n, u, v) => [v * 0.35, u * 6])
-  add(moon, ringGeo, darkMat, mx, my, -HALF + 0.01, { rx: Math.PI / 2, receive: false })
+  add(beams, frame.build(), timber)
+  add(beams, merge(nails), keep(new MeshStandardMaterial({ color: '#6a5232', roughness: 0.42, metalness: 0.8, roughnessMap: speckle.map })))
+
+
+  /** Thin bars of one shape, instanced. */
+  const size = new Matrix4()
+  const barGeo = keep(new BoxGeometry(1, 1, 1))
+  const lath = (parent: Object3D, list: Matrix4[], mat: Material) => {
+    const m = keep(new InstancedMesh(barGeo, mat, list.length))
+    list.forEach((mx, i) => m.setMatrixAt(i, mx))
+    m.receiveShadow = true
+    parent.add(m)
+    return m
+  }
 
   // Floor lantern (andon): a paper box in a slender frame, with a handle over the top.
   const andon = part('andon')
@@ -801,33 +1073,40 @@ export function buildRoom (seed: number, wind: Wind): Room {
   shade(lx, FLOOR + 0.004, lz, 0.9, 0.9, 0.45)
 
   // ------------------------------------------------------------ table
-  // A low table: one wide board with a cross-grained batten let into each
-  // end, on an arched apron and four legs that turn out at the foot.
+  // A low table (座卓): one wide board, its edges eased round by the plane,
+  // a cross-grained batten let into each end to keep it flat (端喰), on an
+  // arched apron and four legs drawn in at the ankle and turned out at the
+  // foot. Of whichever wood is chosen, oiled or lacquered to a soft shine.
   const table = part('table')
-  const tableMat = keep(new MeshPhysicalMaterial({ map: keep(darkWood.map.clone()), normalMap: keep(darkWood.normalMap.clone()), roughness: 0.66, clearcoat: 0.1, clearcoatRoughness: 0.5, envMapIntensity: 0.6, normalScale: new Vector2(0.45, 0.45) }))
   const TOP = 0.09; const END = 0.26
   const legH = -FLOOR - TOP
-  const tableParts: Part[] = [
-    { geo: woodBox(TABLE.hx * 2 - END * 2 + 0.004, TOP, TABLE.hz * 2, { r: 0.016, seg: 2, grain: 'x' }), m: at(0, -TOP / 2, 0) }
-  ]
+  const TABLE_WOODS: Record<TableWood, { tint: string, coat: number }> = {
+    walnut: { tint: '#7e5a42', coat: 0.15 },
+    keyaki: { tint: '#c68650', coat: 0.3 },
+    cedar: { tint: '#f0cfa4', coat: 0.1 },
+    ebony: { tint: '#3e3430', coat: 0.55 }
+  }
+  const tableMatOf = (w: TableWood) => {
+    const m = planed(surface('cypressNew', { seed: seed + 35, age: 0.6, variation: 'attribute', tint: TABLE_WOODS[w].tint })) as SurfaceMaterial & MeshPhysicalMaterial
+    m.clearcoat = TABLE_WOODS[w].coat; m.clearcoatRoughness = 0.35
+    return m
+  }
+  const tableF = new Fabric(seed + 85)
+  tableF.box(TABLE.hx * 2 - END * 2 + 0.004, TOP, TABLE.hz * 2, 0, -TOP / 2, 0, { grain: 0, r: 0.02, lod: 'near', rounder: 0.4 })
   for (const s of [-1, 1]) {
-    tableParts.push({ geo: woodBox(END, TOP, TABLE.hz * 2, { r: 0.016, seg: 2, grain: 'z', off: 0.3 + s * 0.2 }), m: at(s * (TABLE.hx - END / 2), -TOP / 2, 0) })
-    tableParts.push({ geo: apron(TABLE.hx * 2 - 0.86, 0.17, 0.07, 0.05, 0.4 + s * 0.1), m: at(0, -TOP, s * (TABLE.hz - 0.27)) })
-    tableParts.push({ geo: apron(TABLE.hz * 2 - 0.66, 0.17, 0.05, 0.05, 0.7 + s * 0.1), m: at(s * (TABLE.hx - 0.37), -TOP, 0, Math.PI / 2) })
+    tableF.box(END, TOP, TABLE.hz * 2, s * (TABLE.hx - END / 2), -TOP / 2, 0, { grain: 2, r: 0.02, lod: 'near', rounder: 0.4 })
+    const along = (geo: BufferGeometry) => uvMap(geo, (p, n) => Math.abs(n.y) > 0.7 ? [p.z, p.x] : [p.y, p.x])
+    tableF.put(along(apron(TABLE.hx * 2 - 0.86, 0.17, 0.07, 0.05)), at(0, -TOP, s * (TABLE.hz - 0.27)))
+    tableF.put(along(apron(TABLE.hz * 2 - 0.66, 0.17, 0.05, 0.05)), at(s * (TABLE.hx - 0.37), -TOP, 0, Math.PI / 2))
   }
   for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
-    tableParts.push({ geo: tableLeg(legH, sx, sz, 0.2 * (sx + 2 * sz)), m: at(sx * (TABLE.hx - 0.37), FLOOR, sz * (TABLE.hz - 0.27)) })
+    const leg = uvMap(tableLeg(legH, sx, sz), (p, n) => [Math.abs(n.x) > Math.abs(n.z) ? p.z : p.x, p.y])
+    tableF.put(leg, at(sx * (TABLE.hx - 0.37), FLOOR, sz * (TABLE.hz - 0.27)), { color: 0.94 })
   }
-  add(table, merge(tableParts), tableMat, 0, 0, 0, { cast: true })
+  const tableMesh = add(table, tableF.build(), tableMatOf('walnut'), 0, 0, 0, { cast: true })
   shade(0, FLOOR + 0.004, 0, TABLE.hx * 2 + 1.5, TABLE.hz * 2 + 1.3, 0.62)
   for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
     shade(sx * (TABLE.hx - 0.34), FLOOR + 0.005, sz * (TABLE.hz - 0.25), 0.5, 0.5, 0.55, 'round')
-  }
-  const woods: Record<TableWood, [string, string, number, number]> = {
-    walnut: ['#1c110b', '#4a2c1a', 22, 0.66],
-    keyaki: ['#5a2e14', '#b06e34', 13, 0.5],
-    cedar: ['#8a6a44', '#c8a070', 34, 0.7],
-    ebony: ['#090808', '#2a201a', 30, 0.38]
   }
   let tableWood: TableWood = 'walnut'
 
@@ -932,6 +1211,8 @@ export function buildRoom (seed: number, wind: Wind): Room {
   const glow = keep(new MeshBasicMaterial({ color: '#ffd9a0', transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false }))
   ghost(add(basket, new TorusGeometry(R + 0.03, 0.02, 8, 48), glow, BASKET.x, BH + 0.005, BASKET.z, { rx: Math.PI / 2, receive: false }))
   shade(BASKET.x, 0.003, BASKET.z, 0.8, 0.8, 0.7, 'round')
+
+  finishShades()
 
   // ------------------------------------------------------------ light
   // Daylight is the sun's beam, the sky and the bounce from the ground. The
@@ -1105,11 +1386,10 @@ export function buildRoom (seed: number, wind: Wind): Room {
     plaster: wallMat,
     ceiling: ceilMat,
     boards: boardMat,
-    eave,
-    mat: matMat,
-    heri: heriMat,
-    paper: paperMat,
-    bars: barMat,
+    mat: rush,
+    heri: cloth,
+    paper: washi,
+    bars: timber,
     fusumaBack: backMat,
     pull: pullMat,
     cord,
@@ -1120,17 +1400,15 @@ export function buildRoom (seed: number, wind: Wind): Room {
     shade: shadeMat,
     plasterPlane,
     tatami: () => {
-      // As the room lays its own: the mat inside its two cloth edges.
-      const mat = new PlaneGeometry(ml, mw - 0.16); mat.rotateX(-Math.PI / 2)
-      const heri = merge([-1, 1].map(s => {
-        const h = new PlaneGeometry(ml, 0.085); h.rotateX(-Math.PI / 2)
-        // The edge's texture runs along it, as the room's does.
-        const uv = h.getAttribute('uv')
-        for (let i = 0; i < uv.count; i++) { const u = uv.getX(i); uv.setXY(i, uv.getY(i), u) }
-        return { geo: h, m: at(0, 0.002, s * (mw / 2 - 0.04)) }
-      }))
-      return { mat, heri }
+      // As the room lays its own, long along x: the mat, and its two cloth borders.
+      const t = tatamiShape(5 - 0.003, 2.5 - 0.003, HERI, MAT_T)
+      const f = new Fabric(seed + 89)
+      f.put(t.mat, at(0, 0, 0, Math.PI / 2))
+      const mat = f.build()
+      t.heri.rotateY(Math.PI / 2)
+      return { mat, heri: t.heri }
     },
+    veranda: { deck, timber: outTimber, soffit, footing, run: deckRun },
     shojiPanel,
     shojiSet,
     fusumaSet,
@@ -1208,15 +1486,7 @@ export function buildRoom (seed: number, wind: Wind): Room {
     setTableWood (wood: TableWood) {
       if (wood === tableWood) { return }
       tableWood = wood
-      const [c1, c2, rings, rough] = woods[wood]
-      const surface = woodSurface(c1, c2, seed + 1, rings)
-      const old = [tableMat.map, tableMat.normalMap]
-      keep(surface.map); keep(surface.normalMap)
-      tableMat.map = surface.map; tableMat.normalMap = surface.normalMap
-      tableMat.roughness = rough
-      tableMat.clearcoat = wood === 'ebony' ? 0.5 : wood === 'keyaki' ? 0.25 : 0.1
-      tableMat.needsUpdate = true
-      for (const t of old) { t?.dispose() }
+      tableMesh.material = tableMatOf(wood)
     },
     setWallPhoto (pic: Texture | null) {
       photoMat.map?.dispose()

@@ -422,25 +422,6 @@ export function woodSurface (c1: string, c2: string, seed: number, rings = 30): 
   return { map: tex(p.c), normalMap: tex(normalFromHeight(p.height, W, W, 1.2), { srgb: false }), roughness: 0.55 }
 }
 
-export function tatamiSurface (seed: number): Surface {
-  const a = hex('#b7b06f'); const b = hex('#cfc68a'); const d = hex('#8f8a55')
-  const W = 512
-  const p = paint(W, W, (u, v) => {
-    // Rush runs along u; cotton warp threads cross it every few millimetres.
-    const row = Math.floor(v * 128)
-    const rush = pnoise2(u * 6 + row * 0.37, row * 0.71, 6, 128, seed)
-    const within = (v * 128) % 1
-    const round = Math.sin(within * Math.PI)
-    const warp = smooth(0.42, 0.5, Math.abs(((u * 24) % 1) - 0.5))
-    const tone = pfbm2(u * 3, v * 3, 3, 3, 3, seed + 2)
-    let c = mix(a, b, rush * 0.7 + tone * 0.3)
-    c = mix(d, c, 0.55 + 0.45 * round)
-    c = mix(c, d, warp * 0.35)
-    return { c, h: round * 0.7 - warp * 0.5 }
-  })
-  return { map: tex(p.c, { aniso: 16 }), normalMap: tex(normalFromHeight(p.height, W, W, 1.4), { srgb: false, aniso: 16 }), roughness: 0.85 }
-}
-
 export function plasterSurface (c1: string, c2: string, seed: number): Surface {
   const a = hex(c1); const b = hex(c2)
   const W = 256
@@ -864,16 +845,3 @@ export function weaveSurface (seed: number): Surface {
   return { map: tex(p.c), normalMap: tex(normalFromHeight(p.height, W, W, 3), { srgb: false }), roughness: 0.7 }
 }
 
-/** Cloth edging of a tatami mat. */
-export function heriTexture (): CanvasTexture {
-  const { c, ctx } = canvas(64, 64)
-  ctx.fillStyle = '#1d2433'; ctx.fillRect(0, 0, 64, 64)
-  ctx.strokeStyle = 'rgba(190,170,110,0.55)'; ctx.lineWidth = 1.5
-  for (let i = 0; i < 2; i++) {
-    for (let j = 0; j < 2; j++) {
-      const x = 16 + i * 32; const y = 16 + j * 32
-      ctx.beginPath(); ctx.moveTo(x, y - 9); ctx.lineTo(x + 9, y); ctx.lineTo(x, y + 9); ctx.lineTo(x - 9, y); ctx.closePath(); ctx.stroke()
-    }
-  }
-  return tex(c)
-}

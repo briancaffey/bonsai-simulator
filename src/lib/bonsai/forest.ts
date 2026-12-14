@@ -35,17 +35,18 @@ import type { Wind } from './garden'
 import { LAND_GLSL, type LandShade } from './landShade'
 
 /** What grows: the trees, the bamboo, the edge, the ground's plants, the rice and the fallen leaves. */
-export type Kind = 'sugi' | 'hinoki' | 'konara' | 'kaede' | 'sakura' | 'akamatsu' | 'take' | 'shrub' | 'kuzu' | 'sasa' | 'shida' | 'kusa' | 'ho' | 'clover' | 'ine' | 'ochiba'
-const KINDS: Kind[] = ['sugi', 'hinoki', 'konara', 'kaede', 'sakura', 'akamatsu', 'take', 'shrub', 'kuzu', 'sasa', 'shida', 'kusa', 'ho', 'clover', 'ine', 'ochiba']
+export type Kind = 'sugi' | 'hinoki' | 'konara' | 'kaede' | 'sakura' | 'akamatsu' | 'take' | 'shrub' | 'kuzu' | 'sasa' | 'shida' | 'kusa' | 'ho' | 'clover' | 'ine' | 'ochiba' | 'yomogi' | 'susuki' | 'hasa'
+const KINDS: Kind[] = ['sugi', 'hinoki', 'konara', 'kaede', 'sakura', 'akamatsu', 'take', 'shrub', 'kuzu', 'sasa', 'shida', 'kusa', 'ho', 'clover', 'ine', 'ochiba', 'yomogi', 'susuki', 'hasa']
 const KI = Object.fromEntries(KINDS.map((k, i) => [k, i])) as Record<Kind, number>
 
 /** One plant: where, how tall (world units), how much wider than its shape, turned and leaning how far, how deep in the wood (0..1). */
-export interface Stand { kind: Kind, x: number, y: number, z: number, h: number, k?: number, yaw: number, lean?: number, deep?: number }
+export interface Stand { kind: Kind, x: number, y: number, z: number, h: number, k?: number, yaw: number, lean?: number, deep?: number, tag?: number }
 
 /** What the "what is this?" card says for each. */
 const INFO: Record<Kind, string> = {
   sugi: 'sugi', hinoki: 'hinoki', konara: 'konara', kaede: 'zokibayashi', sakura: 'yamazakura', akamatsu: 'akamatsu', take: 'bamboo',
-  shrub: 'zokibayashi', kuzu: 'kuzu', sasa: 'sasa', shida: 'shida', kusa: 'nogusa', ho: 'nogusa', clover: 'nogusa', ine: 'tanbo', ochiba: 'ochiba'
+  shrub: 'zokibayashi', kuzu: 'kuzu', sasa: 'sasa', shida: 'shida', kusa: 'nogusa', ho: 'nogusa', clover: 'nogusa', ine: 'tanbo', ochiba: 'ochiba',
+  yomogi: 'nogusa', susuki: 'nogusa', hasa: 'hasa'
 }
 
 export interface Forest {
@@ -53,8 +54,8 @@ export interface Forest {
   setSeason (season: Season): void
   /** Snow lying, 0..1 (see sky.ts). */
   setSnow (amount: number): void
-  /** Choose each plant's level for where the eye is now. */
-  update (camera: Camera): void
+  /** Choose each plant's level for where the eye is now; `indoors`, nothing near is built limb by limb and nothing small is drawn. */
+  update (camera: Camera, indoors?: boolean): void
   dispose (): void
 }
 
@@ -65,7 +66,9 @@ const TAU = Math.PI * 2
 // seed heads, grain, bamboo nodes), blue: leaf to leaf variation, alpha:
 // the cut-out. Colour is given by the season in the shader.
 
-const CELL = { sugi: 0, hinoki: 1, oak: 2, maple: 3, cherry: 4, pine: 5, bambooLeaf: 6, twigs: 7, grass: 8, seed: 9, clover: 10, fern: 11, sasa: 12, rice: 13, shrub: 14, kudzu: 15, litter: 16, barkSugi: 17, barkOak: 18, culm: 19 } as const
+const CELL = { sugi: 0, hinoki: 1, oak: 2, maple: 3, cherry: 4, pine: 5, bambooLeaf: 6, twigs: 7, grass: 8, seed: 9, clover: 10, fern: 11, sasa: 12, rice: 13, shrub: 14, kudzu: 15, litter: 16, barkSugi: 17, barkOak: 18, culm: 19,
+  barkMaple: 20, sprigOak: 21, sprigMaple: 22, sprigCherry: 23, spraySugi: 24, sprayHinoki: 25, twigFine: 26, riceHill: 27, grassFine: 28, weed: 29, straw: 30, plume: 31
+} as const
 const COLS = 8; const ROWS = 4; const CS = 256
 
 type Ctx = CanvasRenderingContext2D
@@ -361,6 +364,160 @@ function drawAtlas (seed: number): Uint8Array {
     }
     for (let k = 0; k < 40; k++) { stroke(x, 0.4, 0, 0.6, 1.4); const px = rand(r, 30, 226); const py = rand(r, 30, 226); const a = rand(r, 0, TAU); x.beginPath(); x.moveTo(px, py); x.lineTo(px + Math.cos(a) * 14, py + Math.sin(a) * 14); x.stroke() }
   })
+
+  // The near trees' leaves, a sprig at a time: one twig, a handful of leaves on it, big enough in the cell to show their edges and veins.
+  const sprig = (x: Ctx, r: Rng, n: number, drawLeaf: (px: number, py: number, a: number, k: number) => void) => {
+    const a0 = -Math.PI / 2 + rand(r, -0.25, 0.25)
+    stroke(x, 0.3, 0, 0.5, 3)
+    const L = 200
+    x.beginPath(); x.moveTo(128, 254); x.quadraticCurveTo(128 + rand(r, -20, 20), 150, 128 + Math.cos(a0) * L, 254 + Math.sin(a0) * L); x.stroke()
+    for (let i = 0; i < n; i++) {
+      const t = 0.25 + 0.75 * i / (n - 1)
+      const px = 128 + Math.cos(a0) * L * t; const py = 254 + Math.sin(a0) * L * t
+      const side = i % 2 ? 1 : -1
+      drawLeaf(px, py, a0 + side * rand(r, 0.5, 1.1) * (1 - t * 0.6), t)
+    }
+  }
+  cell(CELL.sprigOak, (x, r) => {
+    for (let k = 0; k < 2; k++) {
+      sprig(x, r, 7, (px, py, a, t) => {
+        const len = 70 * (0.75 + 0.35 * t)
+        fill(x, 0.35 + 0.5 * r(), 0, r()); leaf(x, px, py, len, len * 0.46, a, 0.14, 0.62)
+        stroke(x, 0.25, 0, 0.5, 1); x.beginPath(); x.moveTo(px, py); x.lineTo(px + Math.cos(a) * len * 0.9, py + Math.sin(a) * len * 0.9); x.stroke()
+      })
+    }
+  })
+  cell(CELL.sprigMaple, (x, r) => {
+    sprig(x, r, 9, (px, py, a, t) => {
+      const sz = 34 * (0.8 + 0.3 * t)
+      fill(x, 0.35 + 0.5 * r(), 0, r())
+      const lobes = 7
+      const cx = px + Math.cos(a) * sz * 0.9; const cy = py + Math.sin(a) * sz * 0.9
+      stroke(x, 0.3, 0, 0.5, 1.2); x.beginPath(); x.moveTo(px, py); x.lineTo(cx, cy); x.stroke()
+      for (let j = 0; j < lobes; j++) { leaf(x, cx, cy, sz * (j === 3 ? 1 : 0.8), sz * 0.34, a + (j - 3) * 0.42, 0.1, 0.5) }
+    })
+  })
+  cell(CELL.sprigCherry, (x, r) => {
+    sprig(x, r, 8, (px, py, a, t) => {
+      const len = 62 * (0.8 + 0.3 * t)
+      fill(x, 0.35 + 0.5 * r(), 0, r()); leaf(x, px, py, len, len * 0.42, a, 0.05, 0.5)
+      if (r() < 0.7) {
+        const fx = px + rand(r, -14, 14); const fy = py + rand(r, -14, 14)
+        for (let f = 0; f < 2; f++) {
+          fill(x, 0.8 + 0.2 * r(), 1, r())
+          for (let q = 0; q < 5; q++) { const qa = q / 5 * TAU + f; x.beginPath(); x.ellipse(fx + f * 9 + Math.cos(qa) * 6, fy + Math.sin(qa) * 6, 6, 4.5, qa, 0, TAU); x.fill() }
+        }
+      }
+    })
+  })
+  // Sugi sprays: cords of awl-shaped needles hanging from a twig.
+  cell(CELL.spraySugi, (x, r) => {
+    for (let k = 0; k < 7; k++) {
+      let px = 128 + rand(r, -30, 30); let py = 8; let a = Math.PI / 2 + rand(r, -0.7, 0.7)
+      const L = rand(r, 150, 240)
+      for (let i = 0; i < 30; i++) {
+        const t = i / 30
+        px += Math.cos(a) * L / 30; py += Math.sin(a) * L / 30
+        a += (Math.PI / 2 - a) * 0.05 + rand(r, -0.06, 0.06)
+        const lum = 0.25 + 0.5 * r()
+        for (let j = 0; j < 7; j++) {
+          const b = rand(r, 0, TAU); const l = rand(r, 7, 12) * (1 - t * 0.4)
+          stroke(x, lum * rand(r, 0.8, 1.2), 0, r(), 2.2)
+          x.beginPath(); x.moveTo(px, py); x.lineTo(px + Math.cos(b) * l, py + Math.sin(b) * l * 0.6 + 4); x.stroke()
+        }
+      }
+    }
+  })
+  // Hinoki sprays: flat fans of scale leaves, one frond each side of a twig.
+  cell(CELL.sprayHinoki, (x, r) => {
+    const frond = (x0: number, y0: number, a: number, len: number, depth: number) => {
+      let px = x0; let py = y0
+      const steps = Math.ceil(len / 6)
+      for (let i = 0; i < steps; i++) {
+        const t = i / steps
+        px += Math.cos(a) * 6; py += Math.sin(a) * 6
+        a += rand(r, -0.04, 0.04)
+        fill(x, 0.35 + 0.45 * r(), 0, r() < 0.2 ? 0.9 : 0.3)
+        x.beginPath(); x.ellipse(px, py, 5.5 * (1 - t * 0.5), 3.6, a, 0, TAU); x.fill()
+        if (depth > 0 && i % 2 === 0 && i > 0 && t < 0.85) { frond(px, py, a + (i % 4 === 0 ? 1 : -1) * rand(r, 0.6, 0.9), len * (1 - t) * 0.5, depth - 1) }
+      }
+    }
+    for (let k = 0; k < 3; k++) { frond(128 + rand(r, -20, 20), 250, -Math.PI / 2 + rand(r, -0.6, 0.6), rand(r, 190, 230), 2) }
+  })
+  // A crown's fine wood in winter: thin twigs dividing again and again, the last a hair wide.
+  cell(CELL.twigFine, (x, r) => {
+    const twig = (x0: number, y0: number, a: number, len: number, w: number, d: number) => {
+      const x1 = x0 + Math.cos(a) * len; const y1 = y0 + Math.sin(a) * len
+      stroke(x, 0.3 + 0.35 * r(), 0, r(), w)
+      x.beginPath(); x.moveTo(x0, y0); x.quadraticCurveTo((x0 + x1) / 2 + rand(r, -4, 4), (y0 + y1) / 2 + rand(r, -4, 4), x1, y1); x.stroke()
+      if (d > 0) {
+        const n = 2 + (r() < 0.5 ? 1 : 0)
+        for (let i = 0; i < n; i++) { twig(x1, y1, a + rand(r, -0.75, 0.75), len * rand(r, 0.55, 0.8), Math.max(0.8, w * 0.68), d - 1) }
+      }
+    }
+    for (let k = 0; k < 2; k++) { twig(128 + rand(r, -20, 20), 254, -Math.PI / 2 + rand(r, -0.4, 0.4), rand(r, 60, 75), 3.2, 7) }
+  })
+  // One rice hill: twenty-odd fine blades fanning from a point; the heads (green) arch over from the tallest.
+  cell(CELL.riceHill, (x, r) => {
+    for (let k = 0; k < 34; k++) { fill(x, rand(r, 0.35, 0.85), 0, r()); blade(x, 128 + rand(r, -6, 6), 254, rand(r, 150, 245), rand(r, 3, 5), rand(r, -0.32, 0.32), 0.04) }
+    for (let k = 0; k < 7; k++) {
+      const sgn = r() < 0.75 ? 1 : -1
+      const tx = 128 + sgn * rand(r, 20, 60); const ty = rand(r, 24, 60)
+      stroke(x, 0.5, 0, 0.5, 1.6); x.beginPath(); x.moveTo(128, 210); x.quadraticCurveTo(128, ty, tx, ty + 16); x.stroke()
+      for (let j = 0; j < 14; j++) { const t = j / 14; fill(x, 0.6 + 0.3 * r(), 1, r()); x.beginPath(); x.ellipse(tx + sgn * t * 10 + rand(r, -3, 3), ty + 16 + t * 46, 2.4, 4.2, 0.3 * sgn, 0, TAU); x.fill() }
+    }
+  })
+  // Fine grass: few long blades, arching, some dry.
+  cell(CELL.grassFine, (x, r) => {
+    for (let k = 0; k < 26; k++) {
+      const dry = r() < 0.3 ? 1 : rand(r, 0, 0.4)
+      fill(x, rand(r, 0.35, 0.85), 0, dry)
+      blade(x, 128 + rand(r, -14, 14), 254, rand(r, 120, 250), rand(r, 3, 6), rand(r, -0.7, 0.7), r() < 0.5 ? rand(r, 0.1, 0.5) : 0)
+    }
+  })
+  // A broad weed: mugwort, lobed leaves up a stem, grey beneath.
+  cell(CELL.weed, (x, r) => {
+    for (let k = 0; k < 4; k++) {
+      const x0 = 128 + rand(r, -50, 50); const top = rand(r, 20, 90)
+      stroke(x, 0.4, 0, 0.3, 2.5); x.beginPath(); x.moveTo(x0, 254); x.lineTo(x0 + rand(r, -12, 12), top); x.stroke()
+      for (let i = 0; i < 9; i++) {
+        const t = i / 9
+        const py = lerp(240, top, t); const side = i % 2 ? 1 : -1
+        const len = 60 * (1 - t * 0.6)
+        fill(x, 0.3 + 0.5 * r(), 0, r() < 0.3 ? 0.9 : 0.4)
+        for (let j = 0; j < 3; j++) { leaf(x, x0, py, len * (j === 1 ? 1 : 0.7), len * 0.28, -Math.PI / 2 + side * (0.9 + (j - 1) * 0.35), 0.15, 0.5) }
+      }
+    }
+  })
+  // Straw: a sheaf of cut rice, the stalks bound, the heads hanging (green).
+  cell(CELL.straw, (x, r) => {
+    for (let k = 0; k < 60; k++) {
+      const t = r()
+      stroke(x, 0.5 + 0.4 * r(), 0, r(), 2.2)
+      const x0 = 128 + (t - 0.5) * 70
+      x.beginPath(); x.moveTo(x0, 250); x.quadraticCurveTo(128 + (t - 0.5) * 20, 130, 128 + (t - 0.5) * 30, 110); x.stroke()
+    }
+    for (let k = 0; k < 40; k++) {
+      const t = r(); const sx = 128 + (t - 0.5) * 34; const sy = 110
+      stroke(x, 0.55 + 0.3 * r(), 1, r(), 2)
+      x.beginPath(); x.moveTo(sx, sy); x.quadraticCurveTo(sx + (t - 0.5) * 120, sy - 40, sx + (t - 0.5) * 150, sy + rand(r, -30, 10)); x.stroke()
+    }
+    fill(x, 0.35, 0, 0.5); x.fillRect(100, 140, 56, 10)
+  })
+  // Pampas grass: silver plumes on tall stalks over a fountain of leaves.
+  cell(CELL.plume, (x, r) => {
+    for (let k = 0; k < 30; k++) { fill(x, rand(r, 0.35, 0.75), 0, rand(r, 0, 0.6)); blade(x, 128 + rand(r, -16, 16), 254, rand(r, 90, 170), rand(r, 4, 6), rand(r, -0.9, 0.9), 0.3) }
+    for (let k = 0; k < 6; k++) {
+      const x0 = 128 + rand(r, -10, 10); const tx = x0 + rand(r, -50, 50); const ty = rand(r, 8, 40)
+      stroke(x, 0.5, 0, 0.3, 1.8); x.beginPath(); x.moveTo(x0, 254); x.quadraticCurveTo(x0, ty + 80, tx, ty + 60); x.stroke()
+      for (let j = 0; j < 90; j++) {
+        const t = r(); const px = tx + rand(r, -6, 6) * (1 - t); const py = ty + 60 - t * 70
+        stroke(x, 0.7 + 0.3 * r(), 1, r(), 1.1)
+        const b = rand(r, -0.8, 0.8) - Math.PI / 2
+        x.beginPath(); x.moveTo(px, py); x.lineTo(px + Math.cos(b) * 14, py + Math.sin(b) * 14 + 8); x.stroke()
+      }
+    }
+  })
   ctx.restore()
   // The barks, opaque: written pixel by pixel.
   const img = ctx.getImageData(0, 0, W, H)
@@ -386,6 +543,13 @@ function drawAtlas (seed: number): Uint8Array {
     const ridge = Math.abs(noise3(u * 12 + 0.4 * noise3(v * 3, u, 2, seed + 4), v * 1.5, 0.3, seed + 5))
     const fine = noise3(u * 60, v * 30, 2.2, seed + 6)
     return [0.35 + 0.55 * smooth(0.05, 0.45, ridge) + 0.1 * fine, 0, 0.5 + 0.3 * fine]
+  })
+  // Maple and cherry: smooth grey bark, faint vertical streaks, pale lichen blotches, a few dark lenticels across.
+  barkCell(CELL.barkMaple, (u, v) => {
+    const streak = noise3(u * 18, v * 1.2, 0.9, seed + 11)
+    const lich = smooth(0.25, 0.55, noise3(u * 7, v * 3, 4.1, seed + 12))
+    const len = smooth(0.82, 0.9, noise3(u * 9, v * 40, 2.7, seed + 13))
+    return [0.62 + 0.08 * streak + 0.18 * lich - 0.3 * len, 0, 0.5 + 0.3 * lich]
   })
   // Bamboo culm: green, a pale ring of bloom under each node (green), fine streaks.
   barkCell(CELL.culm, (u, v) => {
@@ -491,6 +655,69 @@ class Shape {
         this.idx.push(p, p + 1, p + sides + 2, p, p + sides + 2, p + sides + 1)
       }
     }
+  }
+  /**
+   * A limb: a tube through `path` with a radius at each point, bark repeating `uRep` times round and `vRep` per unit up,
+   * flex and depth in the crown per point; `flare` swells the first part into buttresses (a trunk's foot).
+   */
+  limb (path: Vector3[], radii: number[], sides: number, cell: number, flex: number[], deep: number[], uRep: number, vRep: number, flare = 0, seed = 0) {
+    const N = path.length
+    const st = this.n
+    const t = new Vector3(); const a = new Vector3(); const b = new Vector3()
+    let along = 0
+    for (let i = 0; i < N; i++) {
+      const p = path[i] as Vector3
+      if (i > 0) { along += p.distanceTo(path[i - 1] as Vector3) }
+      t.subVectors(path[Math.min(N - 1, i + 1)] as Vector3, path[Math.max(0, i - 1)] as Vector3).normalize()
+      a.set(0, 1, 0); if (Math.abs(t.y) > 0.9) { a.set(1, 0, 0) }
+      a.cross(t).normalize(); b.crossVectors(t, a)
+      const f = i / (N - 1)
+      for (let j = 0; j <= sides; j++) {
+        const ang = j / sides * TAU
+        const n = a.clone().multiplyScalar(Math.cos(ang)).addScaledVector(b, Math.sin(ang))
+        let rr = radii[i] as number
+        if (flare > 0) { rr *= 1 + flare * Math.pow(Math.max(0, 1 - f * 3.2), 2) * (0.55 + 0.45 * Math.pow(0.5 + 0.5 * Math.cos(ang * 5 + seed), 2)) }
+        this.v(p.clone().addScaledVector(n, rr), n, j / sides * uRep, along * vRep, cell, Part.Wood, flex[i] as number, deep[i] as number)
+      }
+    }
+    for (let i = 0; i < N - 1; i++) {
+      for (let j = 0; j < sides; j++) {
+        const q = st + i * (sides + 1) + j
+        this.idx.push(q, q + 1, q + sides + 2, q, q + sides + 2, q + sides + 1)
+      }
+    }
+  }
+  /**
+   * A card folded down its middle like a half-open book: from `base` toward `tip`, `w` wide each side,
+   * the fold `crease` deep along `up`; lit with `n` (the crown's normal), so it shades as part of the mass.
+   */
+  fold (base: Vector3, tip: Vector3, side: Vector3, w: number, crease: number, n: Vector3, cell: number, part: number, f0: number, f1: number, deep: number, bend = 0) {
+    const dir = tip.clone().sub(base)
+    const out = new Vector3().crossVectors(dir, side).normalize()
+    const mid = base.clone().addScaledVector(dir, 0.5).addScaledVector(out, bend * dir.length())
+    const rows = [base, mid, tip]
+    const st = this.n
+    rows.forEach((c, i) => {
+      const v = i / 2
+      const ww = w * (i === 2 ? 0.9 : 1)
+      this.v(c.clone().addScaledVector(side, -ww).addScaledVector(out, -crease * ww), n, 0, v, cell, part, lerp(f0, f1, v), deep)
+      this.v(c.clone(), n, 0.5, v, cell, part, lerp(f0, f1, v), deep)
+      this.v(c.clone().addScaledVector(side, ww).addScaledVector(out, -crease * ww), n, 1, v, cell, part, lerp(f0, f1, v), deep)
+    })
+    for (let i = 0; i < 2; i++) {
+      for (let j = 0; j < 2; j++) {
+        const q = st + i * 3 + j
+        this.idx.push(q, q + 1, q + 4, q, q + 4, q + 3)
+      }
+    }
+  }
+  /** Scale everything so the top is at 1. */
+  normalize () {
+    let top = 0
+    for (let i = 1; i < this.pos.length; i += 3) { top = Math.max(top, this.pos[i] as number) }
+    const k = 1 / Math.max(top, 1e-3)
+    for (let i = 0; i < this.pos.length; i++) { this.pos[i] = (this.pos[i] as number) * k }
+    return this
   }
   geometry () {
     const g = new BufferGeometry()
@@ -719,18 +946,214 @@ function fern (): BufferGeometry {
   return s.geometry()
 }
 
-/** A row of rice: two long cards, one upright and one leaning, one unit long. */
-function riceRow (): BufferGeometry {
-  const s = new Shape()
-  s.card(V(0, 0.5, 0), V(0.5, 0, 0), V(0, 0.5, 0), V(0, 1, 0), CELL.rice, Part.Rice, 0, 1, 0)
-  s.card(V(0, 0.45, 0.04), V(0.5, 0, 0), V(0, 0.45, 0.2), V(0, 1, 0), CELL.rice, Part.Rice, 0, 1, 0)
-  return s.geometry()
-}
-
 /** Fallen leaves: a card lying on the ground. */
 function litterCard (): BufferGeometry {
   const s = new Shape()
   s.card(V(0, 0.02, 0), V(0.5, 0, 0), V(0, 0, 0.5), V(0, 1, 0), CELL.litter, Part.Litter, 0, 0, 0)
+  return s.geometry()
+}
+
+// ---------------------------------------------------------------- the near trees
+// Within some twenty metres of where one can stand, a tree is built limb by
+// limb: a trunk that flares into its roots, limbs that go on dividing down
+// to twigs, each child thinner than its parent and leaving it at its own
+// angle, and many small sprigs of leaves at different depths and tilts, so
+// the crown has light and dark and sky inside it.
+
+/** How a broadleaf grows: its leaves, bark, where the trunk gives way to limbs, how wide and how they rise or droop. */
+interface Habit {
+  sprig: number, part: number, bark: number, uRep: number
+  /** How far up the trunk the main limbs leave (0..1), and whether the trunk goes on as a leader. */
+  forkAt: number, leader: boolean
+  /** How many children each order has: limbs, branches, twigs. */
+  kids: [number, number, number]
+  /** The angle a child leaves its parent at (radians, low and high). */
+  angle: [number, number]
+  /** Limbs' length against the trunk's, their rise, and the twigs' droop. */
+  reach: number, rise: number, droop: number
+  /** Sprigs on each twig, and their half-width (of the tree's height). */
+  sprigs: number, size: number
+}
+const HABIT: Record<'konara' | 'kaede' | 'sakura', Habit> = {
+  // Konara: an upright oak, a leader with limbs rising off it, a tall rounded crown.
+  konara: { sprig: CELL.sprigOak, part: Part.Broad, bark: CELL.barkOak, uRep: 2, forkAt: 0.34, leader: true, kids: [6, 4, 3], angle: [0.55, 1.0], reach: 0.5, rise: 0.55, droop: 0.15, sprigs: 4, size: 0.026 },
+  // Maple: forks low into two or three unequal stems, spreading wide, fine twigs, a layered dome.
+  kaede: { sprig: CELL.sprigMaple, part: Part.Broad, bark: CELL.barkMaple, uRep: 1, forkAt: 0.22, leader: false, kids: [3, 5, 4], angle: [0.5, 1.05], reach: 0.78, rise: 0.4, droop: 0.3, sprigs: 3, size: 0.03 },
+  // Mountain cherry: a short trunk, a few long limbs reaching out more than up, an open, flat-topped crown.
+  sakura: { sprig: CELL.sprigCherry, part: Part.Cherry, bark: CELL.barkMaple, uRep: 1, forkAt: 0.3, leader: false, kids: [4, 4, 3], angle: [0.75, 1.25], reach: 0.82, rise: 0.25, droop: 0.25, sprigs: 4, size: 0.028 }
+}
+
+/** Turn `dir` away from itself by `angle`, toward the side `az` round it. */
+function away (dir: Vector3, angle: number, az: number): Vector3 {
+  const ref = Math.abs(dir.y) < 0.9 ? V(0, 1, 0) : V(1, 0, 0)
+  const p = new Vector3().crossVectors(dir, ref).normalize()
+  const q = new Vector3().crossVectors(dir, p)
+  const side = p.multiplyScalar(Math.cos(az)).addScaledVector(q, Math.sin(az))
+  return dir.clone().multiplyScalar(Math.cos(angle)).addScaledVector(side, Math.sin(angle)).normalize()
+}
+
+function broadleafNear (seed: number, sp: Habit): BufferGeometry {
+  const s = new Shape()
+  const r = makeRng(seed)
+  // The crown's shape, for how deep in it a point lies and which way its surface faces.
+  const cy = lerp(sp.forkAt, 1, 0.55); const cr = 0.32 + sp.reach * 0.12; const ch = (1 - sp.forkAt) * 0.55
+  const crown = (p: Vector3) => V(p.x / cr, (p.y - cy) / ch, p.z / cr)
+  const deepAt = (p: Vector3) => clamp(1 - crown(p).length()) * 0.9
+  const normalAt = (p: Vector3) => { const c = crown(p); return V(c.x, c.y * 0.8 + 0.35, c.z).normalize() }
+  const SIDES = [9, 6, 4, 3]; const SEGS = [7, 5, 3, 2]
+  const grow = (from: Vector3, dir0: Vector3, len: number, rad: number, order: number, flex0: number) => {
+    const segs = SEGS[order] as number
+    const path = [from.clone()]; const radii = [rad]
+    const d = dir0.clone()
+    const tip = order === 3 ? rad * 0.3 : rad * 0.55
+    for (let i = 1; i <= segs; i++) {
+      d.x += rand(r, -0.16, 0.16); d.z += rand(r, -0.16, 0.16); d.y += rand(r, -0.08, 0.08)
+      if (order === 0) { d.y += 0.3 } else if (order === 1) { d.y += sp.rise * 0.18 } else { d.y -= sp.droop * 0.22 }
+      d.normalize()
+      path.push((path[i - 1] as Vector3).clone().addScaledVector(d, len / segs))
+      radii.push(lerp(rad, tip, i / segs))
+    }
+    const flex = path.map((_, i) => clamp(flex0 + i / segs * (0.12 + order * 0.08)))
+    s.limb(path, radii, SIDES[order] as number, sp.bark, flex, path.map(p => deepAt(p) * 0.6), order === 0 ? sp.uRep : 1, order === 0 ? 14 : 24, order === 0 ? 0.8 : 0, seed)
+    const at = (t: number) => {
+      const k = t * segs; const i = Math.min(segs - 1, Math.floor(k)); const f = k - i
+      return { p: (path[i] as Vector3).clone().lerp(path[i + 1] as Vector3, f), d: (path[i + 1] as Vector3).clone().sub(path[i] as Vector3).normalize(), r: lerp(radii[i] as number, radii[i + 1] as number, f), fl: lerp(flex[i] as number, flex[i + 1] as number, f) }
+    }
+    if (order < 3) {
+      const n = (sp.kids[order] as number) + (r() < 0.5 ? 1 : 0) - (order === 2 && r() < 0.3 ? 1 : 0)
+      let az = rand(r, 0, TAU)
+      for (let k = 0; k < n; k++) {
+        // Where along the parent: the trunk's limbs from the fork up; a branch's children along its outer two thirds.
+        const t = order === 0
+          ? (sp.leader ? lerp(sp.forkAt / Math.max(len, 0.01), 0.96, (k + rand(r, 0.1, 0.9)) / n) : lerp(0.86, 1.0, (k + r()) / n))
+          : lerp(0.3, 0.97, (k + rand(r, 0.1, 0.9)) / n)
+        const q = at(Math.min(0.999, t))
+        az += 2.4 + rand(r, -0.5, 0.5)
+        let dir = away(q.d, rand(r, sp.angle[0], sp.angle[1]) * (order === 0 && !sp.leader ? 0.8 : 1), az)
+        if (order === 0) { dir = V(dir.x, dir.y * 0.6 + sp.rise * 0.4, dir.z).normalize() }
+        const L = order === 0
+          ? (1 - sp.forkAt) * sp.reach * rand(r, 0.6, 1.1) * (sp.leader ? (1.35 - t * 0.85) : 1.05)
+          : len * rand(r, 0.42, 0.66) * (1.1 - t * 0.45)
+        const R = q.r * (order === 0 && !sp.leader ? rand(r, 0.6, 0.8) : rand(r, 0.45, 0.66))
+        grow(q.p, dir, L, R, order + 1, q.fl)
+      }
+    }
+    // Leaves: sprigs along the outer part of the finest wood, each its own size and tilt.
+    if (order >= 2) {
+      const n = order === 3 ? sp.sprigs : 1
+      for (let k = 0; k < n; k++) {
+        const q = at(order === 3 ? lerp(0.25, 1, (k + r()) / n) : 1)
+        const sz = sp.size * rand(r, 0.75, 1.25)
+        const dir = away(q.d, rand(r, 0.3, 1.0), rand(r, 0, TAU))
+        dir.y -= rand(r, 0, 0.5); dir.normalize()
+        const tip = q.p.clone().addScaledVector(dir, sz * 2.2)
+        const side = new Vector3().crossVectors(dir, V(rand(r, -1, 1), rand(r, -0.3, 1), rand(r, -1, 1)).normalize()).normalize()
+        s.fold(q.p, tip, side, sz, rand(r, 0.25, 0.6), normalAt(q.p), sp.sprig, sp.part, q.fl, clamp(q.fl + 0.15), deepAt(q.p), rand(r, -0.15, 0.15))
+      }
+    }
+  }
+  const lean = V(rand(r, -0.06, 0.06), 1, rand(r, -0.06, 0.06)).normalize()
+  grow(V(0, -0.01, 0), lean, sp.leader ? 0.82 : sp.forkAt * 1.05, 0.024, 0, 0)
+  return s.normalize().geometry()
+}
+
+/** A near sugi or hinoki: a straight bole bare for its lower half but for dead stubs, then drooping branches hung with sprays. */
+function coniferNear (seed: number, hinoki: boolean): BufferGeometry {
+  const s = new Shape()
+  const r = makeRng(seed)
+  const cb = hinoki ? 0.4 : 0.48
+  const R = hinoki ? 0.17 : 0.13
+  const path: Vector3[] = []; const radii: number[] = []
+  for (let i = 0; i <= 9; i++) { const t = i / 9; path.push(V(0.004 * Math.sin(t * 5 + seed), t * 0.98 - 0.01, 0.004 * Math.cos(t * 4 + seed))); radii.push(lerp(0.0145, 0.0015, Math.pow(t, 0.9))) }
+  s.limb(path, radii, 9, CELL.barkSugi, path.map((_, i) => i / 9 * 0.6), path.map(() => 0.3), 2, 16, 0.7, seed)
+  // Dead stubs, and a few dead branches, grey, low down.
+  for (let i = 0; i < 16; i++) {
+    const y = rand(r, 0.12, cb); const a = rand(r, 0, TAU); const l = rand(r, 0.01, i < 4 ? 0.07 : 0.03)
+    const o = V(Math.cos(a), 0, Math.sin(a))
+    s.limb([V(0, y, 0), V(o.x * l * 0.6, y - l * 0.15, o.z * l * 0.6), V(o.x * l, y - l * 0.45, o.z * l)], [0.0022, 0.0014, 0.0005], 3, CELL.barkSugi, [0.2, 0.25, 0.3], [0.6, 0.6, 0.6], 1, 30)
+  }
+  const cell = hinoki ? CELL.sprayHinoki : CELL.spraySugi
+  const whorls = 20
+  for (let i = 0; i < whorls; i++) {
+    const t = (i + 0.5) / whorls
+    const y = lerp(cb, 0.97, Math.pow(t, 0.9))
+    const width = R * Math.pow(1 - t, hinoki ? 0.75 : 0.95) * rand(r, 0.8, 1.15) + 0.012
+    const per = 4 + (r() < 0.5 ? 1 : 0)
+    const a0 = rand(r, 0, TAU)
+    for (let j = 0; j < per; j++) {
+      const a = a0 + j / per * TAU + rand(r, -0.35, 0.35)
+      const o = V(Math.cos(a), 0, Math.sin(a))
+      const L = width * rand(r, 0.8, 1.05)
+      // Out and down, the tip turned up a little.
+      const p0 = V(0, y, 0); const p1 = V(o.x * L * 0.5, y - L * 0.22, o.z * L * 0.5); const p2 = V(o.x * L, y - L * (hinoki ? 0.2 : 0.3), o.z * L)
+      s.limb([p0, p1, p2], [0.0022 * (1 - t * 0.6), 0.0013, 0.0006], 3, CELL.barkSugi, [t * 0.6, t * 0.7 + 0.1, t * 0.7 + 0.25], [0.5, 0.4, 0.3], 1, 30)
+      // Sprays hung along it, hanging outward and down.
+      const n = 3
+      for (let k = 0; k < n; k++) {
+        const f = lerp(0.35, 1.0, k / (n - 1))
+        const q = f < 0.5 ? p0.clone().lerp(p1, f * 2) : p1.clone().lerp(p2, (f - 0.5) * 2)
+        const sz = (0.016 + width * 0.22) * rand(r, 0.8, 1.2)
+        const down = V(o.x * rand(r, 0.3, 0.8), -1, o.z * rand(r, 0.3, 0.8)).normalize()
+        const tip = q.clone().addScaledVector(down, sz * 2.4)
+        const side = new Vector3().crossVectors(down, o).normalize()
+        const n2 = V(o.x, 0.55, o.z).normalize()
+        s.fold(q.clone().add(V(0, sz * 0.15, 0)), tip, side, sz, hinoki ? 0.15 : 0.45, n2, cell, Part.Ever, clamp(t * 0.7 + 0.2), clamp(t * 0.7 + 0.35), (1 - f) * 0.45, 0.1)
+      }
+    }
+  }
+  // The leader.
+  s.fold(V(0, 0.95, 0), V(0, 1.0, 0), V(1, 0, 0), 0.01, 0.3, V(0, 1, 0), cell, Part.Ever, 1, 1, 0)
+  return s.geometry()
+}
+
+/** A clump of grass: blades in folded cards, each leaning its own way, bending further at the top. */
+function tuftNear (seed: number, cell: number, part: number, n: number, lean: number, w = 0.32): BufferGeometry {
+  const s = new Shape()
+  const r = makeRng(seed)
+  for (let j = 0; j < n; j++) {
+    const a = j / n * TAU + rand(r, -0.4, 0.4)
+    const o = V(Math.cos(a), 0, Math.sin(a))
+    const l = lean * rand(r, 0.4, 1.3)
+    const h = rand(r, 0.7, 1.0)
+    const tip = V(o.x * l * h, h * Math.cos(l * 0.8), o.z * l * h)
+    const base = V(o.x * 0.04, 0, o.z * 0.04)
+    s.fold(base, tip, V(-o.z, 0, o.x), w * rand(r, 0.8, 1.15), rand(r, 0.2, 0.55), V(o.x * 0.3, 1, o.z * 0.3).normalize(), cell, part, 0, 1, 0, rand(r, 0.05, 0.25))
+  }
+  return s.geometry()
+}
+
+/** A rice hill: three folded cards crossed, the blades fanning a little. */
+function hill (seed: number): BufferGeometry {
+  const s = new Shape()
+  const r = makeRng(seed)
+  for (let j = 0; j < 3; j++) {
+    const a = j / 3 * Math.PI + rand(r, -0.2, 0.2)
+    const o = V(Math.cos(a), 0, Math.sin(a))
+    s.fold(V(0, 0, 0), V(o.z * 0.05, 1, -o.x * 0.05), o, 0.42, 0.3, V(0, 1, 0), CELL.riceHill, Part.Rice, 0, 1, 0, 0.04)
+  }
+  return s.geometry()
+}
+
+/** A rice rack (hasa): poles crossed in pairs, a rail along their tops, and sheaves hung over it astride, heads down. Two units long, one high. */
+function rack (seed: number): BufferGeometry {
+  const s = new Shape()
+  const r = makeRng(seed)
+  const pole = (a: Vector3, b: Vector3, rad: number) => s.limb([a, b], [rad, rad * 0.8], 5, CELL.barkOak, [0, 0], [0, 0], 1, 6)
+  for (const x of [-1, 0, 1]) {
+    pole(V(x - 0.02, 0, -0.18), V(x + 0.02, 1.05, 0.06), 0.012)
+    pole(V(x + 0.02, 0, 0.18), V(x - 0.02, 1.05, -0.06), 0.012)
+  }
+  pole(V(-1.1, 0.92, 0), V(1.1, 0.92, 0), 0.01)
+  pole(V(-1.1, 0.55, 0), V(1.1, 0.55, 0), 0.009)
+  for (const y of [0.92, 0.55]) {
+    for (let i = 0; i < 22; i++) {
+      const x = -1.0 + i / 21 * 2 + rand(r, -0.02, 0.02)
+      for (const sd of [-1, 1]) {
+        const base = V(x, y + 0.01, 0); const tip = V(x + rand(r, -0.02, 0.02), y - 0.36, sd * 0.12)
+        s.fold(base, tip, V(1, 0, 0), 0.15, 0.25, V(0, 0.4, sd).normalize(), CELL.straw, Part.Herb, 0.1, 0.15, 0.2)
+      }
+    }
+  }
   return s.geometry()
 }
 
@@ -741,26 +1164,30 @@ const PAL: Record<Season, Record<Kind, [string, string]>> = {
   spring: {
     sugi: ['#3c5236', '#4a5e3a'], hinoki: ['#4e6a42', '#5c744a'], konara: ['#9cb85c', '#c0c47a'], kaede: ['#a6bc5c', '#b8704a'], sakura: ['#8a5a3a', '#a07a46'],
     akamatsu: ['#4a6038', '#58683e'], take: ['#a4a450', '#b4a858'], shrub: ['#4a6638', '#5a7440'], kuzu: ['#86a64a', '#94ae52'], sasa: ['#5e7a3c', '#6c8442'],
-    shida: ['#82a24a', '#94ae52'], kusa: ['#7e9a4a', '#98a656'], ho: ['#7e9a4a', '#98a656'], clover: ['#5e7e3a', '#6c8a42'], ine: ['#88aa4a', '#9cb456'], ochiba: ['#7a6242', '#5e4c36']
+    shida: ['#82a24a', '#94ae52'], kusa: ['#7e9a4a', '#98a656'], ho: ['#7e9a4a', '#98a656'], clover: ['#5e7e3a', '#6c8a42'], ine: ['#88aa4a', '#9cb456'], ochiba: ['#7a6242', '#5e4c36'],
+    yomogi: ['#6e8a52', '#8a9a6a'], susuki: ['#7a9450', '#8a9a5a'], hasa: ['#a89a6a', '#98885a']
   },
   summer: {
     sugi: ['#2c4230', '#385036'], hinoki: ['#3a5838', '#466442'], konara: ['#4a6a2e', '#5a7636'], kaede: ['#4c6e30', '#5a7a38'], sakura: ['#466230', '#526e38'],
     akamatsu: ['#3c5634', '#486038'], take: ['#6a8c3a', '#7a9642'], shrub: ['#3a5630', '#466236'], kuzu: ['#46622e', '#526c34'], sasa: ['#4e6c34', '#5c783a'],
-    shida: ['#4c6e30', '#5a7a36'], kusa: ['#5a7a36', '#7a8c48'], ho: ['#5a7a36', '#7a8c48'], clover: ['#4c6e32', '#587a38'], ine: ['#4c7c2e', '#5c8836'], ochiba: ['#6a5a3a', '#5a4c34']
+    shida: ['#4c6e30', '#5a7a36'], kusa: ['#5a7a36', '#7a8c48'], ho: ['#5a7a36', '#7a8c48'], clover: ['#4c6e32', '#587a38'], ine: ['#4c7c2e', '#5c8836'], ochiba: ['#6a5a3a', '#5a4c34'],
+    yomogi: ['#56704a', '#788a62'], susuki: ['#5a7438', '#6e8044'], hasa: ['#a89a6a', '#98885a']
   },
   autumn: {
     sugi: ['#34482f', '#425034'], hinoki: ['#3e5838', '#4a6240'], konara: ['#a8823a', '#8c5a2a'], kaede: ['#c03a1c', '#dc8a2a'], sakura: ['#b4582a', '#cc8a3c'],
     akamatsu: ['#3e5634', '#4a6038'], take: ['#6a8a3a', '#7c9844'], shrub: ['#3e5832', '#6a4a2a'], kuzu: ['#948a40', '#a89048'], sasa: ['#567036', '#64783c'],
-    shida: ['#94823e', '#7a6a34'], kusa: ['#a89a5a', '#8c7c48'], ho: ['#a89a5a', '#8c7c48'], clover: ['#6a7442', '#7c7a46'], ine: ['#cca84a', '#b8943c'], ochiba: ['#a8602a', '#c88e36']
+    shida: ['#94823e', '#7a6a34'], kusa: ['#a89a5a', '#8c7c48'], ho: ['#a89a5a', '#8c7c48'], clover: ['#6a7442', '#7c7a46'], ine: ['#cca84a', '#b8943c'], ochiba: ['#a8602a', '#c88e36'],
+    yomogi: ['#7a7a52', '#8a8460'], susuki: ['#b0a070', '#c4b88c'], hasa: ['#c0a868', '#a89050']
   },
   winter: {
     sugi: ['#4a4a32', '#40482f'], hinoki: ['#4a5a3a', '#56603e'], konara: ['#6a5a4a', '#7a6a5a'], kaede: ['#5a4a42', '#6a5a50'], sakura: ['#5a4644', '#6a524e'],
     akamatsu: ['#4a5634', '#52603a'], take: ['#64803a', '#708a40'], shrub: ['#3a5230', '#465c34'], kuzu: ['#6a5440', '#7a6048'], sasa: ['#5a6c38', '#6a7440'],
-    shida: ['#7a6040', '#6a5038'], kusa: ['#9c8c66', '#8a7a58'], ho: ['#9c8c66', '#8a7a58'], clover: ['#6a6a48', '#5c6040'], ine: ['#9a8058', '#8a7050'], ochiba: ['#7a6248', '#6a5440']
+    shida: ['#7a6040', '#6a5038'], kusa: ['#9c8c66', '#8a7a58'], ho: ['#9c8c66', '#8a7a58'], clover: ['#6a6a48', '#5c6040'], ine: ['#9a8058', '#8a7050'], ochiba: ['#7a6248', '#6a5440'],
+    yomogi: ['#7a6a52', '#6a5c48'], susuki: ['#b4a684', '#a89878'], hasa: ['#9a8a66', '#8a7a58']
   }
 }
 /** Bark, by kind (sRGB): sugi red-brown, hinoki redder, oak grey, maple grey-green, cherry purplish with bands, pine grey to orange, bamboo green. */
-const BARK: Partial<Record<Kind, string>> = { sugi: '#6a4430', hinoki: '#74452e', konara: '#5e5a52', kaede: '#5a5c50', sakura: '#5a4440', akamatsu: '#6a5a50', take: '#6e8a44' }
+const BARK: Partial<Record<Kind, string>> = { sugi: '#574238', hinoki: '#74452e', konara: '#5e5a52', kaede: '#76786e', sakura: '#5e4844', akamatsu: '#6a5a50', take: '#6e8a44', hasa: '#6e5e4c' }
 
 // ---------------------------------------------------------------- the shader
 
@@ -819,7 +1246,7 @@ function forestMaterial (atlas: DataTexture, shared: Record<string, IUniform>) {
         float own = fract(vInst.a);
         // In winter the deciduous crowns are their twigs; in late autumn some already are.
         bool bare = (part == 1.0 || part == 5.0 || part == 8.0) && uBare > own * 0.85 + 0.08;
-        if (bare) cell = 7.0;
+        if (bare) cell = cell > 20.5 && cell < 23.5 ? 26.0 : 7.0;
         vec2 lu = part == 0.0 ? fract(vUv) : clamp(vUv, 0.004, 0.996);
         vec2 grid = vec2(${COLS}.0, ${ROWS}.0);
         vec2 auv = (vec2(mod(cell, grid.x), grid.y - 1.0 - floor(cell / grid.x)) + lu) / grid;
@@ -828,13 +1255,18 @@ function forestMaterial (atlas: DataTexture, shared: Record<string, IUniform>) {
         // Cut out: firmer as the mipmaps thin the edges, so a far crown keeps its body.
         float lod = log2(max(max(length(gx), length(gy)) * ${COLS * CS}.0, 1.0));
         float a = t.a * (1.0 + 0.45 * lod);
+        // A card seen nearly edge-on is let go, so no flat plane shows as a sliver.
+        if (part != 0.0) {
+          vec3 ng = normalize(cross(dFdx(vW), dFdy(vW)));
+          a *= smoothstep(0.05, 0.3, abs(dot(ng, normalize(cameraPosition - vW))));
+        }
         if (part != 0.0 && a < 0.5) discard;
         vec3 A = uPal[kind * 2]; vec3 B = uPal[kind * 2 + 1];
         float mk = clamp(t.b * 0.85 + (own - 0.5) * 0.7, 0.0, 1.0);
         vec3 col;
         float wrap = 0.55;
         if (part == 0.0) {
-          col = uBark[kind] * (0.4 + 1.0 * t.r);
+          col = uBark[kind] * (kind == 0 || kind == 1 ? 0.2 + 1.25 * t.r : 0.4 + 1.0 * t.r);
           // A red pine's bark goes orange toward the top.
           if (kind == 5) col = mix(col, vec3(0.42, 0.16, 0.06), smoothstep(0.45, 0.9, vInfo.z));
           wrap = 0.3;
@@ -852,7 +1284,7 @@ function forestMaterial (atlas: DataTexture, shared: Record<string, IUniform>) {
         vec3 v = normalize(cameraPosition - vW);
         float dist = length(cameraPosition - vW);
         float deep = vInfo.w;
-        float ao = mix(0.32, 1.0, smoothstep(-0.5, 0.8, vUp)) * (1.0 - 0.55 * deep);
+        float ao = mix(0.3, 1.0, smoothstep(-0.5, 0.8, vUp)) * (1.0 - 0.65 * deep);
         if (part == 3.0 || part == 4.0 || part == 7.0) ao = mix(0.55, 1.0, vInfo.z);
         // Snow on what faces up: the conifers' tiers, the bamboo; it buries the plants of the ground.
         float lie = 0.0;
@@ -883,7 +1315,9 @@ function forestMaterial (atlas: DataTexture, shared: Record<string, IUniform>) {
 
 /** At what distance a kind is drawn coarse (trees) or not at all (plants of the ground). */
 const NEAR: Partial<Record<Kind, number>> = { sugi: 70, hinoki: 70, konara: 70, kaede: 70, sakura: 70, akamatsu: 70, take: 60 }
-const HIDE: Partial<Record<Kind, number>> = { kusa: 55, ho: 50, clover: 40, shida: 60, ochiba: 45, sasa: 90, shrub: 150 }
+const HIDE: Partial<Record<Kind, number>> = { kusa: 55, ho: 50, clover: 40, shida: 60, ochiba: 45, sasa: 90, shrub: 150, yomogi: 45, susuki: 80, ine: 45 }
+/** The trees built limb by limb: only the nearest few, and only so near. */
+const CLOSE = 62; const MAX_CLOSE = 44
 
 export function buildForest (seed: number, wind: Wind, shade: LandShade, stands: Stand[]): Forest {
   const g = new Group()
@@ -910,6 +1344,11 @@ export function buildForest (seed: number, wind: Wind, shade: LandShade, stands:
     sugiFar: [conifer(seed + 19, { crownBase: 0.44, radius: 0.12, levels: 15, per: 4, cell: CELL.sugi, far: true, round: 0.95 })],
     hinoki: [0, 1].map(i => conifer(seed + 20 + i, { crownBase: 0.36, radius: 0.17, levels: 13, per: 5, cell: CELL.hinoki, far: false, round: 0.7 })),
     hinokiFar: [conifer(seed + 29, { crownBase: 0.36, radius: 0.17, levels: 13, per: 5, cell: CELL.hinoki, far: true, round: 0.7 })],
+    konaraClose: [0, 1, 2].map(i => broadleafNear(seed + 130 + i, HABIT.konara)),
+    kaedeClose: [0, 1].map(i => broadleafNear(seed + 135 + i, HABIT.kaede)),
+    sakuraClose: [0, 1].map(i => broadleafNear(seed + 138 + i, HABIT.sakura)),
+    sugiClose: [0, 1].map(i => coniferNear(seed + 140 + i, false)),
+    hinokiClose: [coniferNear(seed + 145, true)],
     konara: [0, 1].map(i => broadleaf(seed + 30 + i, { cell: CELL.oak, part: Part.Broad, fork: 0.36, spread: 0.3, clumps: 34, size: 0.1, far: false, bark: CELL.barkOak, stems: i + 1 })),
     konaraFar: [broadleaf(seed + 39, { cell: CELL.oak, part: Part.Broad, fork: 0.36, spread: 0.3, clumps: 34, size: 0.1, far: true, bark: CELL.barkOak, stems: 1 })],
     kaede: [broadleaf(seed + 40, { cell: CELL.maple, part: Part.Broad, fork: 0.26, spread: 0.42, clumps: 36, size: 0.11, far: false, bark: CELL.barkOak, stems: 2 })],
@@ -924,10 +1363,13 @@ export function buildForest (seed: number, wind: Wind, shade: LandShade, stands:
     kuzu: [curtain(seed + 85)],
     sasa: [tuft(CELL.sasa, Part.Herb, 3, 0, 0.5)],
     shida: [fern()],
-    kusa: [tuft(CELL.grass, Part.Herb, 3, 0.15, 0.5)],
-    ho: [tuft(CELL.seed, Part.Herb, 2, 0.1, 0.5)],
+    kusa: [tuftNear(seed + 150, CELL.grass, Part.Herb, 5, 0.35), tuftNear(seed + 151, CELL.grassFine, Part.Herb, 4, 0.6), tuftNear(seed + 152, CELL.grass, Part.Herb, 6, 0.22, 0.28)],
+    ho: [tuftNear(seed + 153, CELL.seed, Part.Herb, 3, 0.4), tuftNear(seed + 154, CELL.seed, Part.Herb, 4, 0.28, 0.28)],
     clover: [tuft(CELL.clover, Part.Herb, 2, 1.1, 0.5)],
-    ine: [riceRow()],
+    yomogi: [tuftNear(seed + 155, CELL.weed, Part.Herb, 3, 0.15, 0.4)],
+    susuki: [tuftNear(seed + 156, CELL.plume, Part.Herb, 4, 0.45, 0.45)],
+    ine: [hill(seed + 157), hill(seed + 158)],
+    hasa: [rack(seed + 159)],
     ochiba: [litterCard()]
   }
   let verts = 0; let indices = 0
@@ -947,13 +1389,13 @@ export function buildForest (seed: number, wind: Wind, shade: LandShade, stands:
   const m4 = new Matrix4(); const q = new Quaternion(); const qa = new Quaternion(); const p = new Vector3(); const sc = new Vector3(); const ax = new Vector3()
   const c4 = new Vector4()
   const ids: number[] = []
-  /** Each instance's shapes near and far (the same where it has one level), and its level now: 0 near, 1 far, 2 hidden. */
-  const lv: Array<{ near: number, far: number, level: number, x: number, z: number, h: number, s: Stand }> = []
+  /** Each instance's shapes close, near and far (the same where it has fewer levels), and its level now: 0 close, 1 near, 2 far, 3 hidden. */
+  const lv: Array<{ close: number, near: number, far: number, level: number, x: number, z: number, h: number, s: Stand, off: boolean }> = []
   const r = makeRng(seed + 5)
   const place = (s: Stand, id: number, hScale = 1) => {
     q.setFromAxisAngle(ax.set(0, 1, 0), s.yaw)
     if (s.lean) { qa.setFromAxisAngle(ax.set(Math.cos(s.yaw + 1), 0, Math.sin(s.yaw + 1)), s.lean); q.premultiply(qa) }
-    if (s.kind === 'ine') { sc.set(4, s.h * hScale, 1) } else { sc.set(s.h * (s.k ?? 1), s.h * hScale, s.h * (s.k ?? 1)) }
+    if (s.kind === 'ine') { sc.set(s.h, s.h * hScale, s.h) } else { sc.set(s.h * (s.k ?? 1), s.h * hScale, s.h * (s.k ?? 1)) }
     batch.setMatrixAt(id, m4.compose(p.set(s.x, s.y, s.z), q, sc))
   }
   for (const s of stands) {
@@ -961,15 +1403,19 @@ export function buildForest (seed: number, wind: Wind, shade: LandShade, stands:
     const farList = used[s.kind + 'Far']
     const near = list[Math.floor(hash3(Math.round(s.x * 3), Math.round(s.z * 3), 1, seed) * list.length)] as number
     const far = farList ? farList[0] as number : near
+    const closeList = used[s.kind + 'Close']
+    const close = closeList ? closeList[Math.floor(hash3(Math.round(s.x * 5), Math.round(s.z * 5), 2, seed) * closeList.length)] as number : near
     const id = batch.addInstance(far)
     ids.push(id)
     place(s, id)
     const own = clamp(hash3(Math.round(s.x * 7), Math.round(s.z * 7), 3, seed), 0, 0.98)
     const deep = s.deep ?? 0
     const j = 0.08
-    const tone = (1 - 0.4 * deep) * rand(r, 0.9, 1.08)
-    batch.setColorAt(id, c4.set(tone * (1 + rand(r, -j, j)), tone * (1 + rand(r, -j, j) * 0.6), tone * (1 + rand(r, -j, j)), KI[s.kind] + own))
-    lv.push({ near, far, level: 1, x: s.x, z: s.z, h: s.y + s.h * 0.5, s })
+    // Each tree its own tone, and patches of the wood lighter or darker, warmer or cooler, so it is not one mat from above.
+    const patch = noise3(s.x / 30, 1.7, s.z / 30, seed + 3); const warm = noise3(s.x / 22, 4.2, s.z / 22, seed + 4) * 0.08
+    const tone = (1 - 0.4 * deep) * rand(r, 0.88, 1.1) * (0.86 + 0.28 * (0.5 + 0.5 * patch))
+    batch.setColorAt(id, c4.set(tone * (1 + warm + rand(r, -j, j)), tone * (1 + rand(r, -j, j) * 0.6), tone * (1 - warm + rand(r, -j, j)), KI[s.kind] + own))
+    lv.push({ close, near, far, level: 2, x: s.x, z: s.z, h: s.y + s.h * 0.5, s, off: false })
   }
   g.add(batch)
 
@@ -998,19 +1444,34 @@ export function buildForest (seed: number, wind: Wind, shade: LandShade, stands:
 
   // Levels: near shapes close to the eye, coarse ones further, small plants not at all far off.
   const eye = new Vector3(); const last = new Vector3(1e9, 0, 0)
+  const dist = new Float32Array(lv.length)
+  const closeNow = new Set<number>()
+  let inside = false
   const relevel = (cam: Vector3) => {
     let changed = 0
+    // The nearest trees, built limb by limb; the rest as before.
+    const cand: number[] = []
     for (let i = 0; i < lv.length; i++) {
       const L = lv[i] as typeof lv[0]
-      const d = Math.hypot(L.x - cam.x, L.h - cam.y, L.z - cam.z)
+      const d = Math.hypot(L.x - cam.x, (L.h - cam.y) * 0.5, L.z - cam.z)
+      dist[i] = d
+      if (!inside && L.close !== L.near && d < CLOSE) { cand.push(i) }
+    }
+    cand.sort((a, b) => (dist[a] as number) - (dist[b] as number))
+    closeNow.clear()
+    for (let k = 0; k < Math.min(MAX_CLOSE, cand.length); k++) { closeNow.add(cand[k] as number) }
+    for (let i = 0; i < lv.length; i++) {
+      const L = lv[i] as typeof lv[0]
+      const d = dist[i] as number
       const kind = L.s.kind
       const nearAt = NEAR[kind]; const hideAt = HIDE[kind]
-      const level = hideAt !== undefined ? (d < hideAt ? 0 : 2) : nearAt !== undefined ? (d < nearAt ? 0 : 1) : 0
+      let level = hideAt !== undefined ? (d < hideAt ? 1 : 3) : nearAt !== undefined ? (closeNow.has(i) ? 0 : d < (inside ? nearAt * 0.6 : nearAt) ? 1 : 2) : 1
+      if (L.off || (inside && hideAt !== undefined)) { level = 3 }
       if (level === L.level) { continue }
       const id = ids[i] as number
-      if (level === 2) { batch.setVisibleAt(id, false) } else {
-        if (L.level === 2) { batch.setVisibleAt(id, true) }
-        batch.setGeometryIdAt(id, level === 0 ? L.near : L.far)
+      if (level === 3) { batch.setVisibleAt(id, false) } else {
+        if (L.level === 3) { batch.setVisibleAt(id, true) }
+        batch.setGeometryIdAt(id, level === 0 ? L.close : level === 1 ? L.near : L.far)
       }
       L.level = level
       changed++
@@ -1034,8 +1495,13 @@ export function buildForest (seed: number, wind: Wind, shade: LandShade, stands:
     u.uHeads.value = next === 'autumn' ? 1 : 0
     u.uTwig.value.set(next === 'winter' ? '#5e544c' : '#5a4e46')
     // The rice: seedlings in spring, standing in summer, heavy in autumn, stubble in winter.
+    // In autumn the top terrace is cut, its sheaves on the rack; the rack stands only then.
     const k = next === 'spring' ? 0.32 : next === 'summer' ? 1 : next === 'autumn' ? 0.95 : 0.14
-    lv.forEach((L, i) => { if (L.s.kind === 'ine') { place(L.s, ids[i] as number, k) } })
+    lv.forEach((L, i) => {
+      if (L.s.kind === 'ine') { place(L.s, ids[i] as number, next === 'autumn' && L.s.tag === 0 ? 0.14 : k) }
+      if (L.s.kind === 'hasa') { L.off = next !== 'autumn' }
+    })
+    last.set(1e9, 0, 0)
   }
   setSeason(season)
 
@@ -1043,8 +1509,9 @@ export function buildForest (seed: number, wind: Wind, shade: LandShade, stands:
     group: g,
     setSeason,
     setSnow (amount: number) { u.uSnow.value = amount },
-    update (camera: Camera) {
+    update (camera: Camera, indoors = false) {
       camera.getWorldPosition(eye)
+      if (indoors !== inside) { inside = indoors; last.set(1e9, 0, 0) }
       if (eye.distanceToSquared(last) < 9) { return }
       last.copy(eye)
       relevel(eye)

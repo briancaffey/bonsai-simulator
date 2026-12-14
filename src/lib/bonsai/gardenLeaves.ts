@@ -167,7 +167,7 @@ function paintMaple (cv: Canvas, r: Rng, aspect: number) {
       if (along < 0 || along > 1) { continue }
       const across = Math.abs(rr * Math.sin(da)) / len
       // Narrow, widest a third of the way out, drawn to a long point; toothed.
-      const w = 0.2 * Math.pow(Math.sin(Math.PI * Math.pow(along, 0.75)), 0.9) * (1 - cut * 0.2) * (1 + 0.14 * Math.sin(along * ser))
+      const w = 0.2 * Math.pow(Math.sin(Math.PI * Math.pow(along, 0.75)), 0.9) * (1 - cut * 0.2) * (1 + 0.06 * Math.sin(along * ser * 1.6) * smooth(0.2, 0.5, along))
       best = Math.max(best, (w - across) * len)
     }
     // The palm, where the lobes join.

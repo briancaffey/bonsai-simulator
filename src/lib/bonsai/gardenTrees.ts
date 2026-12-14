@@ -103,8 +103,9 @@ interface Walk {
  * the coping, and the crown is shaped by the house as a real one is.
  */
 const KEEP_OUT: Box3[] = [
-  // The house and every roof on it, with a hand's width to spare.
-  new Box3(new Vector3(-7.9, -9, -10.9), new Vector3(26.3, 12, 7.9)),
+  // The house's walls and verandas, with a hand's width to spare; and above the pents' height, every roof out to its eaves.
+  new Box3(new Vector3(-6.0, -9, -9.0), new Vector3(24.4, 12, 6.0)),
+  new Box3(new Vector3(-7.9, 3.2, -10.9), new Vector3(26.3, 12, 7.9)),
   // Walls, to the top of their copings: the dry garden's south and east, the divide to the pond garden, the pond garden's west and north.
   new Box3(new Vector3(-15.0, -9, -10.7), new Vector3(-13.1, 2.5, 21.5)),
   new Box3(new Vector3(-9.9, -9, -10.7), new Vector3(-4.7, 2.5, -8.8)),
@@ -254,15 +255,21 @@ function grow (kind: GardenKind, lean: Vector3, r: Rng): Grown {
   let h: Habit
   switch (kind) {
     case 'momiji': {
-      // A short trunk leaning out, parting low into three or four sinuous
-      // leaders that arch outward; the side branches spread in flat tiers
-      // and end in a fine brush of twigs.
+      // Iroha-momiji as a garden grows it: a short trunk leaning out over
+      // the water, parting low into three or four sinuous leaders that arch
+      // outward and down at their ends, so the crown is wider than tall; the
+      // branches are opposite, in pairs, and lay their shoots out in flat
+      // horizontal tiers with light between them; the last shoots are fine
+      // and zigzag from bud to bud. Bark smooth and grey-green with paler
+      // streaks on young wood, fissured grey at the foot, the root flare
+      // visible and mossy.
       h = {
         twig: 0.0036, pipe: 2.75, leafy: 3,
         levels: [
-          { every: 2, start: 0.1, angle: 1.15, ratio: 0.5, taper: 0.55, max: 0.85, min: 0.1, flat: 0.72, pair: true, seg: 0.06, walk: { up: -0.1, wander: 0.07 } },
-          { every: 2, start: 0.08, angle: 0.95, ratio: 0.55, taper: 0.6, max: 0.42, min: 0.05, flat: 0.82, pair: true, seg: 0.042, walk: { up: 0.05, wander: 0.09 } },
-          { every: 1, start: 0.15, angle: 0.8, ratio: 0.5, taper: 0.55, max: 0.16, min: 0.028, flat: 0.78, seg: 0.028, walk: { up: 0.15, wander: 0.11 } }
+          { every: 2, start: 0.1, angle: 1.15, ratio: 0.5, taper: 0.55, max: 0.85, min: 0.1, flat: 0.8, pair: true, seg: 0.06, walk: { up: -0.1, wander: 0.07 } },
+          { every: 2, start: 0.08, angle: 0.95, ratio: 0.55, taper: 0.6, max: 0.42, min: 0.05, flat: 0.86, pair: true, seg: 0.042, walk: { up: 0.04, wander: 0.09 } },
+          // The fine shoots zigzag from bud to bud.
+          { every: 1, start: 0.15, angle: 0.8, ratio: 0.5, taper: 0.55, max: 0.16, min: 0.028, flat: 0.8, pair: true, seg: 0.028, walk: { up: 0.12, wander: 0.11, kink: 0.22 } }
         ]
       }
       const trunk = trunkTo(root, lean.clone().multiplyScalar(1.1).add(UP), 0.62, 0.07, { up: 0.12, wander: 0.04 })
@@ -273,7 +280,7 @@ function grow (kind: GardenKind, lean: Vector3, r: Rng): Grown {
         // Leaders on the side it leans to reach furthest.
         const toward = Math.cos(a - a0) * 0.5 + 0.5
         const top = trunk[Math.max(0, trunk.length - 1 - (i % 3) * 2)] as TNode
-        const lead = walk(top, out(UP, a, rand(r, 0.7, 1.0) + toward * 0.2), rand(r, 1.4, 1.75) * (0.85 + toward * 0.3), 0.075, { up: -0.32, wander: 0.07 }, 1, r)
+        const lead = walk(top, out(UP, a, rand(r, 0.85, 1.1) + toward * 0.2), rand(r, 1.4, 1.75) * (0.85 + toward * 0.3), 0.075, { up: -0.3, wander: 0.07 }, 1, r)
         ramify(lead, 0, h, r)
       }
       ramify(trunk.slice(Math.floor(trunk.length * 0.5)), 1, h, r)
@@ -282,9 +289,16 @@ function grow (kind: GardenKind, lean: Vector3, r: Rng): Grown {
     }
     case 'matsu':
     case 'akamatsu': {
-      // A sinuous trunk with a strong lean that turns back toward the sky;
-      // a few long limbs out from it, bare to their ends, where the
-      // gardener's shears have kept the shoots as flat clouds.
+      // Niwaki pine (black pine, kuromatsu; red pine, akamatsu), as a
+      // garden keeps it: a sinuous trunk with a lean that turns back toward
+      // the sky; a few strong limbs held out nearly level, bare along their
+      // inner part so trunk and branch show between the pads; at their ends
+      // the shoots, thinned and pinched every year (midori-tsumi, momiage),
+      // make flat cloud pads, each a crowd of brushes of paired needles
+      // pointing up and out. Old cones sit behind the brushes. The black
+      // pine's bark is dark grey in deep plates to the top; the red pine's
+      // is grey and plated at the foot and red-orange, thin and flaking,
+      // above. The red pine is taller and lighter, its needles finer.
       const tall = kind === 'akamatsu'
       h = {
         twig: 0.0048, pipe: 2.45, leafy: 3,
@@ -316,12 +330,17 @@ function grow (kind: GardenKind, lean: Vector3, r: Rng): Grown {
       pipe(root, h.twig, h.pipe)
       // The red pine's bark turns from grey plates at the foot to thin red-orange flakes above; the black pine's stays dark grey, deeply plated.
       return tall
-        ? { root, twig: h.twig, height: MODEL, bark: 'pine', tint: '#8a7a72', red: '#a8664a', redFrom: 0.3 }
-        : { root, twig: h.twig, height: MODEL, bark: 'pine', tint: '#6e6a66', red: '#5a504a', redFrom: 2 }
+        ? { root, twig: h.twig, height: MODEL, bark: 'pine', tint: '#7a706a', red: '#946250', redFrom: 0.3 }
+        : { root, twig: h.twig, height: MODEL, bark: 'pine', tint: '#a09a94', red: '#5a504a', redFrom: 2 }
     }
     case 'ume': {
-      // An old plum: a stout trunk, split and leaning, its wood dark and
-      // angular, and the straight young whips that carry the flowers.
+      // Ume, an old garden plum: a stout trunk, split and leaning, its wood
+      // dark, rough and angular, turning sharply where it was cut back; the
+      // young whips (zuchi, water shoots) rising straight up from the old
+      // wood, green, carrying the flowers in late winter, sitting singly or
+      // in pairs right on the bare wood: five round petals, white or pale
+      // pink, and a ring of long stamens. Small round leaves after, with a
+      // drawn-out tip; green fruit in early summer.
       h = {
         twig: 0.004, pipe: 2.3, leafy: 3,
         levels: [
@@ -339,7 +358,7 @@ function grow (kind: GardenKind, lean: Vector3, r: Rng): Grown {
         ramify(lead, 0, h, r)
       }
       pipe(root, h.twig, h.pipe)
-      return { root, twig: h.twig, height: MODEL, bark: 'pine', tint: '#5a5250', red: '#3a3430', redFrom: 2 }
+      return { root, twig: h.twig, height: MODEL, bark: 'pine', tint: '#9a908c', red: '#3a3430', redFrom: 2 }
     }
     case 'kaki': {
       // An upright, open, rounded tree with a few strong limbs and zigzag twigs.
@@ -499,7 +518,7 @@ const DRESS: Record<Exclude<GardenKind, 'kaede'>, Record<Season, Dress>> = {
     spring: { spray: 'maple', hold: 'flat', colors: ['#9cc24e', '#b4c85a', '#a8c050', '#c07a44'], alt: '#b8563a', altK: 0.3, hue: 0.08, twig: '#7a3a2a', size: 0.15, per: 1, fill: 0.95 },
     summer: { spray: 'maple', hold: 'flat', colors: ['#3e7428', '#4a8030', '#386a26', '#548a34'], alt: '#5a8a2c', altK: 0.25, hue: 0.04, twig: '#5a5a30', size: 0.16, per: 1, fill: 1 },
     autumn: { spray: 'maple', hold: 'flat', colors: ['#c8241a', '#d8401a', '#b01c18', '#e06a1c', '#e89428'], alt: '#e8a830', altK: 0.35, hue: 0.12, twig: '#6a3428', size: 0.16, per: 1, fill: 0.8, litter: { tex: 'maple', colors: ['#c02814', '#d84a18', '#a82014', '#e07a20'], n: 900 } },
-    winter: twigs('#5a4038', '#7a3428', 0.15, { tex: 'maple', colors: ['#6a3a24', '#7a4a2c', '#5a3020'], n: 260 })
+    winter: twigs('#5a4038', '#4a2a24', 0.15, { tex: 'maple', colors: ['#6a3a24', '#7a4a2c', '#5a3020'], n: 260 })
   },
   // Kuromatsu, the black pine: needles in pairs, stiff, dark green, the
   // shoots' ends brushes pointing up and out; in spring the pale candles.
@@ -511,10 +530,10 @@ const DRESS: Record<Exclude<GardenKind, 'kaede'>, Record<Season, Dress>> = {
   },
   // Akamatsu, the red pine: finer, softer, brighter needles than the black pine's.
   akamatsu: {
-    spring: { spray: 'pine', hold: 'tuft', colors: ['#447036', '#547c3c', '#3c6430'], hue: 0.03, twig: '#7a4a32', accent: '#d0c49a', size: 0.07, per: 3, fill: 1, evergreen: true },
-    summer: { spray: 'pine', hold: 'tuft', colors: ['#3a6430', '#467034', '#345a2c'], hue: 0.03, twig: '#6a4030', accent: '#6a7a4a', size: 0.07, per: 3, fill: 1, evergreen: true, fruit: { n: 30, color: '#7a5a3a', size: 0.008, long: 1.3, cone: true } },
-    autumn: { spray: 'pine', hold: 'tuft', colors: ['#3a602e', '#467034', '#5a6a34'], alt: '#9a9040', altK: 0.08, hue: 0.03, twig: '#6a4030', accent: '#6a7a4a', size: 0.07, per: 3, fill: 1, evergreen: true, fruit: { n: 30, color: '#6a4a30', size: 0.008, long: 1.3, cone: true } },
-    winter: { spray: 'pine', hold: 'tuft', colors: ['#3a5a2e', '#466432'], hue: 0.03, twig: '#6a4030', accent: '#5a6a40', size: 0.07, per: 3, fill: 1, evergreen: true, fruit: { n: 24, color: '#6a4a30', size: 0.008, long: 1.3, cone: true } }
+    spring: { spray: 'pine', hold: 'tuft', colors: ['#447036', '#547c3c', '#3c6430'], hue: 0.03, twig: '#7a4a32', accent: '#d0c49a', size: 0.075, per: 5, fill: 1, evergreen: true },
+    summer: { spray: 'pine', hold: 'tuft', colors: ['#3a6430', '#467034', '#345a2c'], hue: 0.03, twig: '#6a4030', accent: '#6a7a4a', size: 0.075, per: 5, fill: 1, evergreen: true, fruit: { n: 30, color: '#7a5a3a', size: 0.008, long: 1.3, cone: true } },
+    autumn: { spray: 'pine', hold: 'tuft', colors: ['#3a602e', '#467034', '#5a6a34'], alt: '#9a9040', altK: 0.08, hue: 0.03, twig: '#6a4030', accent: '#6a7a4a', size: 0.075, per: 5, fill: 1, evergreen: true, fruit: { n: 30, color: '#6a4a30', size: 0.008, long: 1.3, cone: true } },
+    winter: { spray: 'pine', hold: 'tuft', colors: ['#3a5a2e', '#466432'], hue: 0.03, twig: '#6a4030', accent: '#5a6a40', size: 0.075, per: 5, fill: 1, evergreen: true, fruit: { n: 24, color: '#6a4a30', size: 0.008, long: 1.3, cone: true } }
   },
   // Ume. Late winter: white or pale pink five-petalled flowers sitting on
   // the bare wood, their long stamens in a ring; then small round leaves
@@ -680,10 +699,10 @@ vec3 gtSway (vec3 p) {
  * the maple is smooth but for its foot, the persimmon's blocky bark and the
  * plum's rough wood go all the way) and how strong.
  */
-const BARK_LOOK: Record<GardenKind, { streak: number, lichen: number, fissure: number, up: number, grey?: number }> = {
-  momiji: { streak: 0.45, lichen: 0.5, fissure: 0.8, up: 0.09, grey: 0.45 }, kaede: { streak: 0.45, lichen: 0.5, fissure: 0.8, up: 0.09, grey: 0.45 },
-  matsu: { streak: 0, lichen: 0.3, fissure: 0.5, up: 0.5 }, akamatsu: { streak: 0, lichen: 0.2, fissure: 0.6, up: 0.3 },
-  ume: { streak: 0, lichen: 0.8, fissure: 0.9, up: 0.6 }, kaki: { streak: 0, lichen: 0.4, fissure: 1, up: 0.7 },
+const BARK_LOOK: Record<GardenKind, { streak: number, lichen: number, fissure: number, up: number, grey?: number, dark?: number }> = {
+  momiji: { streak: 0.45, lichen: 0.5, fissure: 0.9, up: 0.22, grey: 0.45 }, kaede: { streak: 0.45, lichen: 0.5, fissure: 0.9, up: 0.22, grey: 0.45 },
+  matsu: { streak: 0, lichen: 0.3, fissure: 0.5, up: 0.5, dark: 0.62 }, akamatsu: { streak: 0, lichen: 0.2, fissure: 0.6, up: 0.3 },
+  ume: { streak: 0, lichen: 0.8, fissure: 0.9, up: 0.6, dark: 0.55 }, kaki: { streak: 0, lichen: 0.4, fissure: 1, up: 0.7 },
   keyaki: { streak: 0.2, lichen: 0.4, fissure: 0.3, up: 0.15 }, yamazakura: { streak: 0.35, lichen: 0.5, fissure: 0.4, up: 0.12 },
   konara: { streak: 0, lichen: 0.5, fissure: 0.9, up: 0.5 }, sugi: { streak: 0, lichen: 0.15, fissure: 0.7, up: 0.8 }, hinoki: { streak: 0, lichen: 0.15, fissure: 0.7, up: 0.8 }
 }
@@ -741,7 +760,9 @@ export function buildGardenTrees (assets: TreeAssets, plantings: GardenPlanting[
   let view: 'room' | 'out' | 'aerial' = 'out'
 
   // ---- the bark: the bonsai's bark and its shader, and what a tree in a garden has besides
-  const barkMat = (g: Grown, kind: GardenKind, u: Built['u']) => {
+  const barkMat = (g: Grown, kind: GardenKind, u: Built['u'], scale: number) => {
+    // The damp, mossy foot: the lowest half metre or so, whatever the tree's size.
+    const foot = 0.9 / scale
     const s = assets.surface(g.bark)
     const m = keep(new MeshStandardMaterial({ map: s.map, normalMap: s.normalMap, roughness: s.roughness, color: g.tint }))
     m.normalScale = new Vector2(1.5, 1.5)
@@ -750,18 +771,20 @@ export function buildGardenTrees (assets: TreeAssets, plantings: GardenPlanting[
     const look = BARK_LOOK[kind]
     m.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
       barkShader(shader)
-      Object.assign(shader.uniforms, { uTime: wind.uTime, uBreeze: wind.uBreeze, uTreeSnow, uSky, ...u, uRed: { value: red }, uStreak: { value: look.streak }, uLichen: { value: look.lichen }, uFissure: { value: look.fissure }, uFissUp: { value: look.up * MODEL }, uGrey: { value: look.grey ?? 0 } })
+      Object.assign(shader.uniforms, { uTime: wind.uTime, uBreeze: wind.uBreeze, uTreeSnow, uSky, ...u, uRed: { value: red }, uStreak: { value: look.streak }, uLichen: { value: look.lichen }, uFissure: { value: look.fissure }, uFissUp: { value: look.up * MODEL }, uGrey: { value: look.grey ?? 0 }, uFoot: { value: foot }, uDark: { value: look.dark ?? 1 } })
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nattribute float aLeafOcc;\nattribute float aRed;\nattribute float aBend;\nvarying float vLeafOcc;\nvarying float vRed;\nvarying vec3 vUpW;\n' + SWAY_GLSL)
         // The trunk hardly moves; the limbs more; the twigs go with the leaves.
         .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed += gtSway(transformed) * aBend;\nvLeafOcc = aLeafOcc;\nvRed = aRed;\nvUpW = normalize(mat3(modelMatrix) * objectNormal);')
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform float uTreeSnow;\nuniform float uLeafOcc;\nuniform float uSky;\nuniform vec3 uRed;\nuniform float uStreak;\nuniform float uLichen;\nuniform float uFissure;\nuniform float uFissUp;\nuniform float uGrey;\nvarying float vLeafOcc;\nvarying float vRed;\nvarying vec3 vUpW;')
+        .replace('#include <common>', '#include <common>\nuniform float uTreeSnow;\nuniform float uLeafOcc;\nuniform float uSky;\nuniform vec3 uRed;\nuniform float uStreak;\nuniform float uLichen;\nuniform float uFissure;\nuniform float uFissUp;\nuniform float uGrey;\nuniform float uFoot;\nuniform float uDark;\nvarying float vLeafOcc;\nvarying float vRed;\nvarying vec3 vUpW;')
         .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, uRed * (0.45 + 0.9 * dot(diffuseColor.rgb, vec3(0.5))), vRed * 0.85);')
         .replace('#include <emissivemap_fragment>', [
           '#include <emissivemap_fragment>',
           '{',
           '  vec3 nW = normalize(vUpW);',
+          // Dark barks are darkened here, after the bonsai's shader, which reads dark bark as wet and greens it.
+          '  diffuseColor.rgb *= uDark;',
           // Pale striations along the young wood (the maple's grey-green, the cherry's bands are across, but read alike at a distance).
           '  float stri = smoothstep(0.55, 0.85, woodNoise(vec3(vWood.x * 160.0, vWood.y * 7.0, vWood.z * 160.0)));',
           '  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.4 + 0.025, stri * uStreak * (1.0 - smoothstep(0.0, 0.5, vMoss)));',
@@ -770,18 +793,18 @@ export function buildGardenTrees (assets: TreeAssets, plantings: GardenPlanting[
           '  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.15, 1.22, 1.05) + vec3(0.03, 0.04, 0.02), lich * uLichen * 0.6 * smoothstep(0.2, 0.9, vLeafOcc + vMoss));',
           // Fissures: the bark of the lower trunk split into long ridges and plates, darker in the cracks.
           '  float fz = (1.0 - smoothstep(uFissUp * 0.3, uFissUp, vWood.y)) * uFissure;',
-          '  float fn = woodNoise(vec3(vWood.x * 90.0, vWood.y * 9.0, vWood.z * 90.0)) * 0.7 + woodNoise(vec3(vWood.x * 210.0, vWood.y * 30.0, vWood.z * 210.0)) * 0.3;',
-          '  float crack = 1.0 - smoothstep(0.0, 0.07, abs(fn - 0.5));',
-          '  diffuseColor.rgb *= 1.0 - fz * (0.6 * crack - 0.15 * smoothstep(0.55, 0.8, fn));',
+          '  float fn = woodNoise(vec3(vWood.x * 120.0, vWood.y * 5.0, vWood.z * 120.0)) * 0.75 + woodNoise(vec3(vWood.x * 300.0, vWood.y * 24.0, vWood.z * 300.0)) * 0.25;',
+          '  float crack = 1.0 - smoothstep(0.0, 0.045, abs(fn - 0.5));',
+          '  diffuseColor.rgb *= 1.0 - fz * (0.38 * crack - 0.1 * smoothstep(0.55, 0.8, fn));',
           // Grey, as old bark is under its weathering: the tint alone leaves it too green.
           '  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.33))), uGrey);',
           // Damp at the foot, most on the north (+x), which the sun never dries; moss climbs out of the ground there.
-          '  float foot = 1.0 - smoothstep(0.0, 0.3, vWood.y);',
+          '  float foot = 1.0 - smoothstep(0.0, uFoot, vWood.y);',
           '  float north = smoothstep(-0.35, 0.85, nW.x);',
           '  float mn = woodNoise(vWood * 60.0) * 0.6 + woodNoise(vWood * 170.0) * 0.4;',
-          '  float mk = foot * (0.3 + 0.7 * north) * smoothstep(0.4, 0.62, mn + foot * 0.3);',
-          '  diffuseColor.rgb *= 1.0 - 0.28 * foot * (0.4 + 0.6 * north);',
-          '  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.19, 0.28, 0.08) * (0.7 + 0.7 * mn), mk * 0.9);',
+          '  float mk = foot * foot * north * smoothstep(0.5, 0.64, mn);',
+          '  diffuseColor.rgb *= 1.0 - 0.2 * foot * (0.4 + 0.6 * north);',
+          '  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.17, 0.2, 0.09) * (0.75 + 0.5 * mn), mk * 0.7);',
           '}',
           // Under a full crown the wood is in the leaves' shade.
           'diffuseColor.rgb *= mix(1.0, vLeafOcc, uLeafOcc);',
@@ -935,7 +958,7 @@ export function buildGardenTrees (assets: TreeAssets, plantings: GardenPlanting[
     blocked = () => false
     g.userData.info = p.info ?? p.kind
     const u = { uPhase: { value: r() * TAU }, uSwayAmp: { value: 0.022 }, uLeafOcc: { value: 1 }, uLodScale: { value: 1 } }
-    const mat = barkMat(gr, p.kind, u)
+    const mat = barkMat(gr, p.kind, u, scale)
 
     // The leafy nodes, and the light in the crown round them.
     const nodes = subtree(gr.root)
@@ -967,6 +990,9 @@ export function buildGardenTrees (assets: TreeAssets, plantings: GardenPlanting[
       w.geometry.setAttribute('aLeafOcc', new BufferAttribute(occ, 1))
       w.geometry.setAttribute('aRed', new BufferAttribute(red, 1))
       w.geometry.setAttribute('aBend', new BufferAttribute(bend, 1))
+      // The bonsai's moss is for a tree in a pot, watered daily; out here the bark's own foot (above) carries it, so calm it.
+      const moss = w.geometry.getAttribute('aMoss') as BufferAttribute | undefined
+      if (moss) { for (let i = 0; i < moss.count; i++) { moss.setX(i, moss.getX(i) * 0.3) } }
       return keep(w.geometry)
     }
     const full = skin(gr.root, gr.bark)

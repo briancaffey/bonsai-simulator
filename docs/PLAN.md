@@ -173,10 +173,17 @@ moved; splashes only on walkable floors; the far rain veil is light.
 
 ### 8. Trees and plants
 
-Garden trees to the bonsai's standard at arm's length: bark, branch
-collars, twigs, leaves with thickness and light through them. The far
-forest as trees, not cones: trunks at the edge, layered crowns, colour
-that varies. Moss, ferns, iris, azalea and bamboo redone from life.
+The gardens' ground, stones and small plants have landed (`garden.ts`,
+`groundCover.ts`, `gardenPlants.ts`, `westPlanting.ts`): moss, gravel and
+raked sand in one sheet, worn stepping slabs, a fitted wall footing,
+leafy azaleas, ferns, iris, litter by season. Left of it: slabs and the
+bridge near white at noon; the footing a little like brick; the dry
+garden's moss darker than the pond's; the pond's own shore stones
+faceted.
+
+Being built now: garden trees to the bonsai's standard at arm's length
+(bark, branch collars, twigs, leaves with thickness and light through
+them), and the far forest as trees, not cones (with branch 9).
 
 ### 9. Tighter land, the road, the yard
 

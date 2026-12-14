@@ -11,7 +11,7 @@
 
 import {
   Group, Mesh, Points, BufferGeometry, Float32BufferAttribute, BufferAttribute, ExtrudeGeometry, CylinderGeometry, LatheGeometry, CircleGeometry, Shape,
-  MeshStandardMaterial, MeshLambertMaterial, ShaderMaterial, Color, Vector2, Vector3, Matrix4, Matrix3, Quaternion, Euler, NormalBlending, type Material, type Camera
+  MeshStandardMaterial, MeshLambertMaterial, ShaderMaterial, Color, Vector2, Vector3, Matrix4, Matrix3, Quaternion, Euler, NormalBlending, type Material, type Camera, type WebGLProgramParametersWithUniforms
 } from 'three'
 import { makeRng, lerp, smooth } from './rng'
 import { woodSurface, plasterSurface } from './textures'
@@ -120,8 +120,72 @@ const valleyX = (z: number): [number, number] | null => {
 const valleyZ = (x: number) => root(z => mainE(x, z) - (x < WR.ridgeX ? wingS(x, z) : wingN(x, z)), -ROOF.w - 1, 0.5) ?? 0
 /** Where the wing's ridge meets the main slope. */
 const RIDGE_JOIN = root(z => mainE(WR.ridgeX, z) - seatW(WR.w, WR.ridgeX, z), -ROOF.w, 0) ?? WING_ROOF.ridge.z1
-/** The open channel of copper left either side of a valley's line, along the courses. */
-const VALLEY_GAP = 0.11
+/**
+ * The valleys in plan, foot to top (`VALLEY_N` points each): the copper
+ * trough is laid along them, and the tiles either side are cut on them.
+ */
+const VALLEY_N = 24
+const VALLEY_LINES: Array<Array<[number, number]>> = [-1, 1].map(side => Array.from({ length: VALLEY_N + 1 }, (_, i) => {
+  const x = lerp(side < 0 ? WR.x0 : WR.x1, WR.ridgeX, i / VALLEY_N)
+  return [x, i === VALLEY_N ? RIDGE_JOIN : valleyZ(x)] as [number, number]
+}))
+/**
+ * The open channel of copper left either side of a valley's line, square to
+ * it in plan: the tiles are cut on a line this far off it (as a roofer
+ * snaps a chalk line and cuts each tile on it), and the copper's turned-up
+ * edges stand just inside their cut ends. About 7 cm.
+ */
+const VALLEY_GAP = 0.17
+/** How far past the valley's line the courses are laid, to be cut back to it. */
+const VALLEY_OVER = 0.9
+/**
+ * Cut the tiles on the valleys' lines, in the tile shader: a tile of the main
+ * slope (its own up leaning to -z) keeps what lies up the main slope from its
+ * valley's line, a tile of the wing's slopes what lies on the wing's side,
+ * each `VALLEY_GAP` clear of the line, as far as the courses were laid past
+ * it. Ridge pieces, which face up, are left whole, as is everything away
+ * from the valleys.
+ */
+function valleyCut (shader: WebGLProgramParametersWithUniforms) {
+  const v2 = (p: [number, number]) => `vec2(${p[0].toFixed(4)}, ${p[1].toFixed(4)})`
+  const [S, N] = VALLEY_LINES as [Array<[number, number]>, Array<[number, number]>]
+  const top = Math.max(...VALLEY_LINES.flat().map(p => p[1])) + 0.3
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nvarying vec3 vVcW;\nvarying vec2 vVcN;')
+    .replace('#include <project_vertex>', [
+      '#include <project_vertex>',
+      '#ifdef USE_INSTANCING',
+      '  vVcW = ( modelMatrix * instanceMatrix * vec4( transformed, 1.0 ) ).xyz;',
+      '  vVcN = normalize( ( modelMatrix * instanceMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz ).xz;',
+      '#else',
+      '  vVcW = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz; vVcN = vec2( 0.0 );',
+      '#endif'
+    ].join('\n'))
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', `#include <common>
+varying vec3 vVcW;
+varying vec2 vVcN;
+const vec2 VALLEY_S[${VALLEY_N + 1}] = vec2[${VALLEY_N + 1}](${S.map(v2).join(', ')});
+const vec2 VALLEY_N[${VALLEY_N + 1}] = vec2[${VALLEY_N + 1}](${N.map(v2).join(', ')});
+// How far a point in plan lies off a valley's line, square to it: + up the main slope (+z), - on the wing's side.
+float valleyOff (vec2 L[${VALLEY_N + 1}], vec2 p) {
+  for (int i = 0; i < ${VALLEY_N}; i++) {
+    vec2 a = L[i]; vec2 b = L[i + 1];
+    if ((p.x - a.x) * (p.x - b.x) <= 0.0 && abs(b.x - a.x) > 1e-5) {
+      float s = (b.y - a.y) / (b.x - a.x);
+      return (p.y - (a.y + s * (p.x - a.x))) / sqrt(1.0 + s * s);
+    }
+  }
+  return 1e3;
+}`)
+    .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+  if (vVcW.y > 4.5 && vVcW.x > ${WR.x0.toFixed(3)} && vVcW.x < ${WR.x1.toFixed(3)} && vVcW.z < ${top.toFixed(3)} && vVcW.z > ${(-ROOF.w - 1).toFixed(3)} && dot(vVcN, vVcN) > 0.04) {
+    float off = vVcW.x < ${WR.ridgeX.toFixed(3)} ? valleyOff(VALLEY_S, vVcW.xz) : valleyOff(VALLEY_N, vVcW.xz);
+    bool mainSlope = vVcN.y < -abs(vVcN.x);
+    // (The main roof's hipped end faces as the wing's north slope does, but lies well up the main slope from the valley.)
+    if (mainSlope ? off < ${VALLEY_GAP.toFixed(3)} : off > ${(-VALLEY_GAP).toFixed(3)} && off < ${(VALLEY_OVER + 0.7).toFixed(3)}) { discard; }
+  }`)
+}
 /** The kitchen's smoke vent rides the ridge. */
 /** How far in from the eave's corner a hip's ridge stops. */
 const HIP_END = 0.3
@@ -311,6 +375,7 @@ export function buildHouseShell (seed: number, wind: Wind, shade: LandShade): Ho
   // ------------------------------------------------------------ the tiles
   const land = (s: Parameters<LandShade['apply']>[0]) => shade.apply(s)
   const tileMat = keep(tileMaterial(land)); const woodMat = keep(woodMaterial(land))
+  hook(tileMat, valleyCut, 'valley')
   const field = new TileField(tileMat, woodMat)
   const shadow = new ShadowShell()
 
@@ -328,11 +393,15 @@ export function buildHouseShell (seed: number, wind: Wind, shade: LandShade): Ho
     laySlope(field, {
       at: (u, v, out) => { const rr = v * COS; const z = sz * (W - rr); return out.set(u, seat(rr, u, z), z) },
       range,
+      // Each course runs on past the valleys' lines to whole tiles, and the shader cuts it back to them (valleyCut).
       ranges: sz > 0 ? undefined : (v) => {
         const [lo, hi] = range(v)
         const cut = valleyX(-(W - v * COS))
         if (!cut) { return [[lo, hi]] }
-        return [[lo, Math.min(hi, cut[0] - VALLEY_GAP)], [Math.max(lo, cut[1] + VALLEY_GAP), hi]]
+        const p = (vergeX[1] - vergeX[0]) / upperCols
+        const a = Math.min(hi, vergeX[0] + Math.ceil((cut[0] + VALLEY_OVER - vergeX[0]) / p) * p)
+        const b = Math.max(lo, vergeX[0] + Math.floor((cut[1] - VALLEY_OVER - vergeX[0]) / p) * p)
+        return a >= b ? [[lo, hi]] : [[lo, a], [b, hi]]
       },
       vTop: W / COS, u0: vergeX[0], pitch: (vergeX[1] - vergeX[0]) / upperCols,
       verge: [true, true], vergeFrom: DD / COS,
@@ -344,7 +413,7 @@ export function buildHouseShell (seed: number, wind: Wind, shade: LandShade): Ho
     const ex = side < 0 ? WR.x0 : WR.x1
     laySlope(field, {
       at: (u, v, out) => { const rr = v * COSW; const x = ex - side * rr; return out.set(x, seatW(rr, x, u), u) },
-      range: (v) => { const rr = v * COSW; return [WR.ze + rr, valleyZ(ex - side * rr) - VALLEY_GAP * 1.2] },
+      range: (v) => { const rr = v * COSW; return [WR.ze + rr, WR.ze + Math.ceil((valleyZ(ex - side * rr) + VALLEY_OVER - WR.ze) / TILE.pitch) * TILE.pitch] },
       vTop: WR.w / COSW, u0: WR.ze, pitch: TILE.pitch,
       seed: seed + (side < 0 ? 5 : 6), mossReach: 1.4, damp: side > 0 ? 0.25 : 0
     })
@@ -421,28 +490,37 @@ export function buildHouseShell (seed: number, wind: Wind, shade: LandShade): Ho
   {
     copperM.mark('tanidoi')
     const c = new Color()
-    for (const side of [-1, 1]) {
-      const n = 24
+    // Across it, square to its line: [how far off the line, how far over the slope there]. Under the tiles' cut ends, a
+    // turned-up edge (立ち上がり) that keeps water off the tiles' undersides; between the two, the flat channel.
+    const ACROSS: Array<[number, number]> = [[-0.42, -0.04], [-VALLEY_GAP + 0.035, 0.035], [-VALLEY_GAP + 0.06, 0.0], [0, -0.02], [VALLEY_GAP - 0.06, 0.0], [VALLEY_GAP - 0.035, 0.035], [0.42, -0.04]]
+    for (const [si, side] of [-1, 1].entries()) {
+      const n = VALLEY_N
+      const L = VALLEY_LINES[si] as Array<[number, number]>
       const rows: number[][] = []
       for (let i = 0; i <= n; i++) {
         const t = i / n
-        const x = side < 0 ? lerp(WR.x0, WR.ridgeX, t) : lerp(WR.x1, WR.ridgeX, t)
-        const z = i === n ? RIDGE_JOIN : valleyZ(x)
-        const y = mainE(x, z)
-        // Across the valley: up the main slope (west) and up the wing's (toward the ridge).
-        const wx = x - side * 0.36
-        const pts = [V3(x, mainE(x, z + 0.36) + 0.025, z + 0.36), V3(x, y - 0.02, z), V3(wx, (side < 0 ? wingS(wx, z) : wingN(wx, z)) + 0.025, z)]
+        const [x, z] = L[i] as [number, number]
+        const [xa, za] = L[Math.max(0, i - 1)] as [number, number]; const [xb, zb] = L[Math.min(n, i + 1)] as [number, number]
+        // Square to the line in plan, toward the main slope (+z).
+        const d = V3(xb - xa, 0, zb - za).normalize(); const perp = V3(-d.z, 0, d.x)
+        if (perp.z < 0) { perp.negate() }
         const row: number[] = []
-        pts.forEach((p, k) => {
-          patina(c, p, i * 0.7 + side, k === 1 ? 0.1 : 0.7, k === 1 ? 0.9 : 0.4)
+        ACROSS.forEach(([o, lift], k) => {
+          const px = x + perp.x * o; const pz = z + perp.z * o
+          // Up the main slope on its side, up the wing's on the other; the channel follows the lower of the two.
+          const sy = o > 0 ? mainE(px, pz) : side < 0 ? wingS(px, pz) : wingN(px, pz)
+          const p = V3(px, Math.min(sy, mainE(px, pz), side < 0 ? wingS(px, pz) : wingN(px, pz)) + lift, pz)
+          if (Math.abs(o) > 0.3) { p.y = sy + lift }
+          patina(c, p, i * 0.7 + side, Math.abs(o) < VALLEY_GAP ? 0.1 : 0.7, Math.abs(o) < VALLEY_GAP - 0.05 ? 0.9 : 0.45)
+          if (Math.abs(Math.abs(o) - VALLEY_GAP + 0.035) < 1e-3) { c.multiplyScalar(1.12) }
           copperM.rgb = [c.r, c.g, c.b]
-          row.push(copperM.vert(p, V3(0, 1, 0), k, t * 8))
+          row.push(copperM.vert(p, V3(0, 1, 0), k / 2, t * 8))
         })
         rows.push(row)
       }
       for (let i = 0; i < n; i++) {
         const a = rows[i] as number[]; const b = rows[i + 1] as number[]
-        for (let k = 0; k < 2; k++) {
+        for (let k = 0; k < ACROSS.length - 1; k++) {
           const p = a[k] as number; const q = a[k + 1] as number; const r2 = b[k] as number; const s2 = b[k + 1] as number
           copperM.upTri(p, q, r2); copperM.upTri(q, s2, r2)
         }

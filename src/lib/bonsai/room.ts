@@ -9,11 +9,11 @@
 
 import {
   Group, Mesh, InstancedMesh, BoxGeometry, PlaneGeometry, CircleGeometry, CylinderGeometry, TorusGeometry, SphereGeometry, ShapeGeometry,
-  Shape, Path, MeshStandardMaterial, MeshPhysicalMaterial, MeshBasicMaterial, PointsMaterial, Points, BufferGeometry, Float32BufferAttribute,
+  Shape, Path, ExtrudeGeometry, MeshStandardMaterial, MeshPhysicalMaterial, MeshBasicMaterial, PointsMaterial, Points, BufferGeometry, Float32BufferAttribute,
   DirectionalLight, HemisphereLight, PointLight, WebGLRenderTarget, DepthTexture, RedFormat, UnsignedShortType, DepthFormat, LessEqualCompare, LinearFilter, Color, Vector2, Vector3, Matrix4, Quaternion, Euler, DoubleSide, AdditiveBlending,
   type Material, type Texture, type Object3D, type Box3
 } from 'three'
-import { makeRng, rand, lerp, smooth } from './rng'
+import { makeRng, rand, lerp, smooth, noise3, type Rng } from './rng'
 import {
   woodSurface, scrollTexture, fusumaTexture, FUSUMA_PLAIN, weaveSurface,
   blobTexture, beamTexture, type Surface
@@ -23,7 +23,7 @@ import {
   leafShadowTexture, bookCoverTexture, pageEdgeTexture, bellPaintTexture, tanzakuTexture
 } from './roomTextures'
 import {
-  woodBox, merge, at, uvMap, tube, lathe, tableLeg, apron, cushion, kyusu, teacup, saucer, tray, vase, branch, blossom, leaf, book,
+  woodBox, merge, at, uvMap, tube, lathe, tableLeg, apron, cushion, kyusu, teacup, saucer, tray, branch, blossom, leaf, book, surface as sheet, tint, type Bud,
   type Part, type WoodOpts
 } from './roomParts'
 import { Fabric, eased, panel, linedPanel, barLines, plasterBox, rail, tatami as tatamiShape, type Shade } from './roomFabric'
@@ -951,95 +951,32 @@ export function buildRoom (seed: number, wind: Wind): Room {
   }
   ghost(add(scroll, new PlaneGeometry(1.5, 3.2), shadeMat('rect', 0.42), 0.05, -0.06, -0.006, { receive: false })).renderOrder = 1
 
-  // Flowers in the alcove: a glazed vase, and a branch whose twigs carry
-  // what the season gives them.
+  // The alcove's display (床飾り), changed with the season: a few stems or a small planting, set off to one side of the
+  // scroll so that the two are seen together and neither covers the other. Spring, a flowering quince in an ash-glazed
+  // stoneware jar of the Iga kind; summer, a planting of grass and a fern on a moss mound, on a slab of old wood; autumn,
+  // a persimmon branch, its last leaves turned and its fruit hanging, in an unglazed Bizen jar; winter, a camellia with one
+  // red flower and a bud, in a length of bamboo cut as a vase (竹筒), as the tea masters do. Each is at most three draws:
+  // the vessel, the wood, and the leaves and flowers. A tree set in the alcove takes its place.
   const flowers = part('vase', alcove)
   flowers.position.set(-1.35, FLOOR + 0.2, -HALF + 0.5)
-  const vaseMat = keep(new MeshPhysicalMaterial({
-    map: keep(glazeTexture(seed + 51, ['#1d2c40', '#2f4a5e'], '#b9cfd0', '#7a5a44')), roughness: 0.24, clearcoat: 1, clearcoatRoughness: 0.08, normalMap: speckle.normalMap, normalScale: new Vector2(0.1, 0.1), envMapIntensity: 1.3
-  }))
-  add(flowers, vase(), vaseMat, 0, 0, 0, { cast: true })
   shade(-1.35, FLOOR + 0.205, -HALF + 0.5, 0.5, 0.5, 0.6, 'round')
-  const sprig = branch(makeRng(seed + 52))
-  {
-    // Shuffled, so that whatever share of the nodes a season dresses is spread over the whole branch.
-    const sr = makeRng(seed + 55)
-    for (let i = sprig.buds.length - 1; i > 0; i--) {
-      const j = Math.floor(sr() * (i + 1)); const t = sprig.buds[i] as typeof sprig.buds[number]
-      sprig.buds[i] = sprig.buds[j] as typeof sprig.buds[number]; sprig.buds[j] = t
-    }
-  }
   const twigMat = keep(new MeshStandardMaterial({ color: '#5a4030', map: speckle.map, normalMap: speckle.normalMap, roughness: 0.85 }))
-  add(flowers, sprig.wood, twigMat, 0, 0, 0, { cast: true })
-  const petalMat = keep(new MeshStandardMaterial({ vertexColors: true, roughness: 0.75, side: DoubleSide, emissive: new Color('#ffd0dc'), emissiveIntensity: 0.06 }))
-  const leafMat = keep(new MeshStandardMaterial({ vertexColors: true, roughness: 0.6, side: DoubleSide }))
-  const berryMat = keep(new MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.25, clearcoat: 0.8 }))
-  const budMat = keep(new MeshStandardMaterial({ color: '#ffffff', roughness: 0.7 }))
-  const ballGeo = keep(new SphereGeometry(1, 10, 7))
-  const nBuds = sprig.buds.length
-  const blooms = keep(new InstancedMesh(keep(blossom(0.034)), petalMat, nBuds))
-  const budsMesh = keep(new InstancedMesh(ballGeo, budMat, nBuds))
-  const leaves = keep(new InstancedMesh(keep(leaf(0.088)), leafMat, nBuds))
-  const berries = keep(new InstancedMesh(ballGeo, berryMat, nBuds * 3))
-  for (const m of [blooms, budsMesh, leaves, berries]) { m.castShadow = false; m.receiveShadow = false; flowers.add(m) }
-  {
-    const q = new Quaternion(); const spin = new Quaternion(); const m = new Matrix4(); const s = new Vector3(); const up = new Vector3(0, 1, 0); const fwd = new Vector3(0, 0, 1)
-    const br = makeRng(seed + 53)
-    let nb = 0; let nu = 0; let nl = 0; let ne = 0
-    const c = new Color()
-    for (const b of sprig.buds) {
-      // Spring: most nodes open, the rest still in bud.
-      if (b.k < 0.62) {
-        q.setFromUnitVectors(up, b.d).multiply(spin.setFromAxisAngle(up, br() * 6.28))
-        const k = rand(br, 0.75, 1.15)
-        blooms.setMatrixAt(nb, m.compose(b.p, q, s.set(k, k, k)))
-        blooms.setColorAt(nb++, c.setHSL(0.95, 0.6, rand(br, 0.86, 0.97)))
-      } else {
-        q.setFromUnitVectors(up, b.d)
-        const k = rand(br, 0.009, 0.014)
-        budsMesh.setMatrixAt(nu, m.compose(b.p.clone().addScaledVector(b.d, k), q, s.set(k, k * 1.5, k)))
-        budsMesh.setColorAt(nu++, c.setHSL(0.94, 0.55, rand(br, 0.55, 0.75)))
-      }
-      // Leaves: one at each node, turned to face up and outward.
-      q.setFromUnitVectors(fwd, b.d.clone().multiplyScalar(0.7).addScaledVector(b.side, 0.6).add(new Vector3(0, -0.15, 0)).normalize()).multiply(spin.setFromAxisAngle(fwd, rand(br, -0.7, 0.7)))
-      const k = rand(br, 0.65, 1.1)
-      leaves.setMatrixAt(nl++, m.compose(b.p, q, s.set(k, k, k)))
-      // Berries: in twos and threes at some of the nodes.
-      if (b.k > 0.35) {
-        const n = 1 + Math.floor(br() * 3)
-        for (let i = 0; i < n; i++) {
-          const k2 = rand(br, 0.014, 0.019)
-          berries.setMatrixAt(ne++, m.compose(b.p.clone().addScaledVector(b.side, k2 * 0.9).add(new Vector3(rand(br, -0.02, 0.02), rand(br, -0.022, 0.012), rand(br, -0.02, 0.02))), q, s.set(k2, k2, k2)))
-        }
-      }
-    }
-    blooms.count = nb; budsMesh.count = nu; leaves.count = nl; berries.count = ne
+  const shows = alcoveDisplays(seed)
+  const displays = {} as Record<Season, Group>
+  for (const season of ['spring', 'summer', 'autumn', 'winter'] as const) {
+    const d = shows[season]
+    const x = new Group(); x.position.set(d.at[0], 0, d.at[1]); x.rotation.y = d.at[2]
+    const v = d.vessel
+    add(x, v.geo, keep(new MeshPhysicalMaterial({ vertexColors: true, roughness: v.rough, clearcoat: v.coat, clearcoatRoughness: 0.25, normalMap: speckle.normalMap, normalScale: new Vector2(v.bump, v.bump) })), 0, 0, 0, { cast: true })
+    if (d.wood) { add(x, d.wood, twigMat, 0, 0, 0, { cast: true }) }
+    const l = d.leaves
+    const lm = add(x, l.geo, keep(new MeshPhysicalMaterial({ vertexColors: true, roughness: l.rough, clearcoat: l.coat, clearcoatRoughness: 0.2, side: DoubleSide })))
+    lm.receiveShadow = false
+    flowers.add(x)
+    displays[season] = x
   }
-  const leafTones: Record<'summer' | 'autumn', Array<[number, number, number]>> = {
-    summer: [[0.29, 0.5, 0.2], [0.27, 0.55, 0.25], [0.31, 0.45, 0.17], [0.25, 0.5, 0.29]],
-    autumn: [[0.02, 0.75, 0.4], [0.06, 0.8, 0.45], [0.1, 0.8, 0.48], [0.99, 0.6, 0.32]]
-  }
-  const allLeaves = leaves.count; const allBerries = berries.count
   const dress = (season: Season) => {
-    blooms.visible = budsMesh.visible = season === 'spring'
-    leaves.visible = season === 'summer' || season === 'autumn'
-    berries.visible = season === 'autumn' || season === 'winter'
-    const c = new Color(); const lr = makeRng(seed + 54)
-    if (leaves.visible) {
-      // By autumn half the leaves have fallen and the rest have turned.
-      leaves.count = season === 'summer' ? allLeaves : Math.ceil(allLeaves * 0.45)
-      const tones = leafTones[season as 'summer' | 'autumn']
-      for (let i = 0; i < leaves.count; i++) {
-        const t = tones[Math.floor(lr() * tones.length)] as [number, number, number]
-        leaves.setColorAt(i, c.setHSL(t[0], t[1], t[2] * rand(lr, 0.85, 1.15)))
-      }
-      if (leaves.instanceColor) { leaves.instanceColor.needsUpdate = true }
-    }
-    if (berries.visible) {
-      berries.count = season === 'winter' ? allBerries : Math.ceil(allBerries * 0.3)
-      for (let i = 0; i < berries.count; i++) { berries.setColorAt(i, season === 'winter' ? c.setHSL(rand(lr, 0.99, 1.01) % 1, 0.82, rand(lr, 0.3, 0.4)) : c.setHSL(rand(lr, 0.05, 0.09), 0.9, rand(lr, 0.42, 0.52))) }
-      if (berries.instanceColor) { berries.instanceColor.needsUpdate = true }
-    }
+    for (const k of Object.keys(displays) as Season[]) { displays[k].visible = k === season }
   }
   dress('spring')
 
@@ -1636,4 +1573,241 @@ export function buildRoom (seed: number, wind: Wind): Room {
     },
     dispose () { garden.dispose(); for (const d of disposables) { d.dispose() } }
   }
+}
+
+// ---------------------------------------------------------------- the alcove's display
+
+type RGB3 = [number, number, number]
+interface Display {
+  /** Where it stands on the alcove board, from the display's spot (x, z), and its turn. */
+  at: [number, number, number]
+  vessel: { geo: BufferGeometry, rough: number, coat: number, bump: number }
+  wood?: BufferGeometry
+  leaves: { geo: BufferGeometry, rough: number, coat: number }
+}
+
+/** Colour a geometry from the colour it already has. */
+function recolour (geo: BufferGeometry, fn: (c: RGB3, p: Vector3) => RGB3): BufferGeometry {
+  const col = geo.getAttribute('color'); const pos = geo.getAttribute('position'); const p = new Vector3()
+  for (let i = 0; i < col.count; i++) {
+    const c = fn([col.getX(i), col.getY(i), col.getZ(i)], p.fromBufferAttribute(pos, i))
+    col.setXYZ(i, c[0], c[1], c[2])
+  }
+  return geo
+}
+
+/** A jar turned on the wheel, its walls pushed a little out of true, as hand-thrown stoneware is. */
+function jar (pts: Array<[number, number]>, seed: number, wobble: number, colour: (p: Vector3, a: number) => RGB3): BufferGeometry {
+  const g = lathe(pts, 32, 30)
+  const pos = g.getAttribute('position')
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i); const y = pos.getY(i); const z = pos.getZ(i)
+    const a = Math.atan2(z, x)
+    const k = 1 + wobble * (noise3(Math.cos(a) * 1.4, y * 6, Math.sin(a) * 1.4, seed) - 0.5)
+    pos.setXYZ(i, x * k, y, z * k)
+  }
+  g.computeVertexNormals()
+  return tint(g, p => colour(p, Math.atan2(p.z, p.x)))
+}
+
+/** Something set along a direction: a leaf, a flower or a fruit at a node, turned to face `d` and spun about it. */
+function placed (geo: BufferGeometry, p: Vector3, d: Vector3, spin: number, k: number | Vector3, from = new Vector3(0, 1, 0)): Part {
+  const q = new Quaternion().setFromUnitVectors(from, d.clone().normalize()).multiply(new Quaternion().setFromAxisAngle(from, spin))
+  return { geo, m: new Matrix4().compose(p, q, typeof k === 'number' ? new Vector3(k, k, k) : k) }
+}
+
+/** A blade of grass or a pinna of fern: a strip from `base` along `dir`, arching under its weight. */
+function blade (base: Vector3, dir: Vector3, len: number, w: number, droop: number, rows = 5): BufferGeometry {
+  const side = new Vector3(-dir.z, 0, dir.x).normalize()
+  const P: Vector3[][] = []
+  for (let i = 0; i <= rows; i++) {
+    const t = i / rows
+    const c = base.clone().addScaledVector(dir, len * t)
+    c.y -= droop * len * t * t
+    const hw = w * (i === rows ? 0.05 : Math.pow(1 - t, 0.6) * (0.5 + 0.5 * Math.min(1, t * 5)))
+    P.push([c.clone().addScaledVector(side, -hw), c.clone().addScaledVector(side, hw)])
+  }
+  return sheet(P)
+}
+
+function alcoveDisplays (seed: number): Record<Season, Display> {
+  const fwd = new Vector3(0, 0, 1)
+  /** The arranger's three lines, cut from the stock branch and set in this vessel's mouth. */
+  const lines = (r: Rng, mouthY: number, k: number, lean: number) => {
+    const b = branch(r)
+    const m = new Matrix4().compose(new Vector3(0, mouthY, 0), new Quaternion().setFromAxisAngle(fwd, lean), new Vector3(k, k, k)).multiply(new Matrix4().makeTranslation(0, -0.5, 0))
+    b.wood.applyMatrix4(m)
+    const n = new Matrix4().extractRotation(m)
+    for (const u of b.buds) { u.p.applyMatrix4(m); u.d.applyMatrix4(n).normalize(); u.side.applyMatrix4(n).normalize() }
+    // Shuffled, so whatever share of the nodes is dressed is spread over the whole branch.
+    const sr = makeRng(seed + 55)
+    for (let i = b.buds.length - 1; i > 0; i--) { const j = Math.floor(sr() * (i + 1)); const t = b.buds[i] as Bud; b.buds[i] = b.buds[j] as Bud; b.buds[j] = t }
+    return b
+  }
+  const ball = (r: number, w = 10, h = 7) => new SphereGeometry(r, w, h)
+
+  // ---- spring: flowering quince (木瓜) in an Iga jar
+  const spring = ((): Display => {
+    const r = makeRng(seed + 52)
+    const vessel = jar([[0, 0.006], [0.07, 0.006], [0.076, 0], [0.1, 0.004], [0.142, 0.05], [0.165, 0.13], [0.168, 0.2], [0.155, 0.27], [0.118, 0.33], [0.076, 0.37], [0.062, 0.39], [0.064, 0.42], [0.078, 0.445], [0.072, 0.452], [0.058, 0.44], [0.05, 0.41], [0.048, 0.37], [0, 0.37]], seed + 61, 0.09, (p, a) => {
+      // Scorched iron-brown clay, and the ash glaze that melted on the shoulder and ran down in green glassy streams.
+      const run = 0.31 - 0.2 * Math.pow(Math.max(0, Math.sin(a * 3 + 1.3) * 0.7 + Math.sin(a * 7 + 0.4) * 0.3), 3)
+      const inside = Math.hypot(p.x, p.z) < 0.056 && p.y > 0.37
+      if (inside) { return [0.12, 0.1, 0.08] }
+      const scorch = 0.6 + 0.6 * noise3(p.x * 9, p.y * 9, p.z * 9, seed + 62)
+      if (p.y > run && p.y < 0.43) { const thick = Math.min(1, (p.y - run) * 14); return [0.16 - 0.08 * thick, 0.2 - 0.07 * thick, 0.1 - 0.06 * thick] }
+      return [0.3 * scorch, 0.17 * scorch, 0.1 * scorch]
+    })
+    const b = lines(r, 0.42, 0.78, 0.05)
+    const parts: Part[] = []
+    const flower = recolour(blossom(0.036), c => c[2] < 0.5 ? [1, 0.82, 0.3] : [0.84, 0.13 + 0.12 * (c[1] - 0.52) / 0.44, 0.1 + 0.08 * (c[1] - 0.52) / 0.44])
+    const bud = tint(ball(1, 8, 6), () => [0.7, 0.08, 0.08])
+    const young = tint(leaf(0.045), () => [0.36, 0.34, 0.14])
+    for (const u of b.buds) {
+      // Quince flowers sit close on the old wood in twos and threes; buds and the first bronze leaves between.
+      if (u.k < 0.5) { parts.push(placed(flower.clone(), u.p, u.d, r() * 6.28, rand(r, 0.8, 1.15))) } else if (u.k < 0.75) {
+        const k = rand(r, 0.008, 0.012)
+        parts.push(placed(bud.clone(), u.p.clone().addScaledVector(u.d, k), u.d, 0, new Vector3(k, k * 1.4, k)))
+      } else if (u.k < 0.88) { parts.push(placed(young.clone(), u.p, u.d.clone().multiplyScalar(0.7).addScaledVector(u.side, 0.6), r() * 0.6 - 0.3, rand(r, 0.7, 1.1), fwd)) }
+    }
+    flower.dispose(); bud.dispose(); young.dispose()
+    return { at: [0, 0, 0], vessel: { geo: vessel, rough: 0.5, coat: 0.6, bump: 0.35 }, wood: b.wood, leaves: { geo: merge(parts), rough: 0.7, coat: 0 } }
+  })()
+
+  // ---- summer: a planting of grass and a fern (草物) on a moss mound, on a slab of old wood
+  const summer = ((): Display => {
+    const r = makeRng(seed + 56)
+    const parts: Part[] = []
+    // The slab: a slice of weathered wood, its outline irregular, its top grey and its grain open.
+    const outline = new Shape()
+    for (let i = 0; i < 28; i++) {
+      const a = i / 28 * Math.PI * 2
+      const k = 1 + 0.08 * (noise3(Math.cos(a) * 1.5, Math.sin(a) * 1.5, 0, seed + 57) - 0.5) * 2
+      const x = Math.cos(a) * 0.42 * k; const y = Math.sin(a) * 0.24 * k
+      if (i === 0) { outline.moveTo(x, y) } else { outline.lineTo(x, y) }
+    }
+    const slab = new ExtrudeGeometry(outline, { depth: 0.04, bevelEnabled: true, bevelSize: 0.008, bevelThickness: 0.006, bevelSegments: 2, curveSegments: 4 })
+    slab.rotateX(-Math.PI / 2); slab.translate(0, 0.006, 0)
+    parts.push({ geo: tint(slab, p => { const g = 0.5 + 0.5 * Math.sin(p.z * 160 + 6 * noise3(p.x * 4, p.z * 30, 0, seed + 58)); const k = 0.2 + 0.05 * g; return p.y > 0.045 ? [k * 1.05, k * 0.9, k * 0.72] : [k * 0.6, k * 0.5, k * 0.4] }) })
+    // The mound: moss over soil, bumpy, a little of the dark soil showing round its foot.
+    const mound = new SphereGeometry(0.19, 22, 9, 0, Math.PI * 2, 0, Math.PI / 2)
+    const mp = mound.getAttribute('position')
+    for (let i = 0; i < mp.count; i++) {
+      const x = mp.getX(i); const y = mp.getY(i); const z = mp.getZ(i)
+      const k = 1 + 0.12 * (noise3(x * 18, y * 18, z * 18, seed + 59) - 0.5)
+      mp.setXYZ(i, x * k * 1.15, y * k * 0.55, z * k * 0.95)
+    }
+    mound.computeVertexNormals()
+    parts.push({ geo: tint(mound, p => p.y < 0.008 ? [0.17, 0.13, 0.09] : (n => [0.12 + 0.12 * n, 0.2 + 0.14 * n, 0.05 + 0.03 * n])(noise3(p.x * 60, p.y * 60, p.z * 60, seed + 60))), m: at(0.08, 0.048, 0.01) })
+    const vessel = merge(parts)
+    // The grass: a clump of sedge arching out of the mound, its blades green and their tips yellowing.
+    const leaves: Part[] = []
+    const top = new Vector3(0.05, 0.15, 0)
+    for (let i = 0; i < 64; i++) {
+      const a = r() * Math.PI * 2; const lift = rand(r, 0.6, 2.2)
+      const dir = new Vector3(Math.cos(a) * 0.5, lift, Math.sin(a) * 0.5).normalize()
+      const base = top.clone().add(new Vector3(Math.cos(a) * 0.025, 0, Math.sin(a) * 0.025))
+      const len = rand(r, 0.3, 0.55); const tone = rand(r, 0.85, 1.15)
+      leaves.push({ geo: tint(blade(base, dir, len, 0.007, rand(r, 0.6, 1.4)), p => { const t = Math.min(1, p.distanceTo(base) / len); return [(0.22 + 0.25 * t * t) * tone, (0.42 + 0.06 * t) * tone, 0.1 * tone] }) })
+    }
+    // The fern: three fronds from the side of the mound, each a stalk with its pinnae in pairs, shortening to the tip.
+    for (let f = 0; f < 3; f++) {
+      const a = -0.6 + f * 0.7 + rand(r, -0.2, 0.2)
+      const base = new Vector3(0.18 + Math.cos(a) * 0.06, 0.1, Math.sin(a) * 0.07)
+      const dir = new Vector3(Math.cos(a) * 0.7, 0.75, Math.sin(a) * 0.5).normalize()
+      const L = rand(r, 0.36, 0.46)
+      const pts: Vector3[] = []
+      for (let i = 0; i <= 8; i++) { const t = i / 8; const q = base.clone().addScaledVector(dir, L * t); q.y -= 0.35 * L * t * t; pts.push(q) }
+      leaves.push({ geo: tint(tube(pts, t => 0.0035 * (1 - 0.7 * t), 3), () => [0.25, 0.3, 0.12]) })
+      const side = new Vector3(-dir.z, 0, dir.x).normalize()
+      for (let i = 1; i < 14; i++) {
+        const t = i / 14
+        const q = pts[Math.floor(t * 8)] as Vector3
+        const nxt = pts[Math.min(8, Math.floor(t * 8) + 1)] as Vector3
+        const at2 = q.clone().lerp(nxt, (t * 8) % 1)
+        const pl = 0.1 * Math.sin(Math.PI * Math.min(1, 0.15 + t * 0.95)) * (1 - 0.4 * t)
+        for (const s2 of [-1, 1]) {
+          const pd = side.clone().multiplyScalar(s2).addScaledVector(dir, 0.45).normalize()
+          leaves.push({ geo: tint(blade(at2, pd, pl, 0.013, 0.5, 3), () => [0.13, 0.3, 0.09]) })
+        }
+      }
+    }
+    return { at: [-0.06, 0, 0.02], vessel: { geo: vessel, rough: 0.85, coat: 0, bump: 0.6 }, leaves: { geo: merge(leaves), rough: 0.65, coat: 0 } }
+  })()
+
+  // ---- autumn: a persimmon (柿) branch in a Bizen jar
+  const autumn = ((): Display => {
+    const r = makeRng(seed + 63)
+    const vessel = jar([[0, 0.006], [0.06, 0.006], [0.066, 0], [0.09, 0.004], [0.122, 0.06], [0.14, 0.16], [0.136, 0.26], [0.115, 0.34], [0.085, 0.4], [0.07, 0.44], [0.072, 0.48], [0.082, 0.5], [0.076, 0.505], [0.064, 0.495], [0.058, 0.46], [0.056, 0.42], [0, 0.42]], seed + 64, 0.06, (p, a) => {
+      // Unglazed clay fired for days: a red-brown, flashed darker on the side to the fire, with a scatter of ash that melted to gold.
+      if (Math.hypot(p.x, p.z) < 0.062 && p.y > 0.42) { return [0.14, 0.09, 0.06] }
+      const fire = 0.5 + 0.5 * Math.cos(a - 0.6)
+      const goma = p.y > 0.25 && noise3(p.x * 70, p.y * 70, p.z * 70, seed + 65) > 0.72 ? 1 : 0
+      if (goma) { return [0.52, 0.4, 0.18] }
+      return [0.48 - 0.2 * fire, 0.25 - 0.1 * fire, 0.14 - 0.05 * fire]
+    })
+    const b = lines(r, 0.48, 0.72, -0.08)
+    const parts: Part[] = []
+    const tones: RGB3[] = [[0.75, 0.2, 0.06], [0.85, 0.35, 0.06], [0.82, 0.55, 0.1], [0.55, 0.22, 0.08], [0.45, 0.4, 0.12]]
+    const L = leaf(0.2)
+    let fruit = 0
+    for (const u of b.buds) {
+      if (u.k < 0.16) {
+        const t = tones[Math.floor(r() * tones.length)] as RGB3; const v = rand(r, 0.85, 1.1)
+        parts.push(placed(tint(L.clone(), () => [t[0] * v, t[1] * v, t[2] * v]), u.p, u.d.clone().multiplyScalar(0.6).addScaledVector(u.side, 0.7).add(new Vector3(0, -0.25, 0)), rand(r, -0.6, 0.6), rand(r, 0.75, 1.1), fwd))
+      } else if (u.k > 0.8 && fruit < 3 && u.p.y > 0.7) {
+        // A fruit hangs from the node on its short stalk, its four sepals spread on its shoulder.
+        fruit++
+        const c = u.p.clone().add(new Vector3(0, -0.075, 0)).addScaledVector(u.side, 0.02)
+        const fr = tint(ball(1, 16, 10), p => p.y > 0.6 ? [0.8, 0.32, 0.05] : [0.92, 0.4, 0.06])
+        parts.push({ geo: fr, m: new Matrix4().compose(c, new Quaternion(), new Vector3(0.068, 0.056, 0.068)) })
+        for (let i = 0; i < 4; i++) { parts.push(placed(tint(leaf(0.04), () => [0.3, 0.28, 0.12]), c.clone().add(new Vector3(0, 0.05, 0)), new Vector3(Math.cos(i * 1.57 + 0.4), 0.25, Math.sin(i * 1.57 + 0.4)), 0, 1, fwd)) }
+        parts.push({ geo: tint(tube([u.p.clone(), c.clone().add(new Vector3(0, 0.056, 0))], () => 0.005, 4), () => [0.3, 0.24, 0.14]) })
+      }
+    }
+    L.dispose()
+    return { at: [0, 0, 0], vessel: { geo: vessel, rough: 0.75, coat: 0, bump: 0.4 }, wood: b.wood, leaves: { geo: merge(parts), rough: 0.5, coat: 0.3 } }
+  })()
+
+  // ---- winter: a camellia (椿) in a bamboo vase (竹筒)
+  const winter = ((): Display => {
+    const r = makeRng(seed + 66)
+    const H = 0.6; const R = 0.052
+    const prof: Array<[number, number]> = [[0, 0.004], [R - 0.004, 0.004], [R, 0.01], [R, 0.12], [R + 0.004, 0.13], [R, 0.14], [R, H - 0.004], [R - 0.003, H], [R - 0.006, H], [R - 0.006, H - 0.12], [0, H - 0.12]]
+    const vessel = tint(lathe(prof, 24), p => {
+      // Aged bamboo, a yellowed straw with darker streaks along it, the node ring darker, the cut end pale and the inside dark.
+      if (Math.hypot(p.x, p.z) < R - 0.0055) { return [0.1, 0.08, 0.05] }
+      const a = Math.atan2(p.z, p.x)
+      const streak = 0.8 + 0.2 * Math.sin(a * 17 + 2 * Math.sin(a * 3)) * (0.6 + 0.4 * noise3(a * 2, p.y * 8, 0, seed + 67))
+      const node = Math.abs(p.y - 0.13) < 0.012 ? 0.62 : 1
+      if (p.y > H - 0.003) { return [0.6, 0.52, 0.36] }
+      return [0.4 * streak * node, 0.34 * streak * node, 0.17 * streak * node]
+    })
+    const pts: Vector3[] = []
+    for (let i = 0; i <= 8; i++) { const t = i / 8; pts.push(new Vector3(0.2 * t + 0.04 * Math.sin(t * 5), H - 0.1 + 0.55 * t, 0.06 * t)) }
+    const twig: Vector3[] = []
+    const fork = pts[4] as Vector3
+    for (let i = 0; i <= 5; i++) { const t = i / 5; twig.push(fork.clone().add(new Vector3(-0.17 * t, 0.22 * t - 0.06 * t * t, 0.09 * t))) }
+    const wood = merge([{ geo: tube(pts, t => 0.011 * (1 - 0.45 * t), 6) }, { geo: tube(twig, t => 0.007 * (1 - 0.5 * t), 5) }])
+    const parts: Part[] = []
+    const L = tint(leaf(0.17), () => [1, 1, 1])
+    const leafAt = (p: Vector3, d: Vector3) => {
+      const v = rand(r, 0.85, 1.1)
+      parts.push(placed(recolour(L.clone(), c => [0.06 * v * c[0], 0.17 * v * c[1], 0.08 * v * c[2]]), p, d, rand(r, -0.5, 0.5), rand(r, 0.85, 1.15), fwd))
+    }
+    // Leaves alternate up the stem: thick, glossy, dark.
+    for (let i = 2; i <= 8; i += 2) { const q = pts[i] as Vector3; leafAt(q, new Vector3(i % 4 ? 1 : -1, 0.5, rand(r, -0.6, 0.6))) }
+    for (const i of [2, 4]) { leafAt(twig[i] as Vector3, new Vector3(-0.6, 0.4, i === 2 ? 0.8 : -0.5)) }
+    // One flower half open at the tip, its petals cupped round a boss of gold stamens; one bud on the twig.
+    const tip = pts[8] as Vector3
+    const cup = recolour(blossom(0.07), c => c[2] < 0.5 ? [1, 0.82, 0.25] : [0.62, 0.03, 0.06])
+    parts.push(placed(cup, tip, new Vector3(0.3, 1, 0.25), 0.4, new Vector3(1, 1.9, 1)))
+    parts.push(placed(tint(ball(1, 10, 8), () => [0.58, 0.03, 0.05]), tip.clone().add(new Vector3(0.006, 0.02, 0.005)), new Vector3(0.3, 1, 0.25), 0, new Vector3(0.028, 0.042, 0.028)))
+    const end = twig[5] as Vector3
+    parts.push(placed(tint(ball(1, 8, 6), p => p.y > 0.4 ? [0.5, 0.06, 0.06] : [0.22, 0.28, 0.12]), end, new Vector3(-0.5, 1, 0.3), 0, new Vector3(0.02, 0.032, 0.02)))
+    L.dispose()
+    return { at: [0.08, 0, 0], vessel: { geo: vessel, rough: 0.55, coat: 0.15, bump: 0.15 }, wood, leaves: { geo: merge(parts), rough: 0.35, coat: 0.6 } }
+  })()
+
+  return { spring, summer, autumn, winter }
 }

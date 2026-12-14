@@ -71,7 +71,7 @@ const VIEWS = {
   'alcove-autumn': { cam: [[-0.6, 0.9, -1.6], [-2.4, 0.2, -4.9], 35], doors: {}, day: 72, hours: [10] },
   'alcove-winter': { cam: [[-0.6, 0.9, -1.6], [-2.4, 0.2, -4.9], 35], doors: {}, day: 102, hours: [10] },
   'alcove-close': { cam: [[-0.7, -0.05, -3.0], [-1.6, -0.45, -4.6], 32], doors: {}, day: 12, hours: [10] },
-  'alcove-kneel': { stand: [-1.9, -1.2, -PI / 2, -0.05, true], doors: {}, day: 12, hours: [10] },
+  'alcove-kneel': { stand: [-1.9, -1.2, 0, -0.05, true], doors: {}, day: 12, hours: [10] },
   // Shot first in a set (the page opens there): the eye is never brought back to it.
   'table-view': { table: true, doors: {}, day: 12, hours: [10, 21] }
 }

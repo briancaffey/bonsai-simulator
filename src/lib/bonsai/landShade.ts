@@ -97,6 +97,14 @@ export function makeLandShade (wind: Wind): LandShade {
           '  vec3 lsV = normalize(cameraPosition - vLandW);',
           '  vec3 lsN_ = normalize((vec4(normal, 0.0) * viewMatrix).xyz);',
           sunlit ? '  landSunVis = vLandSun;' : '',
+          // Near the eye the sun's shadow map says where its beam is cut off (light.ts fits it there).
+          relight
+            ? [
+              '#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0',
+              '  if ( receiveShadow ) { landSunVis *= getShadow( directionalShadowMap[ 0 ], directionalLightShadows[ 0 ].shadowMapSize, directionalLightShadows[ 0 ].shadowIntensity, directionalLightShadows[ 0 ].shadowBias, directionalLightShadows[ 0 ].shadowRadius, vDirectionalShadowCoord[ 0 ] ); }',
+              '#endif'
+            ].join('\n')
+            : '',
           relight
             ? `  outgoingLight = landLight(diffuseColor.rgb, lsN_, vLandW, lsV, ${relight.wrap.toFixed(2)}, 1.0) + totalEmissiveRadiance;`
             : [

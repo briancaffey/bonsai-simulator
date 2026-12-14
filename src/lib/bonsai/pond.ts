@@ -30,13 +30,14 @@ import { addRainWater } from './precip'
 import {
   Group, Mesh, InstancedMesh, BufferGeometry, Float32BufferAttribute, PlaneGeometry, CylinderGeometry, ShapeGeometry, Shape, ShaderMaterial,
   MeshBasicMaterial, PointsMaterial, Points, Matrix4, Quaternion, Euler, Vector2, Vector3, Vector4, Color, DoubleSide, Object3D,
+  Sprite, SpriteMaterial, AdditiveBlending,
   type Material, type Texture
 } from 'three'
 import { makeRng, rand, lerp, smooth, noise3, type Rng } from './rng'
 import { lump } from './pot'
 import type { Season } from './species'
 import { GARDEN_BOUNDS, WEST_WALL, boulder, prism, planar } from './garden'
-import { mossSurface, gritSurface, stoneSurface, bambooSurface, bambooLeafTexture, hedgeSurface, dropTexture } from './textures'
+import { mossSurface, gritSurface, stoneSurface, bambooSurface, bambooLeafTexture, hedgeSurface, dropTexture, canvas, tex } from './textures'
 import { merge, at, tube, lathe, type Part } from './roomParts'
 import { outdoors, GLSL_NOISE, type Shader } from './outdoor'
 import { fernTexture, leafTexture } from './westTextures'
@@ -661,8 +662,18 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
   lp.push({ geo: lathe([[0, 1.66], [0.09, 1.66], [0.1, 1.7], [0.065, 1.74], [0.09, 1.79], [0.115, 1.86], [0.085, 1.94], [0.03, 1.99], [0, 2.0]], 14) })
   const lanternMat = out.mat({ ...tiled(stone, 1.2), color: '#bdbcb1', roughness: 0.9, normalScale: new Vector2(1.4, 1.4) }, 0.14, 'lantern', { snow: true })
   mesh(merge(lp), lanternMat, lantern)
-  // Its windows: dark, the fire box open on three sides.
+  // Its windows: dark by day, the fire box open on three sides; at dusk a candle in it, and a little of its light in the air.
   const holeMat = keep(new MeshBasicMaterial({ color: '#100f0c' }))
+  const flameLit = new Color('#ffa850').multiplyScalar(2.4); const holeDark = new Color('#100f0c')
+  const hc = canvas(64, 64)
+  const gr = hc.ctx.createRadialGradient(32, 32, 0, 32, 32, 32)
+  gr.addColorStop(0, 'rgba(255,255,255,0.9)'); gr.addColorStop(0.25, 'rgba(255,255,255,0.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)')
+  hc.ctx.fillStyle = gr; hc.ctx.fillRect(0, 0, 64, 64)
+  const haloTex = keep(tex(hc.c))
+  const haloMat = keep(new SpriteMaterial({ map: haloTex, color: '#ffb066', blending: AdditiveBlending, depthWrite: false, transparent: true, opacity: 0 }))
+  const halo = new Sprite(haloMat)
+  halo.position.set(0, 1.07, 0); halo.scale.setScalar(1.3); halo.raycast = () => {}; halo.visible = false
+  lantern.add(halo)
   const holes: Part[] = []
   for (let i = 0; i < 6; i += 2) {
     const a = (i + 0.5) * Math.PI / 3
@@ -998,6 +1009,9 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
     setSun (v: number) {
       out.setSun(v)
       benches.setSun(v)
+      const lit = smooth(0.32, 0.06, v)
+      holeMat.color.copy(holeDark).lerp(flameLit, lit)
+      haloMat.opacity = 0.35 * lit; halo.visible = lit > 0.01
       uSunAmt.value = v
       const day = 0.06 + 0.94 * v
       wu.uSkyTop.value.set('#7f9fb8').multiplyScalar(day)

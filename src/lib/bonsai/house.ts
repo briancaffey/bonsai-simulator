@@ -150,8 +150,6 @@ export class House {
     // A door shows from either side; the gate, out in the west garden's corner, only with the west garden.
     for (const d of this.doors) { d.group.visible = d.plan.kind === 'gate' ? seen.has('west') : seen.has(d.plan.zones[0]) || seen.has(d.plan.zones[1]) }
     this.shown = [...seen]
-    // Away from the bonsai room the sun's shadow is spread over the whole house.
-    this.room.setShadowWide(this.here !== 'zashiki' && this.here !== 'south')
     if (this.chanoma && seen.has('chanoma')) { this.chanoma.update(time, dt) }
     if (this.daidokoro && seen.has('daidokoro')) { this.daidokoro.update(time, dt) }
     // Seen from outside, an opening whose room is not drawn shows dark.

@@ -3,7 +3,7 @@
 
 import {
   WebGLRenderer, Scene, PerspectiveCamera, Group, Mesh, Vector2, Vector3, Color, Ray, Plane, MOUSE, TOUCH, Raycaster, Quaternion, Euler, Box3,
-  PCFShadowMap, ACESFilmicToneMapping, SRGBColorSpace, PMREMGenerator, CanvasTexture, InstancedMesh, RingGeometry, MeshBasicMaterial, Frustum, Box3 as Box, Matrix4,
+  PCFShadowMap, NeutralToneMapping, SRGBColorSpace, PMREMGenerator, CanvasTexture, InstancedMesh, RingGeometry, MeshBasicMaterial, Frustum, Box3 as Box, Matrix4,
   type Material, type WebGLRenderTarget, type Object3D
 } from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
@@ -32,7 +32,9 @@ import { Thumbnailer } from './thumbs'
 import { Perf } from './perf'
 import type { Land } from './land'
 import { Weather, LOOKS, type WeatherChoice, type WeatherId, type SkyNow, type Look } from './sky'
-import { CameraPath, FilmPass, fovOf, trackAt, type Shot, type PlayOptions, type CamAt } from './film'
+import { CameraPath, fovOf, trackAt, type Shot, type PlayOptions, type CamAt } from './film'
+import { Post } from './post'
+import { Eye, SkyEnv, Casters, castIn, exposureFor, shadowFocus, viewOpen, indoors } from './light'
 import { buildPrecip, OUTSIDE, type Precip } from './precip'
 import { buildTreeSnow, type TreeSnow } from './treeSnow'
 import {
@@ -170,7 +172,6 @@ type Aim = { kind: 'lift', spec: Specimen } | { kind: 'set' | 'big', spot: Spot,
 interface Filming {
   shot: Shot
   path: CameraPath
-  pass: FilmPass
   /** Seconds into the shot. */
   t: number
   /** Playing in real time, as against stepped from outside. */
@@ -192,11 +193,13 @@ interface Filming {
     pos: Vector3, quat: Quaternion, fov: number, near: number, target: Vector3, enabled: boolean, autoRotate: boolean
     aerial: boolean, dayF: number, hour: number, choice: WeatherChoice, target0: WeatherId, look: Look, snow: number, wet: number
     doors: Array<[string, number]>, trees: Array<{ spec: Specimen, where: PlaceId, slot: number, snow: number }>
-    clock: number, exposure: number, shadowEvery: number
+    clock: number, shadowEvery: number
   }
 }
 
 const DAY_SECONDS = 12
+/** The exposure of the open garden at noon; light.ts scales it for the place and the hour. */
+const EXPOSURE = 1.05
 /** The thickest limb that training wire will bend, as a radius. */
 const WIRE_REACH = 0.028
 /** The book on the table. */
@@ -324,7 +327,21 @@ export class BonsaiGame {
   private caster = new Raycaster()
   private onState: (s: GameState) => void
   private pmrem: PMREMGenerator
+  // ---- the light (light.ts, post.ts): the picture's pipeline, the eye's exposure, the environment by place
+  private post = new Post()
+  private eye = new Eye()
+  /** The film's own exposure on top of the eye's. */
+  private exposureScale = 1
+  private lastEye = new Vector3()
+  /** The room photographed from the table, and the open sky and ground, for the environment. */
   private env: WebGLRenderTarget | null = null
+  private skyEnv: SkyEnv | null = null
+  /** Where the environment was taken for: 'room', or an outdoor place. */
+  private envPlace = 'room'
+  private roomStale = true
+  private castDone = { house: false, land: false }
+  private casters = new Casters()
+  private focusAt = new Vector3()
   private envTimer = 0
   private slow = 0
   private pixelRatio = 1
@@ -387,14 +404,16 @@ export class BonsaiGame {
       hint: null, events: [], hover: null, canUndo: false, schedule: defaultSchedule(), settings: defaultSettings(), wallPhoto: -1, kept: false, walk: false, about: null, guide: 0, held: true, bare: false, kneel: false, carrying: -1, aerial: false
     }
 
-    const renderer = this.renderer = new WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
+    // Every frame is drawn through the post pipeline (post.ts), which has its own multisampling: the canvas needs none.
+    const renderer = this.renderer = new WebGLRenderer({ antialias: false, powerPreference: 'high-performance' })
     this.pixelRatio = Math.min(window.devicePixelRatio || 1, 2)
     renderer.setPixelRatio(this.pixelRatio)
     renderer.shadowMap.enabled = true
     renderer.shadowMap.type = PCFShadowMap
     renderer.shadowMap.autoUpdate = false
-    renderer.toneMapping = ACESFilmicToneMapping
-    renderer.toneMappingExposure = 1.08
+    // Khronos neutral, chosen by pictures: greens stay green and wood warm, and bright paper and water ease into white.
+    // ACES pushed greens to yellow and crushed the rooms; AgX greyed everything.
+    renderer.toneMapping = NeutralToneMapping
     renderer.outputColorSpace = SRGBColorSpace
     container.appendChild(renderer.domElement)
     renderer.domElement.style.display = 'block'
@@ -434,7 +453,7 @@ export class BonsaiGame {
     this.house = new House(this.room)
     this.can = new WateringCan(CAN_REST, dropTexture())
     this.thumbs = new Thumbnailer(renderer, this.assets)
-    this.perf = new Perf(renderer, this.scene, () => ({ shadowEvery: this.shadowEvery, targets: [this.env] }))
+    this.perf = new Perf(renderer, this.scene, () => ({ shadowEvery: this.shadowEvery, targets: [this.env, ...this.post.targets(), ...(this.skyEnv?.targets() ?? [])] }))
     this.scene.add(this.room.group, this.kit.hand, this.kit.roll, this.kit.sawdust, this.marker, this.can.group, this.can.spray)
     // The rings: a thin line, a little lighter than what it lies on, never blinking.
     const ring = new RingGeometry(0.93, 1, 56)
@@ -486,6 +505,9 @@ export class BonsaiGame {
     this.land.setSky(this.sky)
     this.scene.add(this.land.group)
     this.scene.fog = this.land.fog
+    // The open sky, photographed for the light outdoors, is the land's own dome.
+    const dome = this.land.group.children.find(o => o.userData.info === 'sky')
+    if (dome) { this.skyEnv = new SkyEnv(this.pmrem); this.skyEnv.setSky(dome) }
     // The painted distance behind the garden gives way to the real one.
     this.room.group.traverse((o) => {
       if (o.userData.far) { o.visible = false }
@@ -1325,6 +1347,7 @@ export class BonsaiGame {
     const w = Math.max(1, this.container.clientWidth); const h = Math.max(1, this.container.clientHeight)
     this.renderer.setPixelRatio(this.pixelRatio)
     this.renderer.setSize(w, h, false)
+    this.post.setSize(w * this.pixelRatio, h * this.pixelRatio, w, h)
     this.renderer.domElement.style.width = '100%'
     this.renderer.domElement.style.height = '100%'
     this.camera.aspect = w / h
@@ -1368,7 +1391,7 @@ export class BonsaiGame {
   dispose () {
     if (this.trees.length) { saveLocal(this.snapshot()); void saveGame(this.snapshot()) }
     this.disposed = true
-    if (this.filming) { this.filming.pass.dispose(); this.filming = null; document.documentElement.classList.remove('bonsai-filming') }
+    if (this.filming) { this.filming = null; document.documentElement.classList.remove('bonsai-filming') }
     cancelAnimationFrame(this.raf)
     const el = this.renderer.domElement
     el.removeEventListener('pointermove', this.onMove)
@@ -1396,6 +1419,8 @@ export class BonsaiGame {
     this.rings.geometry.dispose(); (this.rings.material as Material).dispose(); this.rings.dispose()
     this.marker.geometry.dispose(); (this.marker.material as Material).dispose()
     this.env?.dispose()
+    this.skyEnv?.dispose()
+    this.post.dispose()
     this.pmrem.dispose()
     detachShelf()
     this.renderer.dispose()
@@ -1452,7 +1477,7 @@ export class BonsaiGame {
       snow: this.weather.snow, wet: this.weather.wet,
       doors: doors.map(d => [d.plan.id, d.goal] as [string, number]),
       trees: this.trees.map(t => ({ spec: t, where: t.where, slot: t.slot, snow: this.treeSnow.info(t).amount })),
-      clock: this.clock, exposure: this.renderer.toneMappingExposure, shadowEvery: this.shadowEvery
+      clock: this.clock, shadowEvery: this.shadowEvery
     }
     // Nothing of play is left in the picture: no hover, no tool held up, no glide in progress.
     this.hover = null; this.showHover()
@@ -1465,7 +1490,7 @@ export class BonsaiGame {
     const w = shot.world ?? {}
     const weather = w.weather ?? 'fair'
     const f: Filming = {
-      shot, path: new CameraPath(shot.camera), pass: new FilmPass(size[0], size[1]), t: 0, live: !o.paused, fps: o.fps ?? 30, size, frame: 0, shedAt: -1,
+      shot, path: new CameraPath(shot.camera), t: 0, live: !o.paused, fps: o.fps ?? 30, size, frame: 0, shedAt: -1,
       cam: { eye: new Vector3(), dir: new Vector3(0, 0, -1), roll: 0, lens: 35, focus: 5 },
       weather, clock0: shot.clock ?? 100, snow0: 0, wet0: 0, was
     }
@@ -1499,7 +1524,9 @@ export class BonsaiGame {
     for (let i = 0; i < 45; i++) { this.filmStep(1 / 30, false, true) }
     // The reflections, taken now and not at the next drawn frame, or the first frames show the old light.
     // The shadows too, which are drawn with the frame: the photograph would carry the old day's sun.
-    this.envTimer = 0; this.renderer.shadowMap.needsUpdate = true; this.refreshEnv()
+    this.envTimer = 0; this.renderer.shadowMap.needsUpdate = true; this.refreshEnv(true)
+    // The eye already used to the light of the first frame.
+    this.eye.value = this.exposureGoal()
   }
 
   /** Put the trees the shot names on their spots; one already there changes places with it. */
@@ -1527,7 +1554,7 @@ export class BonsaiGame {
     this.camera.aspect = w / h
     this.camera.clearViewOffset()
     this.camera.updateProjectionMatrix()
-    f.pass.setSize(w, h)
+    this.post.setSize(w, h, w, h)
   }
 
   /** Move the film on by `dt`: the camera and the world to the new time, then one frame of everything else. */
@@ -1587,7 +1614,7 @@ export class BonsaiGame {
     this.weather.snow = clamp(w.snow !== undefined ? trackAt(w.snow, t) : f.snow0, 0, 1)
     this.weather.wet = clamp(w.wet !== undefined ? trackAt(w.wet, t) : f.wet0, 0, 1)
     this.applySky()
-    this.renderer.toneMappingExposure = f.was.exposure * (f.shot.look?.exposure !== undefined ? trackAt(f.shot.look.exposure, t) : 1)
+    this.exposureScale = f.shot.look?.exposure !== undefined ? trackAt(f.shot.look.exposure, t) : 1
   }
 
   /** Snow on the trees outside, if the shot says how much; and any tree changed by the season redrawn at once. */
@@ -1618,12 +1645,14 @@ export class BonsaiGame {
     f.shedAt = f.t
   }
 
+  /** A film's frame: the same light and pipeline as play, with the lens of the shot. */
   private filmDraw (f: Filming) {
     const k = f.shot.look ?? {}
-    this.renderer.toneMapping = ACESFilmicToneMapping
-    f.pass.render(this.renderer, this.scene, this.camera, {
-      lens: f.cam.lens, focus: f.cam.focus, fstop: k.fstop ?? 4, dof: k.dof ?? 0,
-      grain: k.grain ?? 0.35, vignette: k.vignette ?? 0.35, rolloff: k.rolloff ?? 0.4, seed: f.frame
+    this.post.render(this.renderer, this.scene, this.camera, {
+      film: {
+        lens: f.cam.lens, focus: f.cam.focus, fstop: k.fstop ?? 4, dof: k.dof ?? 0,
+        grain: k.grain ?? 0.35, vignette: k.vignette ?? 0.35, rolloff: k.rolloff ?? 0.4, seed: f.frame
+      }
     })
   }
 
@@ -1631,7 +1660,6 @@ export class BonsaiGame {
     const f = this.filming
     if (!f) { return }
     this.filming = null
-    f.pass.dispose()
     document.documentElement.classList.remove('bonsai-filming')
     const el = this.renderer.domElement
     el.style.objectFit = ''; el.style.background = ''
@@ -1639,7 +1667,7 @@ export class BonsaiGame {
     const s = this.state
     this.clock = w.clock
     this.shadowEvery = w.shadowEvery
-    this.renderer.toneMappingExposure = w.exposure
+    this.exposureScale = 1
     // The garden as it was: trees on their spots, their snow, the doors, the day and the sky.
     for (const x of w.trees) {
       if (!this.trees.includes(x.spec)) { continue }
@@ -1972,19 +2000,48 @@ export class BonsaiGame {
     this.house.setSeason(s.season)
   }
 
-  /** Photograph the room from the table, to light and reflect in everything on it. */
-  private refreshEnv () {
+  /**
+   * The light and reflections everything takes from its surroundings, from
+   * where the eye is (`envPlace`): indoors, the room photographed from the
+   * table; outdoors, the open sky over the ground of that place (light.ts).
+   * With `again` the light has changed: the place's photograph is taken
+   * afresh now, the others when they are next needed.
+   */
+  private refreshEnv (again = false) {
+    if (again) { this.roomStale = true; this.skyEnv?.stale() }
+    const fog = this.land?.fog
+    const place = this.envPlace
+    if (place === 'room' || !this.skyEnv) {
+      if (this.roomStale) { this.photographRoom() }
+      if (this.env) { this.scene.environment = this.env.texture }
+      this.scene.environmentIntensity = 0.95
+      if (fog) { fog.far = 0 }
+      return
+    }
+    const sun = this.room.sun
+    const sky = this.sky
+    const sunLight = new Color().copy(sun.color).multiplyScalar(sun.intensity)
+    const skyLight = new Color('#c4d2e8').lerp(new Color('#b4b8bc'), sky.look.grey).multiplyScalar(lerp(0.03, 1.1, sky.light))
+    this.scene.environment = this.skyEnv.get(place, sunLight, sky.direct > 0 ? sky.sunDir.y : 0, skyLight)
+    this.scene.environmentIntensity = 0.8
+    if (fog) { fog.far = 1 }
+  }
+
+  /** Photograph the room from the table, to light and reflect in everything indoors. */
+  private photographRoom () {
     const hidden = [this.kit.hand, this.marker, this.can.group, this.can.spray, ...this.trees.map(t => t.group), ...this.pieces.map(p => p.group)]
     const was = hidden.map(o => o.visible)
     for (const o of hidden) { o.visible = false }
     const old = this.env
+    const fog = this.land?.fog
+    if (old) { this.scene.environment = old.texture }
+    if (fog) { fog.far = 0 }
     this.scene.environmentIntensity = 0.25
     let env: WebGLRenderTarget | null = null
     this.house.asAtTable(() => { env = this.pmrem.fromScene(this.scene, 0.035, 0.1, 60, { size: 128, position: new Vector3(0, 1.5, 0.4) }) })
     this.env = env as unknown as WebGLRenderTarget
     hidden.forEach((o, i) => { o.visible = was[i] as boolean })
-    this.scene.environment = this.env.texture
-    this.scene.environmentIntensity = 0.95
+    this.roomStale = false
     old?.dispose()
   }
 
@@ -3459,6 +3516,60 @@ export class BonsaiGame {
     this.perf.end()
   }
 
+  /** The exposure the eye is heading for, where it is and at this hour. */
+  private exposureGoal () {
+    const open = this.state.aerial ? 1 : viewOpen(this.camera.position, this.camera.getWorldDirection(new Vector3()))
+    return EXPOSURE * exposureFor(open, this.sky.light) * this.exposureScale
+  }
+
+  /**
+   * The light for this frame, from where the eye is: the sun's shadow fitted
+   * round what it can see, the environment of the place, the paper screens lit
+   * from their far side, and the eye's exposure easing toward the place's.
+   * A jump of the camera (a cut, a teleport) is not eased.
+   */
+  private light (dt: number, aloft: boolean) {
+    const film = !!this.filming
+    const cam = this.camera
+    const p = cam.position
+    const inside = !aloft && p.y < 6 && indoors(p.x, p.z)
+    const here = this.house.here
+    const place = inside ? 'room' : aloft || p.y > 8 ? 'aerial' : here === 'south' || here === 'west' || here === 'north' ? here : 'room'
+    if (place !== this.envPlace) { this.envPlace = place; this.refreshEnv() }
+    this.room.setEyeInside(inside)
+    const mode = film ? 'film' : aloft ? 'aerial' : this.state.walk || this.viewSpot ? 'walk' : null
+    if (mode) {
+      const reach = shadowFocus(p, cam.getWorldDirection(new Vector3()), mode, inside, this.focusAt)
+      this.room.setShadowFocus(this.focusAt, reach)
+    } else {
+      this.room.setShadowFocus(null)
+    }
+    // The gardens and the house outside cast, once they are built.
+    let built = false
+    if (!this.castDone.house && this.house.garden) {
+      this.castDone.house = true
+      castIn(this.room.zones.south)
+      // Out in the gardens only what stands knee-high or more casts (stones, lanterns, shrubs, fences): the contact shade does the rest.
+      castIn(this.house.garden.group.parent ?? this.house.garden.group, 1.2)
+      built = true
+    }
+    if (!this.castDone.land && this.land) {
+      this.castDone.land = true
+      for (const c of this.land.group.children) {
+        if (c.name === 'house') { castIn(c) }
+        if (c.name === 'gardenTrees') { c.traverse((o) => { o.castShadow = o.receiveShadow = (o as Mesh).isMesh }) }
+        const m = c as Mesh
+        if (m.isMesh && !(m as InstancedMesh).isInstancedMesh && (m.material as Material).type === 'MeshLambertMaterial') { m.receiveShadow = true }
+      }
+      built = true
+    }
+    this.casters.set(this.scene, film || !mode || inside ? 'all' : aloft ? 'aerial' : 'out', built)
+    const jump = p.distanceToSquared(this.lastEye) > 9
+    this.lastEye.copy(p)
+    const goal = this.exposureGoal()
+    this.renderer.toneMappingExposure = jump ? (this.eye.value = goal) : this.eye.update(goal, dt)
+  }
+
   /**
    * Everything that happens in a frame, by `dt` seconds of the one clock that
    * drives the wind, the water, the fish, the weather, the doors and the
@@ -3495,7 +3606,7 @@ export class BonsaiGame {
 
     if (this.envTimer > 0) {
       this.envTimer -= dt
-      if (this.envTimer <= 0) { this.refreshEnv() }
+      if (this.envTimer <= 0) { this.refreshEnv(true) }
     }
     const show = this.showing
     if (show) {
@@ -3539,19 +3650,24 @@ export class BonsaiGame {
     const look = this.sky.look
     this.precip.update(this.camera, { rain: look.rain, snow: look.snow, wind: look.wind, light: this.sky.light, time: this.clock, px: this.filming?.size[1] }, this.sky.wet)
     if (!film) { this.thumbs.step() }
-    this.renderer.shadowMap.needsUpdate = film ? draw : this.frameNo % this.shadowEvery === 0
+    this.light(dt, aloft)
+    // Under cloud, snow or a new moon the sun casts nothing worth a pass: the last map stays, too faint to see, until it shines again.
+    // From the air a shadow moves less than a texel a frame: every third frame is enough.
+    const faint = this.room.sun.intensity < 0.12
+    const every = aloft ? Math.max(3, this.shadowEvery) : this.shadowEvery
+    this.renderer.shadowMap.needsUpdate = film ? draw : !faint && this.frameNo % every === 0
     if (film) {
       if (draw) { this.filmDraw(film) }
     } else {
-      this.renderer.render(this.scene, this.camera)
+      this.post.render(this.renderer, this.scene, this.camera)
     }
 
-    // If the machine cannot keep up, give ground: resolution first, then shadows. Not while filming: a film takes the time it needs.
+    // If the machine cannot keep up, give ground: the contact shade first, then resolution, then shadows. Not while filming: a film takes the time it needs.
     if (!film && !this.holdQuality && raw < 0.2 && !this.thumbs.busy) {
       this.slow = this.slow * 0.97 + (raw > 0.024 ? 0.03 : 0)
       if (this.slow > 0.6 && this.clock > 4) {
         this.slow = 0
-        if (this.pixelRatio > 1) { this.pixelRatio = Math.max(1, this.pixelRatio - 0.25); this.resize() } else if (this.shadowEvery < 3) { this.shadowEvery++ }
+        if (this.post.ao) { this.post.ao = false } else if (this.pixelRatio > 1) { this.pixelRatio = Math.max(1, this.pixelRatio - 0.25); this.resize() } else if (this.shadowEvery < 3) { this.shadowEvery++ }
       }
     }
 

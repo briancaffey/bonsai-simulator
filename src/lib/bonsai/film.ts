@@ -1,5 +1,6 @@
 // Filming: a shot written as plain data, played back by a clock that only
-// moves when it is told to, and drawn through one light post pass.
+// moves when it is told to, and drawn through the same pipeline as play
+// (post.ts), with the shot's lens.
 //
 // A shot is a camera path (keys of eye and look-at point, or eye and
 // yaw/pitch, with a lens in millimetres) and the state of the world while it
@@ -10,10 +11,7 @@
 // Everything here exists only while a film plays; normal play never sees it.
 // See docs/FILM.md for how to write a shot.
 
-import {
-  Mesh, OrthographicCamera, PlaneGeometry, Scene, ShaderMaterial, Vector2, Vector3, WebGLRenderTarget, DepthTexture,
-  HalfFloatType, UnsignedIntType, LinearFilter, type PerspectiveCamera, type WebGLRenderer
-} from 'three'
+import { Vector3 } from 'three'
 import type { Look, WeatherId } from './sky'
 
 export type V3 = [number, number, number]
@@ -250,140 +248,5 @@ export class CameraPath {
     const fp = this.focusPoint[i]
     if (fp) { out.focus = Math.max(0.1, (fp[0] - out.eye.x) * out.dir.x + (fp[1] - out.eye.y) * out.dir.y + (fp[2] - out.eye.z) * out.dir.z) }
     return out
-  }
-}
-
-// ---------------------------------------------------------------- the film look
-
-const VERT = /* glsl */`
-varying vec2 vUv;
-void main () { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
-`
-
-const FRAG = /* glsl */`
-#include <common>
-#include <packing>
-uniform sampler2D tColor;
-uniform sampler2D tDepth;
-uniform vec2 uRes;
-uniform float uNear, uFar;
-uniform float uFocus;
-uniform float uA;
-uniform float uMax;
-uniform float uStep;
-uniform float uGrain, uVignette, uRoll, uSeed;
-varying vec2 vUv;
-
-float zAt (vec2 uv) { return -perspectiveDepthToViewZ(texture2D(tDepth, uv).x, uNear, uFar); }
-float cocOf (float z) { return min(uA * abs(1.0 - uFocus / z), uMax); }
-float hash (vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
-
-void main () {
-  vec3 col = texture2D(tColor, vUv).rgb;
-  if (uA > 0.0) {
-    // One pass of gathered bokeh: a golden-angle spiral out to the largest blur, each sample counted as far as its own blur reaches.
-    float cz = zAt(vUv);
-    float cs = cocOf(cz);
-    float tot = 1.0;
-    float r = uStep;
-    for (int i = 0; i < 200; i++) {
-      if (r >= uMax) { break; }
-      float ang = float(i) * 2.39996323;
-      vec2 tc = vUv + vec2(cos(ang), sin(ang)) * r / uRes;
-      vec3 sc = texture2D(tColor, tc).rgb;
-      float sz = zAt(tc);
-      float ss = cocOf(sz);
-      // What is behind the point in focus does not spill over it.
-      if (sz > cz) { ss = clamp(ss, 0.0, cs * 2.0); }
-      float m = smoothstep(r - 0.5, r + 0.5, ss);
-      col += mix(col / tot, sc, m);
-      tot += 1.0;
-      r += uStep / r;
-    }
-    col /= tot;
-  }
-  // The corners a little darker, as an old lens leaves them.
-  vec2 d = (vUv - 0.5) * vec2(uRes.x / uRes.y, 1.0);
-  col *= mix(1.0, 1.0 - smoothstep(0.25, 1.15, length(d)), uVignette);
-  // The brightest light eases into white rather than meeting it at a line.
-  float l = max(max(col.r, col.g), col.b);
-  float knee = 0.75;
-  if (l > knee && uRoll > 0.0) { col *= (knee + (l - knee) / (1.0 + uRoll * (l - knee))) / l; }
-  gl_FragColor = vec4(col, 1.0);
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
-  // Grain, finest in the middle tones, different every frame but the same every time the frame is drawn.
-  float y = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114));
-  float g = hash(gl_FragCoord.xy + uSeed * 17.31) + hash(gl_FragCoord.xy * 1.37 - uSeed * 3.7) - 1.0;
-  gl_FragColor.rgb += g * uGrain * 0.06 * (0.35 + y * (1.0 - y) * 2.6);
-}
-`
-
-/** The post pass: depth of field, vignette, highlight roll-off and grain, drawn from one render target. */
-export class FilmPass {
-  private rt: WebGLRenderTarget
-  private quad: Mesh
-  private mat: ShaderMaterial
-  private scene = new Scene()
-  private cam = new OrthographicCamera(-1, 1, 1, -1, 0, 1)
-  private size = new Vector2()
-
-  constructor (w: number, h: number) {
-    this.rt = new WebGLRenderTarget(w, h, { type: HalfFloatType, samples: 4, depthTexture: new DepthTexture(w, h, UnsignedIntType), minFilter: LinearFilter, magFilter: LinearFilter })
-    this.mat = new ShaderMaterial({
-      vertexShader: VERT,
-      fragmentShader: FRAG,
-      uniforms: {
-        tColor: { value: this.rt.texture },
-        tDepth: { value: this.rt.depthTexture },
-        uRes: { value: new Vector2(w, h) },
-        uNear: { value: 0.05 }, uFar: { value: 3000 },
-        uFocus: { value: 5 }, uA: { value: 0 }, uMax: { value: 1 }, uStep: { value: 1 },
-        uGrain: { value: 0 }, uVignette: { value: 0 }, uRoll: { value: 0 }, uSeed: { value: 0 }
-      },
-      depthTest: false,
-      depthWrite: false
-    })
-    this.quad = new Mesh(new PlaneGeometry(2, 2), this.mat)
-    this.quad.frustumCulled = false
-    this.scene.add(this.quad)
-    this.size.set(w, h)
-  }
-
-  setSize (w: number, h: number) {
-    this.rt.setSize(w, h)
-    this.size.set(w, h)
-    ;(this.mat.uniforms.uRes as { value: Vector2 }).value.set(w, h)
-  }
-
-  /**
-   * Draw the scene through the lens. `cam` gives the lens (mm), focus
-   * distance (units) and aperture; a unit is 40 cm.
-   */
-  render (renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera, o: { lens: number, focus: number, fstop: number, dof: number, grain: number, vignette: number, rolloff: number, seed: number }) {
-    const u = this.mat.uniforms as unknown as Record<'uA' | 'uMax' | 'uStep' | 'uFocus' | 'uNear' | 'uFar' | 'uGrain' | 'uVignette' | 'uRoll' | 'uSeed', { value: number }>
-    const w = this.size.x; const h = this.size.y
-    // The circle of confusion far behind the plane of focus, in pixels: f² / (N (S - f)), on a 36 mm frame.
-    const f = o.lens / 1000; const S = Math.max(o.focus * 0.4, f * 1.5)
-    const coc = f * f / (Math.max(0.7, o.fstop) * (S - f)) * 1000 / LONG_SIDE_MM * Math.max(w, h)
-    u.uA.value = coc * Math.max(0, o.dof)
-    // The largest blur drawn, about one and a half per cent of the frame, and samples enough to fill it.
-    const max = Math.max(w, h) * 0.014
-    u.uMax.value = max
-    u.uStep.value = Math.max(0.6, max * max / (2 * 150))
-    u.uFocus.value = o.focus
-    u.uNear.value = camera.near; u.uFar.value = camera.far
-    u.uGrain.value = o.grain; u.uVignette.value = o.vignette; u.uRoll.value = o.rolloff * 2.5; u.uSeed.value = o.seed % 997
-    renderer.setRenderTarget(this.rt)
-    renderer.render(scene, camera)
-    renderer.setRenderTarget(null)
-    renderer.render(this.scene, this.cam)
-  }
-
-  dispose () {
-    this.rt.depthTexture?.dispose()
-    this.rt.dispose()
-    this.quad.geometry.dispose()
-    this.mat.dispose()
   }
 }

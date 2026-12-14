@@ -133,7 +133,12 @@ export interface Plan {
 // tray of cuttings, air layers wrapped on two branches. Wire on some of the
 // young stock.
 //
-// About thirty-five trees; the benches are full and the lawn is left to walk.
+// A grower's bench is never quite full: one place on the dry garden's bench
+// and one at each end of the pond garden's are kept for the trees being
+// worked (the player's own), as are the south veranda's two other places
+// and the west veranda's first.
+//
+// About thirty-three trees; the lawn is left to walk.
 
 const SHOHIN = { x: 15.4, z: 18.3 }
 const POLE = { x: 14.6, z: 13.4, top: GY + 2.1 }
@@ -159,19 +164,16 @@ const shohinSeat = (i: number): [number, number, number] => {
 const runA = (i: number, n: number): [number, number, number] => [RUN_A.x0 + 0.55 + (RUN_A.x1 - RUN_A.x0 - 1.1) * i / (n - 1), GY + 0.475 * RUN_A.high + 0.05, RUN_A.z]
 
 export const COLLECTION: Plan[] = [
-  // The dry garden's bench: sun-lovers.
-  { id: 'dry-0', batch: 'dry', spot: 'bench:0', species: 'pine', style: 'moyogi', seed: 7311 },
+  // The dry garden's bench: sun-lovers. Its first place is kept for the player's own.
   { id: 'dry-1', batch: 'dry', spot: 'bench:1', species: 'juniper', style: 'shakan', seed: 2290 },
   { id: 'dry-2', batch: 'dry', spot: 'bench:2', species: 'pine', style: 'bunjingi', seed: 5127 },
-  // The pond garden's benches, east (sunniest) end first.
-  { id: 'tana-0', batch: 'west', spot: 'tana:0', species: 'pine', style: 'chokkan', seed: 8814 },
-  { id: 'tana-1', batch: 'west', spot: 'tana:1', species: 'juniper', style: 'moyogi', seed: 3305, wire: true },
-  { id: 'tana-2', batch: 'west', spot: 'tana:2', species: 'elm', style: 'hokidachi', seed: 6120 },
-  { id: 'tana-3', batch: 'west', spot: 'tana:3', species: 'ginkgo', style: 'chokkan', seed: 1442 },
+  // The pond garden's benches, east (sunniest) end first; a place at each end kept free.
+  { id: 'tana-1', batch: 'west', spot: 'tana:1', species: 'pine', style: 'chokkan', seed: 8814 },
+  { id: 'tana-2', batch: 'west', spot: 'tana:2', species: 'juniper', style: 'moyogi', seed: 3305, wire: true },
+  { id: 'tana-3', batch: 'west', spot: 'tana:3', species: 'elm', style: 'hokidachi', seed: 6120 },
   { id: 'tana-4', batch: 'west', spot: 'tana:4', species: 'cedar', style: 'yoseue', seed: 9921, info: 'yoseue' },
   { id: 'tana-5', batch: 'west', spot: 'tana:5', species: 'maple', style: 'kabudachi', seed: 4410 },
   { id: 'tana-6', batch: 'west', spot: 'tana:6', species: 'azalea', style: 'moyogi', seed: 7702 },
-  { id: 'tana-7', batch: 'west', spot: 'tana:7', species: 'maple', style: 'moyogi', seed: 2618 },
   // By the water, under the eave, at the veranda's end, at the door.
   { id: 'pond', batch: 'west', spot: 'pond:0', species: 'willow', style: 'shidare', seed: 5833 },
   { id: 'engawa', batch: 'west', spot: 'west:1', species: 'sakura', style: 'moyogi', seed: 3170 },

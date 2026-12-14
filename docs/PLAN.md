@@ -132,10 +132,18 @@ none of it has been measured on the laptop.
 
 ### 4. The house, made true
 
-Find and fix everything that does not meet: posts under beams, walls to
-roofs, sills to floors, the gate roof, the gap above the entrance hall.
-Then joinery where it shows, tiles with thickness and ridge ends, eaves
-with rafters, gutters and a rain chain, shutters in their box.
+The roofs have landed (`roofs.ts`): tiles in courses with ridges, hips
+and ogre tiles, eaves on rafters, a gutter and rain chain, a framed
+gate, tiled copings on every wall, copper pents, a pent on the
+north-east. Left of the roofs: copper under the main eave near black,
+hip tiles squeezed rather than cut, coping ends open at the gate posts
+and approximate at junctions, a slit at the gable board's foot, hip
+rafters showing below the soffit at the corners, the west garden walls
+unplastered outside.
+
+Still to do: posts under beams, walls to roofs, sills to floors, the
+gap above the entrance hall, joinery where it shows, shutters in their
+box. The bonsai room and veranda are being rebuilt now.
 
 ### 5. The house, larger
 

@@ -273,7 +273,7 @@ export class Post {
     const fl = o.film
     if (fl) {
       const L = fl.lens / 1000; const S = Math.max(fl.focus * 0.4, L * 1.5)
-      LENS.a = L * L / (Math.max(0.7, fl.fstop) * (S - L)) * 1000 / LONG_SIDE_MM * Math.max(this.size.x, this.size.y) * Math.max(0, fl.dof)
+      LENS.a = L * L / (Math.max(0.7, fl.fstop) * (S - L)) * 1000 / LONG_SIDE_MM * Math.max(this.size.x, this.size.y) * Math.max(0, fl.dof || 0)
       LENS.focus = fl.focus; LENS.max = Math.max(this.size.x, this.size.y) * 0.014
     } else { LENS.a = 0 }
     renderer.setRenderTarget(this.rt)

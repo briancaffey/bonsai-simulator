@@ -3,7 +3,7 @@
 // weeds and fertiliser cakes sit on top.
 
 import {
-  Group, Mesh, BoxGeometry, IcosahedronGeometry, PlaneGeometry, BufferGeometry, Float32BufferAttribute,
+  Group, Mesh, BoxGeometry, IcosahedronGeometry, PlaneGeometry, BufferGeometry, BufferAttribute, Float32BufferAttribute,
   MeshPhysicalMaterial, MeshStandardMaterial, Color, InstancedMesh, Matrix4, Quaternion, Vector3, Euler, DoubleSide
 } from 'three'
 import { makeRng, rand, pick, noise3, clamp, type Rng } from './rng'
@@ -181,18 +181,35 @@ export function buildPot (style: Style, conifer: boolean, seed: number): PotSet 
   const sw = shared('stand', seed, v => woodSurface('#241008', '#5a2a16', 3 + v, 26))
   const standMat = keep(new MeshPhysicalMaterial({ map: sw.map, normalMap: sw.normalMap, roughness: 0.5, clearcoat: 0.2, clearcoatRoughness: 0.4 }))
   standMat.normalScale.set(0.5, 0.5)
-  const box = (w: number, h: number, d: number, x: number, y: number, z: number) => {
-    const m = new Mesh(keep(new BoxGeometry(w, h, d)), standMat)
-    m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true
-    m.userData.info = 'stand'
-    g.add(m)
-  }
+  // One mesh for the whole stand: its pieces never move apart.
+  const pieces: BoxGeometry[] = []
+  const box = (w: number, h: number, d: number, x: number, y: number, z: number) => { pieces.push(new BoxGeometry(w, h, d).translate(x, y, z)) }
   box(shx * 2, 0.03, shz * 2, 0, standH - 0.015, 0)
   box(shx * 2 - 0.08, 0.02, shz * 2 - 0.08, 0, standH - 0.04, 0)
   for (const [fx, fz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
     box(0.035, standH - 0.03, 0.035, fx * (shx - 0.05), (standH - 0.03) / 2, fz * (shz - 0.05))
   }
   if (style.stand > 0.2) { box(shx * 2 - 0.1, 0.018, shz * 2 - 0.1, 0, standH * 0.35, 0) }
+  {
+    const n = pieces.reduce((a, p) => a + p.getAttribute('position').count, 0)
+    const pos = new Float32Array(n * 3); const nor = new Float32Array(n * 3); const uv = new Float32Array(n * 2); const index: number[] = []
+    let o = 0
+    for (const p of pieces) {
+      pos.set(p.getAttribute('position').array as Float32Array, o * 3)
+      nor.set(p.getAttribute('normal').array as Float32Array, o * 3)
+      uv.set(p.getAttribute('uv').array as Float32Array, o * 2)
+      for (const i of (p.getIndex()?.array ?? [])) { index.push(i + o) }
+      o += p.getAttribute('position').count
+      p.dispose()
+    }
+    const geo = new BufferGeometry()
+    geo.setAttribute('position', new BufferAttribute(pos, 3)); geo.setAttribute('normal', new BufferAttribute(nor, 3)); geo.setAttribute('uv', new BufferAttribute(uv, 2))
+    geo.setIndex(index)
+    const m = new Mesh(keep(geo), standMat)
+    m.castShadow = true; m.receiveShadow = true
+    m.userData.info = 'stand'
+    g.add(m)
+  }
 
   // ------------------------------------------------------------ pot walls
   // The outline swept up a profile: foot, wall, lip, and back down inside.

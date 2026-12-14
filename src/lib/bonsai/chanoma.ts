@@ -348,7 +348,7 @@ export function buildChanoma (kit: HouseKit): Chanoma {
     }
     wire.push({ geo: tube([new Vector3(-0.012, 0.004, 0.003), new Vector3(0, 0.009, 0.005), new Vector3(0.012, 0.004, 0.003)], () => 0.0028, 5) })
     add(specs, merge(wire), brass, 0, 0, 0, { cast: true })
-    const glassMat = keep(new MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.02, transmission: 0.9, thickness: 0.004, transparent: true, opacity: 0.35, envMapIntensity: 1.5 }))
+    const glassMat = keep(new MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.02, transmission: 0, transparent: true, opacity: 0.22, depthWrite: false, envMapIntensity: 1.5 }))
     for (const s of [-1, 1]) { add(specs, new CircleGeometry(R - 0.002, 28), glassMat, s * 0.052, 0, 0, { rx: -Math.PI / 2 + 0.12 }) }
   }
   specs.position.set(T.x - 0.3, T.top + 0.03, T.z + 0.3)

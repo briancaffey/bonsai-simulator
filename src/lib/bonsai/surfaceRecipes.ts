@@ -1168,19 +1168,21 @@ void surface (vec2 uv, inout S s) {
 void surface (vec2 uv, inout S s) {
   int sd = SEED();
   float age = uAge;
-  // Stems run along x, stacked along y about 1.45 mm each.
-  float rows = cells(1.45).y;
+  // Stems run along x, stacked along y about 1.5 mm each: a whole number of
+  // texels each (4 at 512 to 20 cm), or the bake beats against the stems and
+  // prints a second set of lines along them, a grid.
+  float rows = cells(1.5625).y;
   float vy = uv.y * rows;
   float row = floor(vy);
   float fy = fract(vy) - 0.5;
   float rh = h1(ivec2(int(mod(row, rows)), 0), sd);
   float rh2 = h1(ivec2(int(mod(row, rows)), 1), sd);
   // The warp lies under the rush in pairs every 目; the stems dip over it, alternately row by row.
-  float wcols = cells(14.5).x;
+  float wcols = cells(15.4).x;
   float wx = fract(uv.x * wcols);
-  float dip = (1.0 - smoothstep(0.0, 0.06, abs(wx - 0.5))) * (0.75 + 0.25 * mod(row, 2.0));
-  float stemH = sqrt(max(0.0, 1.0 - fy * fy * 4.0)) * (1.0 - 0.7 * dip);
-  float along = fbmXY(uv + vec2(rh, 0.0), vec2(40.0, 1.45), 3, sd + 1);
+  float dip = 0.18 * (1.0 - smoothstep(0.0, 0.06, abs(wx - 0.5))) * (0.75 + 0.25 * mod(row, 2.0));
+  float stemH = sqrt(max(0.0, 1.0 - fy * fy * 4.0)) * (1.0 - 0.45 * dip);
+  float along = fbmXY(uv + vec2(rh, 0.0), vec2(40.0, 1.5625), 3, sd + 1);
   // Each stem its own colour: most green-gold, some greener, a few brown.
   vec3 green = mix(rgb(164.0, 170.0, 104.0), rgb(140.0, 154.0, 92.0), rh);
   vec3 gold = mix(rgb(204.0, 182.0, 128.0), rgb(186.0, 162.0, 112.0), rh);
@@ -1190,7 +1192,7 @@ void surface (vec2 uv, inout S s) {
   col = mix(col, col * vec3(1.06, 1.08, 0.9), step(rh2, 0.08));
   // The seams between stems are dark; the groove over the warp a little darker.
   col *= 0.7 + 0.3 * smoothstep(0.0, 0.5, stemH);
-  col *= 1.0 - 0.14 * dip;
+  col *= 1.0 - 0.05 * dip;
   s.albedo = col;
   s.rough = 0.36 + 0.1 * (1.0 - stemH) + 0.06 * along + 0.08 * age;
   s.h = stemH * 0.7 + (along - 0.5) * 0.06;

@@ -2003,7 +2003,7 @@ export class BonsaiGame {
     const s = this.state
     s.season = seasonOf(s.day)
     for (const t of this.trees) { t.setSeason(s.season) }
-    this.room.setSeason(s.season)
+    this.room.setSeason(s.season, s.day)
     this.land?.setSeason(s.season)
     this.house.setSeason(s.season)
     // New leaves, new casters: the shadow's culling (light.ts, Casters) sorts them again.

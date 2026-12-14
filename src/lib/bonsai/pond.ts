@@ -426,7 +426,31 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
         .replace('#include <common>', '#include <common>\nattribute float kind;\nvarying float vKind;')
         .replace('#include <uv_vertex>', '#include <uv_vertex>\nvKind = kind;')
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform sampler2D uGrit;\nvarying float vKind;')
+        .replace('#include <normal_fragment_maps>', [
+          'vec3 geomN = normal;',
+          '#include <normal_fragment_maps>',
+          'if (bedW > 0.0) { normal = normalize(mix(normal, normalize(geomN + (viewMatrix * vec4(bedBump, 0.0)).xyz), bedW)); }'
+        ].join('\n'))
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.5, (1.0 - bedW) * (1.0 - smoothstep(0.03, 0.08, vUWP.y - uWaterY)));')
+        .replace('#include <common>', ['#include <common>', 'uniform sampler2D uGrit;', 'varying float vKind;', 'float bedW = 0.0; vec3 bedBump = vec3(0.0);',
+          // A cell of gravel: whether this point is on a stone (by the gap to the next stone, so they touch and part), its
+          // colour, and the slope of its rounded top.
+          'float bedHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }',
+          'void bedStones(vec2 pc, float salt, out float cov, out vec3 col, out vec2 slope) {',
+          '  vec2 ci = floor(pc); float d1 = 9.0; float d2 = 9.0; vec2 best = vec2(0.0); float id = 0.0;',
+          '  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {',
+          '    vec2 c = ci + vec2(float(i), float(j));',
+          '    vec2 o = c + 0.15 + 0.7 * vec2(bedHash(c + salt), bedHash(c + 7.3 + salt));',
+          '    float d = length((pc - o) * vec2(1.0, 1.0 + 0.6 * bedHash(c + 1.9)));',
+          '    if (d < d1) { d2 = d1; d1 = d; best = o; id = bedHash(c + 3.1 + salt); } else if (d < d2) { d2 = d; }',
+          '  }',
+          // Rounded stones with sand between, touching here and there.
+          '  float rad = 0.3 + 0.16 * bedHash(best * 1.3);',
+          '  cov = smoothstep(rad, rad - 0.07, d1) * smoothstep(0.0, 0.06, d2 - d1);',
+          '  col = id < 0.5 ? vec3(0.52, 0.51, 0.48) : id < 0.75 ? vec3(0.3, 0.3, 0.3) : id < 0.93 ? vec3(0.46, 0.39, 0.31) : vec3(0.76, 0.75, 0.7);',
+          '  col *= 0.8 + 0.4 * bedHash(best * 3.7) + 0.15 * smoothstep(0.5, 0.0, d1);',
+          '  slope = (pc - best) / rad * 0.9;',
+          '}'].join('\n'))
         .replace('#include <map_fragment>', [
           // Under the water the bed is seen bent by the surface above it: shifted by its slope, the more the deeper.
           'float bedD = max(uWaterY - vUWP.y, 0.0);',
@@ -439,21 +463,30 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
           // Grit where the ground is bare, the beach and the mud; finer, and less green.
           'vec3 gritC = texture2D(uGrit, muv * 2.3).rgb;',
           'diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * gritC * 1.15, vKind);',
-          // The bed: pebbles a few centimetres across over the sand, and in the deep the leaves of past autumns, brown and soft.
-          'if (bedD > 0.0) {',
-          '  vec2 pc = (vUWP.xz + (muv - vMapUv) / 0.75) * 10.0; vec2 ci = floor(pc); float best = 9.0; float pid = 0.0;',
-          '  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {',
-          '    vec2 c = ci + vec2(float(i), float(j));',
-          '    float dd = length((pc - c - vec2(hash2(c), hash2(c + 7.3))) * vec2(1.0, 1.0 + 0.5 * hash2(c + 1.9)));',
-          '    if (dd < best) { best = dd; pid = hash2(c + 3.1); }',
-          '  }',
-          '  float peb = smoothstep(0.5, 0.34, best) * step(0.55, pid) * smoothstep(0.3, 0.7, vnoise(vUWP.xz * 1.3));',
-          '  vec3 pebC = diffuseColor.rgb * mix(vec3(1.2, 1.15, 1.05), vec3(0.65, 0.63, 0.6), fract(pid * 7.13)) * (0.9 + 0.2 * smoothstep(0.5, 0.0, best));',
-          '  diffuseColor.rgb = mix(diffuseColor.rgb, pebC, peb * smoothstep(0.0, 0.08, bedD));',
-          '  vec2 lq = vUWP.xz * 2.4;',
-          '  float lit = smoothstep(0.6, 0.78, vnoise(lq) * 0.7 + vnoise(lq * 3.7 + 5.0) * 0.3) * smoothstep(0.25, 0.9, bedD);',
-          '  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.24, 0.14, 0.07) * (0.7 + 0.6 * vnoise(lq * 9.0)), lit * 0.75);',
-          '}'
+          // Below the waterline no moss ever: the pond's bed, its own. Sand, and over it river gravel of two sizes (granite,
+          // dark andesite, brown chert, a white quartz pebble here and there), each stone rounded; in the deep middle a film
+          // of silt and algae, dark green-brown, the gravel showing through it less and less. Just above the line the bank
+          // is bare wet earth, dark, before the moss begins.
+          'float wl = vUWP.y - uWaterY;',
+          'bedW = smoothstep(0.012, -0.012, wl);',
+          'if (bedW > 0.0) {',
+          '  vec2 bp = vUWP.xz + (muv - vMapUv) / 0.75;',
+          '  vec3 bedC = vec3(0.6, 0.55, 0.45) * (0.78 + 0.45 * texture2D(uGrit, bp * 1.9).r);',
+          '  float c1; vec3 k1; vec2 n1; bedStones(bp * 9.0, 0.0, c1, k1, n1);',
+          '  float c2; vec3 k2; vec2 n2; bedStones(bp * 21.0, 5.0, c2, k2, n2);',
+          '  float deep = smoothstep(0.25, 1.15, bedD + 0.25 * (vnoise(bp * 0.8) - 0.5));',
+          '  float fill = mix(0.85, 0.3, deep);',
+          '  c2 *= step(1.0 - fill, hash2(floor(bp * 21.0) + 0.5) * 0.6 + 0.4 * vnoise(bp * 2.0));',
+          '  c1 *= step(1.0 - fill * 0.8, vnoise(bp * 1.4 + 3.0));',
+          '  bedC = mix(bedC, k2, c2); bedC = mix(bedC, k1, c1);',
+          '  bedBump = vec3(n2.x, 0.0, n2.y) * c2 * 0.5 + vec3(n1.x, 0.0, n1.y) * c1 * 0.7;',
+          '  float film = deep * (0.55 + 0.45 * vnoise(bp * 3.3));',
+          '  bedC = mix(bedC, mix(vec3(0.2, 0.2, 0.12), vec3(0.17, 0.21, 0.1), vnoise(bp * 1.1 + 7.0)), film * 0.8);',
+          '  bedBump *= 1.0 - film * 0.7;',
+          '  diffuseColor.rgb = mix(diffuseColor.rgb, bedC, bedW);',
+          '}',
+          'float wetEarth = (1.0 - bedW) * (1.0 - smoothstep(0.03, 0.07 + 0.03 * vnoise(vUWP.xz * 6.0), wl));',
+          'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.13, 0.09) * (0.8 + 0.4 * vnoise(vUWP.xz * 14.0)), wetEarth * 0.85);'
         ].join('\n'))
     }
   })
@@ -489,6 +522,61 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
     ground.add(m)
   }
 
+  // What is only worth drawing near the water (not from the rooms, not from the air): the bank's lip, the bed's stones and leaves.
+  const near = new Group()
+  near.userData.info = 'ike'
+  g.add(near)
+  // The bank's lip: the moss and its roots overhang the water by a finger's breadth, dark and wet beneath, dipping into it,
+  // with the meniscus along it. It hides the line where the ground sheet goes under, and gives the eye the waterline.
+  {
+    const pos: number[] = []; const uvs: number[] = []; const cols: number[] = []; const idx: number[] = []
+    const rim = contour(0, 0.08)
+    const h = 0.005
+    let run = -1
+    rim.forEach(([x, z], i) => {
+      const gx = (pondSdf(x + h, z) - pondSdf(x - h, z)) / (2 * h); const gz = (pondSdf(x, z + h) - pondSdf(x, z - h)) / (2 * h); const gl = Math.hypot(gx, gz) || 1
+      const nx = gx / gl; const nz = gz / gl
+      const skip = beachK(x, z) > 0.2 || SLABS.some(b => Math.abs(b.x - x) < b.w * 0.6 && Math.abs(b.z - z) < b.len * 0.5)
+      if (skip) { run = -1; return }
+      const o = noise3(x * 3, 1, z * 3, 31) * 0.02
+      const out = 0.16; const over = 0.03 + o
+      const ox = x + nx * out; const oz = z + nz * out
+      const base = pos.length / 3
+      groundAt(ox, oz)
+      pos.push(ox, groundY(ox, oz) + 0.006, oz); cols.push(col.r * 0.42, col.g * 0.5, col.b * 0.3)
+      pos.push(x - nx * over, WATER_Y + 0.022 + o * 0.5, z - nz * over); cols.push(0.14, 0.15, 0.08)
+      pos.push(x - nx * (over - 0.008), WATER_Y - 0.02, z - nz * (over - 0.008)); cols.push(0.08, 0.07, 0.05)
+      for (const [px, , pz] of [[ox, 0, oz], [x, 0, z], [x, 0, z]] as const) { uvs.push(px * 0.75, pz * 0.75) }
+      if (run >= 0 && i > 0) {
+        const a = base - 3
+        idx.push(a, base, a + 1, a + 1, base, base + 1, a + 1, base + 1, a + 2, a + 2, base + 1, base + 2)
+      }
+      run = base
+    })
+    const geo = keep(new BufferGeometry())
+    geo.setAttribute('position', new Float32BufferAttribute(pos, 3))
+    geo.setAttribute('uv', new Float32BufferAttribute(uvs, 2))
+    geo.setAttribute('color', new Float32BufferAttribute(cols, 3))
+    geo.setIndex(idx)
+    geo.computeVertexNormals()
+    const lipMat = out.mat({ ...tiled(moss, 1), vertexColors: true, roughness: 0.8, side: DoubleSide }, 0.16, 'pondLip', {
+      extra: (sh: Shader) => {
+        underwater(sh, under)
+        sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', [
+          'float lwl = vUWP.y - uWaterY;',
+          '#ifdef USE_ENVMAP',
+          'outgoingLight += iblIrradiance * 0.16 * exp(-lwl * lwl * 160000.0);',
+          '#endif',
+          '#include <opaque_fragment>'
+        ].join('\n'))
+      }
+    })
+    const lip = new Mesh(geo, lipMat)
+    lip.receiveShadow = true
+    lip.userData.info = 'gogan'
+    near.add(lip)
+  }
+
   // The surface, and the koi in it (below).
   const pond = part('ike')
   pond.add(water.mesh)
@@ -506,10 +594,21 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
           'float wl = vUWP.y - uWaterY;',
           'float wetBand = (1.0 - smoothstep(0.015, 0.075 + 0.04 * vnoise(vUWP.xz * 9.0), wl)) * (1.0 - uSnow * 0.8);',
           'diffuseColor.rgb *= mix(1.0, 0.52, wetBand);',
-          'roughnessFactor = mix(roughnessFactor, 0.3, wetBand * step(0.0, wl));'
+          'roughnessFactor = mix(roughnessFactor, 0.3, wetBand * step(0.0, wl));',
+          // Under the water the stone is darker and greener, an algae film thickest on what faces up.
+          'vec3 nUp = inverseTransformDirection(normalize(vNormal), viewMatrix);',
+          'float under = smoothstep(0.0, -0.03, wl);',
+          'float algae = under * (0.45 + 0.55 * smoothstep(-0.2, 0.7, nUp.y)) * (0.6 + 0.4 * vnoise(vUWP.xz * 7.0 + vUWP.y * 5.0));',
+          'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.25, 0.12) * (0.7 + 0.5 * vnoise(vUWP.xz * 23.0)), algae * 0.8);'
         ].join('\n'))
         .replace('#include <opaque_fragment>', [
-          'outgoingLight += uBody * 3.0 * exp(-wl * wl * 250000.0);',
+          // The meniscus: where the water climbs the stone a thread of it faces the sky and shines.
+          'float men = exp(-wl * wl * 160000.0);',
+          '#ifdef USE_ENVMAP',
+          'outgoingLight += iblIrradiance * 0.16 * men;',
+          '#else',
+          'outgoingLight += ambientLightColor * 0.5 * men;',
+          '#endif',
           '#include <opaque_fragment>'
         ].join('\n'))
     }
@@ -572,7 +671,7 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
     bedStones.at(x, WATER_Y - d + sz * 0.15, z, sz, sz * rand(r, 0.45, 0.7), sz * rand(r, 0.7, 1.0), rand(r, 0, TAU), tone(0.85, 1.05))
     n++
   }
-  bedStones.build(stones)
+  bedStones.build(near)
   // For the mirror only: the same stones in the same places, coarse and matte.
   const mirrorRockMat = keep(new MeshLambertMaterial({ color: '#a9a79c', vertexColors: true }))
   const coarse = [...[0, 1].map(i => keep(boulder(1, 0.15, kit.seed + 510 + i))), ...[0, 1].map(i => keep(boulder(1, 0.1, kit.seed + 520 + i, 0.34))), keep(boulder(1, 0.18, kit.seed + 530))]
@@ -885,6 +984,20 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
   const floatMesh = keep(new InstancedMesh(leafGeo, fallenMat, FLOAT))
   floatMesh.frustumCulled = false
   floatMesh.userData.info = 'ochiba'
+  // Each its shadow on the bed, apart from it: nothing says "surface" more plainly.
+  floatMesh.castShadow = true
+  // Sunk: last autumn's leaves on the bed, dark and soft, most in the deep and under the maple.
+  const sunkMat = out.mat({ map: leafTex, alphaTest: 0.5, side: DoubleSide, roughness: 0.9 }, 0.12, 'sunkLeaf', { extra: (sh: Shader) => underwater(sh, under, { caustics: true }) })
+  const sunk = batch(keep(leafGeo), sunkMat, 'ochiba')
+  for (let n = 0, tries = 0; n < 70 && tries < 900; tries++) {
+    const x = rand(r, -3.8, 11.6); const z = rand(r, 10.6, 18.6)
+    const d = pondDepth(x, z)
+    if (pondSdf(x, z) > -0.15 || d < 0.15) { continue }
+    if (r() > 0.3 + 0.7 * Math.max(smooth(1.2, 0.3, Math.hypot(x - MAPLE.x, z - MAPLE.z) / 3), smooth(0.3, 1.2, d))) { continue }
+    sunk.at(x, WATER_Y - d + 0.012, z, rand(r, 0.8, 1.2), 1, rand(r, 0.8, 1.2), rand(r, 0, TAU), col.setHSL(rand(r, 0.05, 0.1), rand(r, 0.35, 0.6), rand(r, 0.14, 0.26)), rand(r, -0.15, 0.15), rand(r, -0.15, 0.15))
+    n++
+  }
+  sunk.build(near)
   const inPond = () => {
     for (let k = 0; k < 80; k++) { const x = rand(r, -4, 12); const z = rand(r, 10, 18.6); if (pondSdf(x, z) < -0.3) { return [x, z] as const } }
     return [7, 13.7] as const
@@ -1050,6 +1163,7 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
     update (time: number, dt: number, sunDir: Vector3, eye: Vector3 | null, seen: boolean) {
       seenNow = seen
       koi.update(time, dt, { season, sunDir, sun: sunAmt, eye })
+      near.visible = !!eye && Math.hypot(eye.x - 4, eye.z - 14) < 12 && eye.y < WATER_Y + 7
       if (!seen) { return }
       uTime.value = time
       water.update(time, dt, sunDir)

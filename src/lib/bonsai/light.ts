@@ -76,6 +76,15 @@ const WING_STEP = 0.05
  * wall's thickness, takes the light of the eaves outside it, not the rooms'.
  */
 const WING_SKIN = 0.14
+/**
+ * How much of the bonsai room's evening fill (room.ts, the warm directional
+ * light) and of its photograph (the environment) is taken from the wing's
+ * rooms once the lamps are lit: they are lit by their own lamps, and without
+ * this the fill washed them all one even amber. A room's own fittings in its
+ * outer wall's thickness (a window's sashes, seen from inside) count as the
+ * room, not the reveal: their materials say so with the define `WING_ROOM`.
+ */
+const WING_DARK = 0.88
 const WEST_SCREENS = 12.5
 const GROUND = -1.35
 
@@ -148,9 +157,15 @@ float skyBand (float t) { return 0.5 * t * t / (1.0 + t * t); }
 bool wingIn (vec3 q) {
   return ${WING_IN.map(r => `(q.x > ${f(r.x0)} && q.x < ${f(r.x1)} && q.z > ${f(r.z0)} && q.z < ${f(r.z1)} && (${r.roof.map(([c, gx, gz]) => `q.y < ${f(c)} + ${f(gx)} * q.x + ${f(gz)} * q.z`).join(' || ')}))`).join(' ||\n    ')};
 }
-vec2 skyOpen (vec3 p, vec3 n) {
+bool wingRoom (vec3 p, vec3 n) {
+#ifdef WING_ROOM
+  return true;
+#endif
   vec3 q = p + n * ${f(WING_STEP)};
-  if (wingIn(q) && wingIn(q + vec3(${f(WING_SKIN)}, 0.0, 0.0)) && wingIn(q - vec3(${f(WING_SKIN)}, 0.0, 0.0)) && wingIn(q + vec3(0.0, 0.0, ${f(WING_SKIN)})) && wingIn(q - vec3(0.0, 0.0, ${f(WING_SKIN)}))) { return vec2(0.04); }
+  return wingIn(q) && wingIn(q + vec3(${f(WING_SKIN)}, 0.0, 0.0)) && wingIn(q - vec3(${f(WING_SKIN)}, 0.0, 0.0)) && wingIn(q + vec3(0.0, 0.0, ${f(WING_SKIN)})) && wingIn(q - vec3(0.0, 0.0, ${f(WING_SKIN)}));
+}
+vec2 skyOpen (vec3 p, vec3 n) {
+  if (wingRoom(p, n)) { return vec2(0.04); }
   if (p.x > ${f(WALLS.x0)} && p.x < ${f(WALLS.x1)} && p.z > ${f(WALLS.z0)} && p.z < ${f(WALLS.z1)} && p.y < ${f(CEIL)}) {
     float lint = ${f(BEAM)} - p.y; float pent = ${f(PENT.eave)} - p.y;
     float up = 0.025 + skyBand(max(0.0, min(lint / max(p.x - ${f(WALLS.x0)}, 1e-3), pent / max(p.x - ${f(PENT.x0)}, 1e-3))));
@@ -291,13 +306,15 @@ function install () {
       '  float skyAmb = mix( skyVis.y, skyVis.x, ( vec4( geometryNormal, 0.0 ) * viewMatrix ).y * 0.5 + 0.5 );',
       '  vec3 kitchenAt = cameraPosition + ( vec4( geometryPosition, 0.0 ) * viewMatrix ).xyz;',
       '  float kitchenNight = kitchenLampOn() * kitchenIn( kitchenAt, ( vec4( geometryNormal, 0.0 ) * viewMatrix ).xyz );',
+      // The wing's rooms after dark: the bonsai room's lamp (the fill) and its photograph do not reach them; their own lamps do (wing.ts rooms).
+      '  float wingNight = kitchenLampOn() > 0.0 && wingRoom( kitchenAt, ( vec4( geometryNormal, 0.0 ) * viewMatrix ).xyz ) ? ' + f(WING_DARK) + ' * kitchenLampOn() : 0.0;',
       '#endif'
     ].join('\n'))
     // The room's fill is light come in through the openings: it lights what is under the roof, not the open garden.
     .replace(dirInfo, [
       dirInfo,
       '#if defined( USE_FOG ) && !( defined( USE_SHADOWMAP ) && ( UNROLLED_LOOP_INDEX < NUM_DIR_LIGHT_SHADOWS ) )',
-      '  directLight.color *= ( 1.0 - skyVis.x ) * ( 1.0 - 0.93 * kitchenNight );',
+      '  directLight.color *= ( 1.0 - skyVis.x ) * ( 1.0 - 0.93 * kitchenNight ) * ( 1.0 - wingNight );',
       '#endif'
     ].join('\n'))
     .replace(hemiCall, [
@@ -345,12 +362,12 @@ function install () {
     // reflect a picture of the kitchen's own: daidokoro.ts.)
     '  float envKitchen = 1.0 - 0.85 * kitchenNight;',
     '  #if defined( RE_IndirectDiffuse )',
-    '    iblIrradiance *= envVis * envKitchen;',
+    '    iblIrradiance *= envVis * envKitchen * ( 1.0 - wingNight );',
     // The photographed sky is bluer than the light it gives: the bounce from the ground and the garden warms what is in shade.
     '    iblIrradiance = mix( iblIrradiance, vec3( dot( iblIrradiance, vec3( 0.2126, 0.7152, 0.0722 ) ) ), 0.5 * envFlag );',
     '  #endif',
     '  #if defined( RE_IndirectSpecular )',
-    '    radiance *= envVis; clearcoatRadiance *= envVis;',
+    '    radiance *= envVis * ( 1.0 - wingNight ); clearcoatRadiance *= envVis * ( 1.0 - wingNight );',
     '  #endif',
     '#endif',
     C.lights_fragment_end

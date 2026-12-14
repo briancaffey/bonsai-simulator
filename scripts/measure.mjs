@@ -53,6 +53,7 @@ export const VIEWPOINTS = [
   { name: 'butsuma', world: { day: 20, hour: 10, weather: 'fair', doors: { ranmaA: 1, ranmaB: 1 } }, eye: { stand: [6.3, -26.6, -1.98, -0.05, false] } },
   { name: 'furo', world: { day: 100, hour: 19, weather: 'fair', doors: { datsui: 1, yudono: 1 } }, eye: { stand: [16.4, -26.0, -0.25, -0.15, false] } },
   { name: 'nando', world: { day: 20, hour: 10, weather: 'fair', doors: { butsumaNando: 1 } }, eye: { stand: [11.8, -28.1, 0, -0.08, false] } },
+  { name: 'roka', world: { day: 20, hour: 10, weather: 'fair' }, eye: { stand: [16.3, -6.3, 0, -0.06, false] } },
   { name: 'aerial', world: { day: 12, hour: 9.5, weather: 'fair' }, eye: { aloft: [-0.853, 1.12, 140] } },
   { name: 'snow-close', world: { day: 100, hour: 14.5, weather: 'snow', snow: 0.6, trees: { 'bench:0': 'pine' }, treeSnow: 0.8 }, eye: { stand: [-8.45, 5.6, PI, 0.3, true] } },
   { name: 'rain-dusk', world: { day: 40, hour: 19.1, weather: 'rain', wet: 1 }, eye: { stand: [3.5, 6.3, PI + 0.05, -0.2] } },

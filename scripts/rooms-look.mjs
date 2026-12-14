@@ -171,7 +171,28 @@ const NANDO = Object.keys(VIEWS).slice(Object.keys(VIEWS).indexOf('nando-in')),
   'naka-snow': { stand: [-2.75, -10.4, 0.1, -0.2], doors: {}, weather: 'snow', snow: 0.8, day: 100, hours: [12] },
   'naka-above': { cam: [[3.0, 3.6, -7.6], [-2.2, -1.0, -19.0], 40], doors: {} }
 }
-const FURO = Object.keys(VIEWS).slice(Object.keys(VIEWS).indexOf('furo-door'), Object.keys(VIEWS).indexOf('naka-wicket'))
+const FURO = Object.keys(VIEWS).slice(Object.keys(VIEWS).indexOf('furo-door'), Object.keys(VIEWS).indexOf('naka-wicket')),
+  // Step 10: the north corridor (roka.ts): from its doors, toward each wall, close on its things; the windows in rain and snow, and from outside. --set roka
+  'roka-landing': { stand: [16.3, -6.2, 0, -0.06], doors: {} },
+  'roka-end': { stand: [16.45, -24.3, PI, -0.06], doors: {} },
+  'roka-hall': { stand: [12.2, -7.6, -PI / 2 - 0.25, -0.05], doors: { toritsugiRoka: 1 } },
+  'roka-tsugi': { stand: [11.8, -15.2, -PI / 2 + 0.2, -0.05], doors: { tsuginomaRoka: 1 } },
+  'roka-datsui': { stand: [16.8, -27.2, PI, -0.04], doors: { datsui: 1 } },
+  'roka-n': { cam: [[15.35, 2.4, -14.4], [17.5, 1.7, -15.8], 50], doors: {} },
+  'roka-s': { cam: [[17.2, 2.5, -13.4], [15.1, 1.6, -16.4], 50], doors: {} },
+  'roka-floor': { cam: [[16.15, 0.15, -6.6], [16.6, -0.55, -16], 40], doors: {} },
+  'roka-chart': { cam: [[16.3, 2.2, -19.2], [15.19, 2.05, -20.0], 34], doors: {} },
+  'roka-broom': { cam: [[16.9, 2.1, -20.6], [15.2, 1.0, -22.6], 40], doors: {} },
+  'roka-window': { cam: [[16.2, 2.4, -13.1], [17.5, 1.7, -15.3], 36], doors: {} },
+  'roka-calendar': { cam: [[16.7, 2.9, -10.4], [15.13, 2.85, -11.2], 34], doors: {} },
+  'roka-lamp': { cam: [[16.6, 1.4, -15.0], [16.2, 4.4, -18.75], 44], doors: {} },
+  'roka-zokin': { cam: [[16.1, 2.1, -21.6], [17.45, 1.5, -23.8], 40], doors: {} },
+  'roka-rain': { cam: [[16.0, 2.6, -13.0], [17.6, 2.0, -15.4], 44], doors: {}, weather: 'rain', wet: 1, hours: [12, 21] },
+  'roka-snow': { cam: [[16.0, 2.6, -13.0], [17.6, 2.0, -15.4], 44], doors: {}, weather: 'snow', snow: 0.8, day: 100, hours: [8, 12] },
+  'roka-out': { cam: [[22.6, 1.8, -11.8], [17.5, 2.2, -15.5], 44], doors: {}, hours: [12, 21] }
+}
+const FURO = Object.keys(VIEWS).slice(Object.keys(VIEWS).indexOf('furo-door'), Object.keys(VIEWS).indexOf('roka-landing'))
+const ROKA = ['table-view', ...Object.keys(VIEWS).slice(Object.keys(VIEWS).indexOf('roka-landing'))]
 const THIRD = ['table-view', 'kitchen-door', 'kitchen-n', 'kitchen-kneel', 'kitchen-s', 'counter-close', 'stove-close', 'sink-close', 'sink-near', 'lamp-up',
   'living-door', 'living-w', 'living-s', 'tv-close', 'tv-side', 'entrance-out', 'entrance-in', 'entrance-hall', 'glass-in', 'glass-out',
   'alcove-spring', 'alcove-summer', 'alcove-autumn', 'alcove-winter', 'alcove-close', 'alcove-kneel']
@@ -179,7 +200,8 @@ const TORITSUGI = ['table-view', 'hall-landing', 'hall-n', 'hall-w', 'hall-kneel
 const only = opt('only', '')
 const SETS = { third: THIRD, toritsugi: TORITSUGI, furo: FURO, nando: NANDO },
 const NAKA = Object.keys(VIEWS).slice(Object.keys(VIEWS).indexOf('naka-wicket'))
-const SETS = { third: THIRD, toritsugi: TORITSUGI, furo: FURO, naka: NAKA }
+const SETS = { third: THIRD, toritsugi: TORITSUGI, furo: FURO, naka: NAKA },
+const SETS = { third: THIRD, toritsugi: TORITSUGI, furo: FURO, roka: ROKA }
 const views = only ? only.split(',') : SETS[opt('set', '')] ?? Object.keys(VIEWS)
 for (const v of views) { if (!VIEWS[v]) { console.error(`no view ${v}: ${Object.keys(VIEWS).join(' ')}`); process.exit(1) } }
 const tag = opt('tag', 'now')

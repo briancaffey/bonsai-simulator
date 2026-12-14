@@ -1,23 +1,28 @@
 // The shelf view (`/?shelf`, `/?shelf=moss`): a workshop scene that shows
 // one surface at a time on a sphere, a hand-sized block with softened edges
-// and a slab a little over a metre wide, on a neutral ground, under a sky
-// rendered here in code. Keys: ← → step through the surfaces, 1–4 the light
-// (noon, overcast, low sun, wet), V the view (default, near, far, grazing),
-// W wet on and off. `window.__shelf` lets scripts photograph it.
+// and a slab a little over a metre wide, on a neutral ground in a yard (a
+// house wall, an earth wall, trees: something for metal to reflect), under a
+// sky rendered here in code. Keys: ← → step through the surfaces, 1–5 the
+// light (noon, overcast, low sun, wet, sun behind), V the view (default,
+// near, far, grazing, run: eight boards, tiles, stones or blocks side by
+// side), W wet on and off. `window.__shelf` lets scripts photograph it.
 //
 // No Vue here; nothing of it is loaded by the main page.
 
 import {
-  ACESFilmicToneMapping, AmbientLight, BackSide, BoxGeometry, BufferGeometry, Color, DirectionalLight, Mesh, MeshStandardMaterial, PCFShadowMap,
-  PerspectiveCamera, PlaneGeometry, PMREMGenerator, Scene, ShaderMaterial, SphereGeometry, SRGBColorSpace, Vector3, WebGLRenderer, Group, Float32BufferAttribute,
+  ACESFilmicToneMapping, AmbientLight, BackSide, BoxGeometry, BufferGeometry, Color, CylinderGeometry, DirectionalLight, IcosahedronGeometry, InstancedMesh, Matrix4,
+  Mesh, MeshBasicMaterial, MeshStandardMaterial, PCFShadowMap, PerspectiveCamera, PlaneGeometry, PMREMGenerator, Quaternion, Scene, ShaderMaterial, SphereGeometry,
+  SRGBColorSpace, Vector3, WebGLRenderer, Group, Float32BufferAttribute, Euler, CircleGeometry,
   type WebGLRenderTarget
 } from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { attachShelf, detachShelf, RECIPES, SURFACE_NAMES, UNIT, type SurfaceName, type SurfaceMaterial } from './surfaces'
 
-type LightName = 'noon' | 'overcast' | 'low' | 'wet'
-type ViewName = 'default' | 'near' | 'far' | 'grazing'
+type LightName = 'noon' | 'overcast' | 'low' | 'wet' | 'behind'
+type ViewName = 'default' | 'near' | 'far' | 'grazing' | 'run'
+const VIEWS: ViewName[] = ['default', 'near', 'far', 'grazing', 'run']
 
 interface Sky { sun: Vector3, sunColor: Color, sunI: number, zenith: Color, horizon: Color, ground: Color, glow: number, wet: number, exposure: number }
 
@@ -30,7 +35,9 @@ const LIGHTS: Record<LightName, Sky> = {
   noon: { sun: dir(58, 72), sunColor: new Color(1, 0.97, 0.92), sunI: 4.2, zenith: new Color(0.16, 0.3, 0.62), horizon: new Color(0.55, 0.62, 0.72), ground: new Color(0.16, 0.15, 0.13), glow: 0.6, wet: 0, exposure: 0.85 },
   overcast: { sun: dir(55, 35), sunColor: new Color(1, 1, 1), sunI: 0.25, zenith: new Color(0.62, 0.64, 0.68), horizon: new Color(0.42, 0.44, 0.47), ground: new Color(0.09, 0.09, 0.085), glow: 0.1, wet: 0, exposure: 1.35 },
   low: { sun: dir(9, 58), sunColor: new Color(1, 0.62, 0.34), sunI: 2.6, zenith: new Color(0.1, 0.16, 0.36), horizon: new Color(0.62, 0.5, 0.42), ground: new Color(0.09, 0.07, 0.06), glow: 1.6, wet: 0, exposure: 1.0 },
-  wet: { sun: dir(55, 35), sunColor: new Color(1, 1, 1), sunI: 0.2, zenith: new Color(0.5, 0.52, 0.56), horizon: new Color(0.34, 0.36, 0.39), ground: new Color(0.06, 0.06, 0.06), glow: 0.1, wet: 1, exposure: 1.5 }
+  wet: { sun: dir(55, 35), sunColor: new Color(1, 1, 1), sunI: 0.2, zenith: new Color(0.5, 0.52, 0.56), horizon: new Color(0.34, 0.36, 0.39), ground: new Color(0.06, 0.06, 0.06), glow: 0.1, wet: 1, exposure: 1.5 },
+  // Late afternoon sun behind the piece, low: for paper, and for what glows at its edges against the light (moss).
+  behind: { sun: dir(22, 195), sunColor: new Color(1, 0.8, 0.6), sunI: 3.2, zenith: new Color(0.12, 0.2, 0.42), horizon: new Color(0.6, 0.55, 0.5), ground: new Color(0.1, 0.09, 0.08), glow: 1.2, wet: 0, exposure: 0.95 }
 }
 
 const skyMaterial = () => new ShaderMaterial({
@@ -68,6 +75,128 @@ function worldUV (g: BufferGeometry, scale = 1) {
   return g
 }
 
+// ---------------------------------------------------------------- what is round the bench
+//
+// Metal shows what is round it, so the bench stands in a yard: the house wall
+// behind the eye (white plaster over a dark board skirt, under deep eaves), an
+// earth wall to the left, a mass of trees beyond, and the ground. They are lit
+// on the processor (each vertex its albedo times the sun and sky it faces), so
+// one flat material serves all of them, in the scene and in the environment.
+
+interface Prop { geo: BufferGeometry, albedo: (p: Vector3, i: number) => Color, shade: number }
+
+const rnd = (i: number) => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x) }
+
+function lump (r: number, seed: number) {
+  const g = mergeVertices(new IcosahedronGeometry(r, 3).deleteAttribute('normal').deleteAttribute('uv'))
+  const p = g.getAttribute('position')
+  const v = new Vector3()
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i)
+    const k = 1 + 0.18 * Math.sin(v.x * 2.1 / r + seed) * Math.sin(v.y * 2.7 / r + seed * 2) + 0.1 * Math.sin(v.z * 5.3 / r + seed * 3) + 0.06 * Math.sin((v.x + v.y) * 9 / r)
+    v.multiplyScalar(k); v.y *= 0.8
+    p.setXYZ(i, v.x, v.y, v.z)
+  }
+  g.computeVertexNormals()
+  return g
+}
+
+function yard (): Prop[] {
+  const U = UNIT
+  const at = (g: BufferGeometry, x: number, y: number, z: number, ry = 0) => { g.rotateY(ry); g.translate(x * U, y * U, z * U); return g }
+  const plaster = new Color(0.72, 0.7, 0.65); const board = new Color(0.1, 0.075, 0.06); const roof = new Color(0.07, 0.07, 0.075); const earth = new Color(0.36, 0.28, 0.2)
+  const props: Prop[] = []
+  // The house: 12 m of wall 7 m behind the eye, posts every 1.8 m, a board skirt, eaves 0.9 m deep.
+  props.push({ geo: at(new BoxGeometry(12 * U, 1.7 * U, 0.15 * U), -1, 1.85, 7.2), albedo: () => plaster, shade: 1 })
+  props.push({ geo: at(new BoxGeometry(12 * U, 1.0 * U, 0.2 * U), -1, 0.5, 7.15), albedo: (_p, i) => board.clone().multiplyScalar(0.85 + 0.3 * rnd(Math.floor(i / 24))), shade: 1 })
+  for (let k = 0; k < 7; k++) { props.push({ geo: at(new BoxGeometry(0.12 * U, 2.7 * U, 0.12 * U), -6.4 + k * 1.8, 1.35, 7.05), albedo: () => board, shade: 1 }) }
+  props.push({ geo: at(new BoxGeometry(13 * U, 0.25 * U, 1.6 * U), -1, 2.85, 6.6), albedo: () => roof, shade: 0.5 })
+  // The earth wall to the left, with its tiled cap.
+  props.push({ geo: at(new BoxGeometry(0.3 * U, 1.9 * U, 14 * U), -7.5, 0.95, -1), albedo: () => earth, shade: 1 })
+  props.push({ geo: at(new BoxGeometry(0.6 * U, 0.15 * U, 14.2 * U), -7.5, 1.95, -1), albedo: () => roof, shade: 1 })
+  // Trees beyond: dark clumps of foliage on a couple of trunks.
+  const leaf = (p: Vector3, i: number) => new Color(0.05, 0.075, 0.03).multiplyScalar(0.7 + 0.6 * rnd(i * 0.37 + p.y)).lerp(new Color(0.09, 0.1, 0.04), 0.4 * rnd(i))
+  for (let k = 0; k < 9; k++) {
+    const x = -7 + k * 1.9 + rnd(k) * 1.2; const z = -10 - rnd(k + 9) * 3; const r = 1.6 + rnd(k + 3) * 1.4; const y = 2.6 + rnd(k + 5) * 3
+    props.push({ geo: at(lump(r * U, k), x, y, z, rnd(k) * 6), albedo: leaf, shade: 0.55 })
+  }
+  for (let k = 0; k < 3; k++) { props.push({ geo: at(new CylinderGeometry(0.12 * U, 0.2 * U, 3 * U, 8), -4 + k * 4.5, 1.5, -10.5 - k), albedo: () => new Color(0.08, 0.06, 0.05), shade: 0.6 }) }
+  for (const p of props) { if (p.geo.getAttribute('uv')) { p.geo.deleteAttribute('uv') } }
+  return props
+}
+
+/** Light the yard's vertices for this sky: albedo times the sun and the sky each faces. */
+function lightYard (props: Prop[], L: { sun: Vector3, sunColor: Color, sunI: number, zenith: Color, horizon: Color, ground: Color }) {
+  const n = new Vector3(); const p = new Vector3(); const c = new Color(); const sky = new Color(); const up = new Color()
+  const top = L.zenith.clone().lerp(L.horizon, 0.4)
+  for (const pr of props) {
+    const pos = pr.geo.getAttribute('position'); const nor = pr.geo.getAttribute('normal')
+    let col = pr.geo.getAttribute('color') as Float32BufferAttribute | undefined
+    if (!col) { col = new Float32BufferAttribute(new Float32Array(pos.count * 3), 3); pr.geo.setAttribute('color', col) }
+    for (let i = 0; i < pos.count; i++) {
+      p.fromBufferAttribute(pos, i); n.fromBufferAttribute(nor, i)
+      const a = pr.albedo(p, i)
+      up.copy(L.ground).lerp(top, 0.5 + 0.5 * n.y)
+      sky.copy(L.horizon).lerp(up, Math.abs(n.y))
+      const sunK = Math.max(0, n.dot(L.sun)) * L.sunI / Math.PI * pr.shade
+      c.copy(L.sunColor).multiplyScalar(sunK).add(sky).multiply(a)
+      col.setXYZ(i, c.r, c.g, c.b)
+    }
+    col.needsUpdate = true
+  }
+}
+
+// ---------------------------------------------------------------- a run of eight
+
+/** One smoked pantile (sangawara), about 30 cm square: a trough and a roll, a little thick, in world units. */
+function pantile () {
+  const U = UNIT; const w = 0.3 * U; const len = 0.3 * U; const t = 0.016 * U; const rise = 0.045 * U
+  const nx = 24; const nz = 6
+  const lip = w - 0.265 * U
+  // The roll and the trough, and the lip that tucks under the next tile's roll.
+  const prof = (x: number) => { const u = x / w + 0.5; return rise * (0.5 - 0.5 * Math.cos(u * Math.PI * 2)) * 0.9 + rise * 0.1 * Math.sin(u * Math.PI * 4) - t * 1.2 * (1 - Math.min(1, Math.max(0, (x + w / 2) / (lip * 1.4)))) }
+  const pos: number[] = []; const idx: number[] = []
+  for (let side = 0; side < 2; side++) {
+    for (let j = 0; j <= nz; j++) {
+      for (let i = 0; i <= nx; i++) { const x = -w / 2 + w * i / nx; pos.push(x, prof(x) + (side ? 0 : t), len * j / nz) }
+    }
+    const o = side * (nx + 1) * (nz + 1)
+    for (let j = 0; j < nz; j++) {
+      for (let i = 0; i < nx; i++) {
+        const a = o + j * (nx + 1) + i
+        if (side) { idx.push(a, a + 1, a + nx + 1, a + 1, a + nx + 2, a + nx + 1) } else { idx.push(a, a + nx + 1, a + 1, a + 1, a + nx + 1, a + nx + 2) }
+      }
+    }
+  }
+  // The lower end's thickness.
+  const o = pos.length / 3
+  for (let i = 0; i <= nx; i++) { const x = -w / 2 + w * i / nx; pos.push(x, prof(x) + t, 0, x, prof(x), 0) }
+  for (let i = 0; i < nx; i++) { const a = o + i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3) }
+  const g = new BufferGeometry()
+  g.setAttribute('position', new Float32BufferAttribute(pos, 3))
+  g.setIndex(idx)
+  g.computeVertexNormals()
+  // UVs in world units along the tile's own face.
+  const uv: number[] = []
+  for (let i = 0; i < pos.length / 3; i++) { uv.push(pos[i * 3] as number, pos[i * 3 + 2] as number) }
+  g.setAttribute('uv', new Float32BufferAttribute(uv, 2))
+  return g
+}
+
+/** A river stone: a flattened lump. */
+function pebble () {
+  const g = new IcosahedronGeometry(0.05 * UNIT, 4)
+  const p = g.getAttribute('position'); const v = new Vector3()
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i).normalize()
+    const k = 1 + 0.08 * Math.sin(v.x * 3.1 + 1) * Math.sin(v.z * 2.3 + 2) + 0.04 * Math.sin(v.y * 5 + v.x * 4)
+    v.multiplyScalar(0.05 * UNIT * k); v.x *= 1.35; v.y *= 0.55
+    p.setXYZ(i, v.x, v.y, v.z)
+  }
+  g.computeVertexNormals()
+  return g
+}
+
 export function openShelf (host: HTMLElement) {
   host.innerHTML = ''
   const renderer = new WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true })
@@ -93,10 +222,19 @@ export function openShelf (host: HTMLElement) {
   const skyMesh = new Mesh(new SphereGeometry(150, 48, 24), skyMat)
   scene.add(skyMesh)
   const envScene = new Scene()
-  const envSky = new Mesh(new SphereGeometry(10, 48, 24), skyMat)
+  const envSky = new Mesh(new SphereGeometry(120, 48, 24), skyMat)
   envScene.add(envSky)
   const pmrem = new PMREMGenerator(renderer)
   let env: WebGLRenderTarget | null = null
+  // The yard, in the scene and (seen from just above the bench) in the environment.
+  const props = yard()
+  const yardMat = new MeshBasicMaterial({ vertexColors: true })
+  const yardGroup = new Group(); const envYard = new Group()
+  for (const p of props) { yardGroup.add(new Mesh(p.geo, yardMat)); envYard.add(new Mesh(p.geo, yardMat)) }
+  const envGround = new Mesh(new CircleGeometry(60, 48).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: 0x000000 }))
+  envYard.add(envGround)
+  envYard.position.y = -0.25 * UNIT
+  scene.add(yardGroup); envScene.add(envYard)
 
   const sun = new DirectionalLight(0xffffff, 1)
   sun.castShadow = true
@@ -126,6 +264,65 @@ export function openShelf (host: HTMLElement) {
   const slab = new Mesh(slabGeo); const big = new Mesh(bigGeo); const block = new Mesh(blockGeo); const ball = new Mesh(sphereGeo)
   for (const m of [slab, big, block, ball]) { m.castShadow = true; m.receiveShadow = true; set.add(m) }
 
+  // The run: eight of a thing side by side, each its own piece (no two alike, or it is not finished).
+  const runGroup = new Group()
+  scene.add(runGroup)
+  let runWidth = 1
+  const tileGeo = pantile(); const pebbleGeo = pebble()
+  const clearRun = () => {
+    for (const o of [...runGroup.children]) {
+      runGroup.remove(o)
+      const g = (o as Mesh).geometry
+      if (g !== tileGeo && g !== pebbleGeo && g !== blockGeo) { g.dispose() }
+      if (o instanceof InstancedMesh) { o.dispose() }
+    }
+  }
+  const buildRun = (R: (typeof RECIPES)[SurfaceName]) => {
+    clearRun()
+    const upright = R.shelf.pose === 'upright'
+    const m4 = new Matrix4(); const q = new Quaternion(); const e = new Euler(); const sc = new Vector3(1, 1, 1); const p = new Vector3()
+    if (R.shelf.boards) {
+      // Boards: eight, a few millimetres apart, each its own column of the floor (or the fence).
+      const bw = R.shelf.boards[0] * UNIT; const gap = 0.006 * UNIT; const pitch = bw + gap; const len = 1.0 * UNIT
+      const m = shelf.material(name, { boards: [pitch, 100 * UNIT], side: 0, frame: R.shelf.frame ? { foot: 0, top: len } : undefined })
+      mats.push(m)
+      for (let i = 0; i < 8; i++) {
+        const g = new BoxGeometry(bw, 0.02 * UNIT, len)
+        if (upright) { g.rotateX(Math.PI / 2); g.translate((i - 4 + 0.5) * pitch, len / 2 + 0.02 * UNIT, -0.2 * UNIT) } else { g.translate((i - 4 + 0.5) * pitch, 0.01 * UNIT, 0) }
+        const b = new Mesh(worldUV(g), m); b.castShadow = true; b.receiveShadow = true
+        runGroup.add(b)
+      }
+      runWidth = 8 * pitch
+      return
+    }
+    const tile = R === RECIPES.roofTile
+    const stone = R === RECIPES.riverStone
+    const geo = tile ? tileGeo : stone ? pebbleGeo : blockGeo
+    const m = shelf.material(name, stone ? { mapping: 'box' } : {})
+    mats.push(m)
+    const im = new InstancedMesh(geo, m, 8)
+    const pitch = tile ? 0.265 * UNIT : stone ? 0.15 * UNIT : 0.19 * UNIT
+    for (let i = 0; i < 8; i++) {
+      const x = (i - 3.5) * pitch
+      if (tile) {
+        // Two courses of four on a roof of about 25 degrees, the upper course's lower ends lapping the lower's heads.
+        const c = Math.floor(i / 4); const j = i % 4
+        const rise = 0.42; const exp = 0.235 * UNIT
+        e.set(rise + 0.06, Math.PI, 0.012 * Math.sin(i * 2.3)); p.set((j - 1.5) * pitch, 0.05 * UNIT + c * exp * Math.sin(rise) + 0.02 * UNIT * c, 0.25 * UNIT - c * exp * Math.cos(rise))
+      } else if (stone) {
+        e.set(0.1 * Math.sin(i * 1.7), i * 1.9, 0.08 * Math.cos(i * 2.9)); p.set(x, 0.026 * UNIT, 0.05 * UNIT * Math.sin(i * 2.1))
+        sc.setScalar(0.8 + 0.35 * rnd(i + 0.5))
+      } else {
+        e.set(0, 0.25 * Math.sin(i * 1.3), 0); p.set(x, 0.045 * UNIT, 0)
+      }
+      m4.compose(p, q.setFromEuler(e), sc)
+      im.setMatrixAt(i, m4)
+    }
+    im.castShadow = true; im.receiveShadow = true
+    runGroup.add(im)
+    runWidth = tile ? 4.2 * pitch : 8 * pitch
+  }
+
   let name: SurfaceName = SURFACE_NAMES[0] as SurfaceName
   let light: LightName = 'noon'
   let view: ViewName = 'default'
@@ -140,7 +337,8 @@ export function openShelf (host: HTMLElement) {
   const place = () => {
     const upright = pose() === 'upright'
     const far = view === 'far'
-    slab.visible = !far; big.visible = far
+    const run = view === 'run'
+    slab.visible = !far && !run; big.visible = far; block.visible = !run; ball.visible = !run; runGroup.visible = run
     const target = far ? big : slab
     if (upright) {
       target.rotation.set(Math.PI / 2, 0, 0)
@@ -167,6 +365,10 @@ export function openShelf (host: HTMLElement) {
       if (upright) { camera.position.set(1.1 * UNIT, 0.5 * UNIT, 0.1 * UNIT) }
       controls.target.set(0, upright ? 0.5 * UNIT : 0.02 * UNIT, upright ? -0.35 * UNIT : 0)
     }
+    if (run) {
+      const d = Math.max(runWidth, 0.9 * UNIT) * (name === 'roofTile' ? 1.25 : 1.2)
+      if (upright && RECIPES[name].shelf.boards) { camera.position.set(0.15 * d, 0.55 * UNIT, 0.95 * d + 0.3 * UNIT); controls.target.set(0, 0.45 * UNIT, -0.2 * UNIT) } else { camera.position.set(0.12 * d, 0.62 * d, 0.78 * d); controls.target.set(0, 0, 0) }
+    }
     camera.near = view === 'near' ? 0.01 : 0.05
     camera.updateProjectionMatrix()
     controls.update()
@@ -178,13 +380,14 @@ export function openShelf (host: HTMLElement) {
     name = want
     const R = RECIPES[name]
     const boards = R.shelf.boards
-    const flat = shelf.material(name, { boards: boards ? [boards[0] * UNIT, boards[1] * UNIT] : undefined, side: 0 })
+    const flat = shelf.material(name, { boards: boards ? [boards[0] * UNIT, boards[1] * UNIT] : undefined, side: 0, frame: R.shelf.frame ? { foot: 0, top: view === 'far' ? 6 * UNIT : S } : undefined })
     const ballM = shelf.material(name, { mapping: 'box' })
     const blockM = shelf.material(name, {})
     slab.material = flat; big.material = flat; ball.material = ballM; block.material = blockM
     mats = [flat, ballM, blockM]
+    if (view === 'run') { buildRun(R) } else { clearRun() }
     // A worn path across the floors that take one.
-    if (name === 'floorBoards' || name === 'asphalt') { flat.surface.wear(0, [-S * 0.5, 0.1 * UNIT], [S * 0.5, -0.2 * UNIT], 0.18 * UNIT) }
+    if (name === 'floorBoards' || name === 'asphalt' || name === 'tatami') { flat.surface.wear(0, [-S * 0.5, 0.1 * UNIT], [S * 0.5, -0.2 * UNIT], 0.18 * UNIT) }
     applyWet()
     applyLight()
     place()
@@ -204,8 +407,12 @@ export function openShelf (host: HTMLElement) {
     const L = LIGHTS[light]
     const u = skyMat.uniforms
     u.sun!.value.copy(L.sun); u.sunColor!.value.copy(L.sunColor); u.zenith!.value.copy(L.zenith); u.horizon!.value.copy(L.horizon); u.ground!.value.copy(L.ground); u.glow!.value = L.glow
+    lightYard(props, L)
+    // The ground round the bench as the environment sees it: the 18 % grey, lit by sun and sky.
+    const skyAvg = L.zenith.clone().lerp(L.horizon, 0.5)
+    ;(envGround.material as MeshBasicMaterial).color.copy(L.sunColor).multiplyScalar(Math.max(0, L.sun.y) * L.sunI / Math.PI).add(skyAvg).multiplyScalar(0.18)
     env?.dispose()
-    env = pmrem.fromScene(envScene, 0, 0.1, 50)
+    env = pmrem.fromScene(envScene, 0, 0.1, 400)
     scene.environment = env.texture
     sun.color.copy(L.sunColor)
     sun.intensity = L.sunI
@@ -229,10 +436,10 @@ export function openShelf (host: HTMLElement) {
     const i = SURFACE_NAMES.indexOf(name)
     if (e.key === 'ArrowRight' || e.key === ']') { show(SURFACE_NAMES[(i + 1) % SURFACE_NAMES.length] as string) }
     if (e.key === 'ArrowLeft' || e.key === '[') { show(SURFACE_NAMES[(i - 1 + SURFACE_NAMES.length) % SURFACE_NAMES.length] as string) }
-    const lights: LightName[] = ['noon', 'overcast', 'low', 'wet']
-    if (e.key >= '1' && e.key <= '4') { setLight(lights[Number(e.key) - 1] as string) }
+    const lights: LightName[] = ['noon', 'overcast', 'low', 'wet', 'behind']
+    if (e.key >= '1' && e.key <= '5') { setLight(lights[Number(e.key) - 1] as string) }
     if (e.key === 'w' || e.key === 'W') { wet = wet > 0 ? 0 : 1; show(name) }
-    if (e.key === 'v' || e.key === 'V') { const vs: ViewName[] = ['default', 'near', 'far', 'grazing']; view = vs[(vs.indexOf(view) + 1) % vs.length] as ViewName; show(name) }
+    if (e.key === 'v' || e.key === 'V') { view = VIEWS[(VIEWS.indexOf(view) + 1) % VIEWS.length] as ViewName; show(name) }
   }
   window.addEventListener('keydown', onKey)
   const onResize = () => {
@@ -260,10 +467,12 @@ export function openShelf (host: HTMLElement) {
     show: (n: string) => show(n),
     light: (n: string) => { setLight(n); return light },
     wet: (x: number) => { wet = x; show(name); return wet },
-    view: (v: string) => { if (['default', 'near', 'far', 'grazing'].includes(v)) { view = v as ViewName; show(name) } return view },
+    view: (v: string) => { if ((VIEWS as string[]).includes(v)) { view = v as ViewName; show(name) } return view },
     /** Everything baked so far, and the total texture memory in MB. */
     stats: () => ({ surfaces: shelf.stats(), mb: shelf.bytes() / 1048576 }),
     frames: () => frames,
+    /** Each baked surface baked again with its shader compiled: the bake alone, in ms. */
+    warm: () => shelf.stats().map(st => ({ name: st.name, ms: shelf.measure(st.name) })),
     info: () => ({ ...renderer.info.render, textures: renderer.info.memory.textures, renderer: renderer.getContext().getParameter(renderer.getContext().VERSION) as string }),
     dispose: () => {
       cancelAnimationFrame(raf)
@@ -272,8 +481,9 @@ export function openShelf (host: HTMLElement) {
       controls.dispose()
       detachShelf()
       env?.dispose(); pmrem.dispose()
-      for (const g of [slabGeo, bigGeo, blockGeo, sphereGeo, skyMesh.geometry, envSky.geometry, ground.geometry]) { g.dispose() }
-      skyMat.dispose(); groundMat.dispose()
+      clearRun()
+      for (const g of [slabGeo, bigGeo, blockGeo, sphereGeo, tileGeo, pebbleGeo, skyMesh.geometry, envSky.geometry, ground.geometry, envGround.geometry, ...props.map(p => p.geo)]) { g.dispose() }
+      skyMat.dispose(); groundMat.dispose(); yardMat.dispose(); (envGround.material as MeshBasicMaterial).dispose()
       renderer.dispose()
       host.innerHTML = ''
     }

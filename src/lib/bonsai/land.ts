@@ -137,9 +137,9 @@ function nearTrees (): GardenPlanting[] {
     // The great zelkova behind the house, where the hill begins past the north wall: 19 m, its crown as wide.
     at('keyaki', 44, -26, 48, 0.4, [0.04, 0.02], 11),
     // The persimmon by the kitchen door.
-    at('kaki', 17.5, 11.5, 17, 1.2, [0.05, 0.08], 12, true),
+    at('kaki', 17.2, 13.4, 17, 1.2, [0.02, 0.1], 12, true),
     // A red pine leaning in over the south wall of the dry garden.
-    at('akamatsu', -17.2, -4.5, 28, 0.2, [0.42, 0.06], 13),
+    at('akamatsu', -19.6, -4.2, 28, 0.2, [0.2, 0.05], 13),
     // A wild cherry down the slope in front, and maples by the stream and the west wall.
     at('yamazakura', -44, 18, 34, 2.1, [-0.06, 0.04], 14),
     at('kaede', 24, 40, 20, 1.8, [0.04, 0.1], 16, true),

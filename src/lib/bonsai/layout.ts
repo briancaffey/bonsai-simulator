@@ -331,9 +331,9 @@ export const WINDOWS: WindowSpec[] = [
   { id: 'rokaW1', axis: 'z', line: GEYA.x, span: [-11.5, -8.5], sill: 0.9, head: 3.6, zones: ['roka', 'north'], shut: true, owner: 'roka.ts', what: 'sash window on the north strip' },
   { id: 'rokaW2', axis: 'z', line: GEYA.x, span: [-16.5, -13.5], sill: 0.9, head: 3.6, zones: ['roka', 'north'], shut: true, owner: 'roka.ts', what: 'sash window, the stone basin and nandina outside' },
   { id: 'rokaW3', axis: 'z', line: GEYA.x, span: [-21.5, -18.5], sill: 0.9, head: 3.6, zones: ['roka', 'north'], shut: true, owner: 'roka.ts', what: 'sash window' },
-  { id: 'benjoW', axis: 'z', line: GEYA.annexX, span: [-24.2, -23.2], sill: 2.2, head: 3.1, zones: ['furo', 'north'], shut: true, owner: 'furo.ts', what: 'the toilet\'s small high window, barred' },
-  { id: 'datsuiW', axis: 'z', line: GEYA.annexX, span: [-29, -26], sill: 1.4, head: 3.0, zones: ['furo', 'north'], shut: true, owner: 'furo.ts', what: 'washroom window over the basin' },
-  { id: 'yudonoW', axis: 'z', line: GEYA.annexX, span: [-34, -31], sill: 1.2, head: 3.0, zones: ['furo', 'north'], shut: true, owner: 'furo.ts', what: 'the bath\'s frosted window to the back' },
+  { id: 'benjoW', axis: 'z', line: GEYA.annexX, span: [-24.2, -23.2], sill: 2.2, head: 3.1, zones: ['furo', 'north'], shut: false, owner: 'furo.ts', what: 'the toilet\'s small high window, barred' },
+  { id: 'datsuiW', axis: 'z', line: GEYA.annexX, span: [-29, -26], sill: 1.4, head: 3.0, zones: ['furo', 'north'], shut: false, owner: 'furo.ts', what: 'washroom window over the washer' },
+  { id: 'yudonoW', axis: 'z', line: GEYA.annexX, span: [-34, -31], sill: 1.2, head: 3.0, zones: ['furo', 'north'], shut: false, owner: 'furo.ts', what: 'the bath\'s frosted window to the back' },
   { id: 'nandoW', axis: 'x', line: -35.06, span: [12, 13.5], sill: 2.0, head: 3.0, zones: ['yard', 'nando'], shut: true, owner: 'nando.ts', what: 'the store\'s one small barred window' },
   { id: 'sagyoW1', axis: 'x', line: -35.06, span: [5.5, 9.5], sill: 1.0, head: 3.6, zones: ['yard', 'sagyoba'], shut: true, owner: 'sagyoba.ts', what: 'the workroom\'s window over the bench' },
   { id: 'sagyoW2', axis: 'x', line: -35.06, span: [1, 4], sill: 0.6, head: 3.0, zones: ['yard', 'sagyoba'], shut: true, owner: 'sagyoba.ts', what: 'the earth floor\'s window' }
@@ -563,5 +563,6 @@ export const MEASURE_VIEWS = [
   { name: 'toritsugi', stand: [16.2, -6.5, Math.PI / 2, -0.05, false], doors: { toritsugiRoka: 1 }, what: 'on the landing, looking south into the hall' },
   { name: 'tsuginoma', stand: [9.5, -11.5, 0, -0.1, true], doors: { ranmaA: 1, ranmaB: 1, tsuginomaEn: 1 }, what: 'kneeling in the tsugi-no-ma, through the transom doors to the butsuma, the engawa open' },
   { name: 'court', stand: [-2.5, -25, Math.PI + 0.25, -0.05, false], doors: {}, what: 'from the court\'s far end, back along the engawa toward the old house' },
-  { name: 'yard', stand: [21.5, -49, 2.29, -0.05, false], doors: {}, what: 'by the carport, across the yard to the wing\'s east end' }
+  { name: 'yard', stand: [21.5, -49, 2.29, -0.05, false], doors: {}, what: 'by the carport, across the yard to the wing\'s east end' },
+  { name: 'furo', stand: [16.4, -26.0, -0.25, -0.15, false], doors: { datsui: 1, yudono: 1 }, what: 'in the washroom at dusk, through the open glass door to the bath and its steam' }
 ] as const

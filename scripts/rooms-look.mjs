@@ -73,13 +73,37 @@ const VIEWS = {
   'alcove-close': { cam: [[-0.7, -0.05, -3.0], [-1.6, -0.45, -4.6], 32], doors: {}, day: 12, hours: [10] },
   'alcove-kneel': { stand: [-1.9, -1.2, 0, -0.05, true], doors: {}, day: 12, hours: [10] },
   // Shot first in a set (the page opens there): the eye is never brought back to it.
-  'table-view': { table: true, doors: {}, day: 12, hours: [10, 21] }
+  'table-view': { table: true, doors: {}, day: 12, hours: [10, 21] },
+  // Step 8: the washroom, the bath and the toilet (furo.ts), and the boiler outside. --set furo
+  'furo-door': { cam: [[16.3, 2.9, -23.6], [18.3, 1.0, -28.6], 40], doors: { datsui: 1 } },
+  'datsui-n': { cam: [[15.6, 2.8, -27.5], [19.8, 1.0, -27.6], 46], doors: {} },
+  'datsui-s': { cam: [[19.3, 2.7, -27.4], [15.1, 1.6, -27.8], 46], doors: {} },
+  'datsui-e': { cam: [[17.2, 2.8, -25.5], [17.2, 0.8, -30], 46], doors: { yudono: 1 } },
+  'datsui-w': { cam: [[17.4, 2.8, -29.5], [17.6, 1.0, -25], 46], doors: { datsui: 1, benjo: 1 } },
+  'basin-close': { cam: [[16.9, 2.3, -26.6], [15.2, 1.4, -27.7], 38], doors: {} },
+  'washer-close': { cam: [[17.0, 2.6, -26.6], [19.4, 0.6, -28.0], 38], doors: {} },
+  'yudono-door': { cam: [[17.0, 2.8, -28.2], [18.5, 0.0, -33.5], 40], doors: { yudono: 1 } },
+  'bath-e': { cam: [[15.5, 2.5, -30.5], [19.2, 0.2, -34.6], 46], doors: {} },
+  'bath-w': { cam: [[16.2, 2.4, -34.6], [17.4, 0.6, -30], 46], doors: { yudono: 1 } },
+  'bath-s': { cam: [[18.9, 2.3, -30.8], [15.1, 0.6, -33.6], 46], doors: {} },
+  'tub-close': { cam: [[16.9, 1.7, -31.2], [18.8, 0.2, -33.6], 38], doors: {} },
+  'floor-close': { cam: [[17.6, 1.9, -30.8], [16.0, -1.0, -33.4], 40], doors: {} },
+  'benjo-in': { cam: [[18.8, 2.8, -27.0], [18.8, -0.5, -23.0], 44], doors: { benjo: 1 } },
+  'benjo-close': { cam: [[18.6, 2.5, -24.9], [18.9, -0.2, -22.7], 50], doors: { benjo: 1 } },
+  'boiler-out': { cam: [[23.2, 1.3, -29.2], [20.5, 0.0, -33.2], 40], doors: {}, hours: [8, 12, 17.6, 21] },
+  'flue-out': { cam: [[28.5, 1.2, -27.5], [20.8, 4.6, -32.6], 34], doors: {}, hours: [8, 17.6, 19, 21] },
+  'annex-out': { cam: [[23.0, 1.6, -26.0], [20.0, 1.8, -31.5], 44], doors: {}, hours: [12, 17.6, 21] },
+  'annex-rain': { cam: [[23.0, 1.6, -26.0], [20.0, 1.8, -31.5], 44], doors: {}, weather: 'rain', wet: 1, hours: [12, 18] },
+  'annex-snow': { cam: [[23.0, 1.6, -26.0], [20.0, 1.8, -31.5], 44], doors: {}, weather: 'snow', snow: 0.8, day: 100, hours: [12] },
+  'window-rain': { cam: [[17.2, 2.3, -31.2], [20, 1.9, -32.8], 40], doors: {}, weather: 'rain', wet: 1, hours: [12, 21] },
+  'window-snow': { cam: [[17.4, 2.6, -27.6], [20, 2.2, -27.3], 40], doors: {}, weather: 'snow', snow: 0.8, day: 100, hours: [12] }
 }
+const FURO = Object.keys(VIEWS).slice(Object.keys(VIEWS).indexOf('furo-door'))
 const THIRD = ['table-view', 'kitchen-door', 'kitchen-n', 'kitchen-kneel', 'kitchen-s', 'counter-close', 'stove-close', 'sink-close', 'sink-near', 'lamp-up',
   'living-door', 'living-w', 'living-s', 'tv-close', 'tv-side', 'entrance-out', 'entrance-in', 'entrance-hall', 'glass-in', 'glass-out',
   'alcove-spring', 'alcove-summer', 'alcove-autumn', 'alcove-winter', 'alcove-close', 'alcove-kneel']
 const only = opt('only', '')
-const views = only ? only.split(',') : opt('set', '') === 'third' ? THIRD : Object.keys(VIEWS)
+const views = only ? only.split(',') : opt('set', '') === 'third' ? THIRD : opt('set', '') === 'furo' ? FURO : Object.keys(VIEWS)
 for (const v of views) { if (!VIEWS[v]) { console.error(`no view ${v}: ${Object.keys(VIEWS).join(' ')}`); process.exit(1) } }
 const tag = opt('tag', 'now')
 const [W, H] = opt('size', '1440x900').split('x').map(Number)
@@ -257,7 +281,7 @@ try {
     for (const v of views) {
       const at = VIEWS[v]
       for (const hour of (opt('hours', '') ? hours : at.hours ?? hours)) {
-        const world = { day: at.day ?? 74, hour, weather: 'clear' }
+        const world = { day: at.day ?? 74, hour, weather: at.weather ?? 'clear', ...(at.snow ? { snow: at.snow } : {}), ...(at.wet ? { wet: at.wet } : {}) }
         const file = join(out, `${v}-${hour}.png`)
         if (at.cam) {
           const [eye, look, lens] = at.cam

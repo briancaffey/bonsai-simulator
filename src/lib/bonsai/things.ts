@@ -254,7 +254,21 @@ const en: Record<string, Thing> = {
   garasudo: { name: 'Glass door', native: 'ガラス戸', text: 'A sliding door of thin wooden bars holding small panes of glass. Older glass is drawn rather than floated, and the world through it wavers a little as you move.' },
   kido: { name: 'Gate', native: '木戸', text: 'A plain gate of a frame and bamboo, hung on a post, that swings into the court. It keeps out dogs and the wind more than people.' },
   taruki: { name: 'Rafters', native: '垂木', text: 'The rafters that carry the boards and tiles of a lean-to roof. Under a low roof they are left in sight, and the ceiling is the underside of the roof boards themselves.' },
-  yard: { name: 'Yard', native: '裏庭', text: 'The working ground behind the house: where the car stands, washing dries, vegetables grow, and the hedge keeps the wood out.' }
+  yard: { name: 'Yard', native: '裏庭', text: 'The working ground behind the house: where the car stands, washing dries, vegetables grow, and the hedge keeps the wood out.' },
+  ranma: { name: 'Carved transom', native: '欄間', text: 'A board of cedar carved right through with pine and cranes, set over the doors between the two formal rooms. It lets light and air pass between them when the doors are shut, and pine and crane both wish the house long life.' },
+  sansui: { name: 'Painted fusuma', native: '山水画の襖', text: 'Four doors painted as one ink landscape: a rocky point with pines, a waterfall in mist, a boat, far mountains. The painting runs on across the joins, so it is whole only when the four stand shut.' },
+  karakami: { name: 'Karakami paper', native: '唐紙', text: 'Paper printed by hand from a carved block, here with the rising-steam pattern in mica. The pattern hardly shows until light comes across it at a low angle.' },
+  hikite: { name: 'Door pull', native: '引手', text: 'A shallow cup of bronze set into the paper of a fusuma, black lacquer inside. You slide the door by it with two fingers, so the paper is never touched.' },
+  yukimiShoji: { name: 'Snow-viewing shoji', native: '雪見障子', text: 'Shoji with a pane of glass in the lower part and a small paper sash in front of it that slides up. With the sash raised you can look out at the garden, or at snow, from where you kneel.' },
+  tatamiYake: { name: 'Sun-faded tatami', native: '日焼けした畳', text: 'New rush is green and smells of grass; in a few years it turns the colour of straw, palest where the sun falls. The mats are turned over, then re-covered, every few years.' },
+  oritatami: { name: 'Folding table', native: '折りたたみ座卓', text: 'A long lacquered table whose legs fold flat underneath. It comes out when guests come, for a meal or a meeting, and between times it leans against the wall.' },
+  kyakuZabuton: { name: 'Guest cushions', native: '客用座布団', text: 'A matched set of cushions kept for visitors, stacked and covered with a cloth against the dust. The family sits on its own, older cushions.' },
+  washiLamp: { name: 'Paper pendant lamp', native: '和風照明', text: 'A square shade of paper in a light wooden frame, hung from the middle of the ceiling. The paper spreads the light evenly, so a room of mats has no hard shadows at night.' },
+  bonsaiShojo: { name: 'Prize certificate', native: '賞状', text: 'A certificate from a local bonsai show, for a black pine. Certificates are framed and hung above the head rail, tilted forward so they can be read from the mats.' },
+  kotatsu: { name: 'Kotatsu', native: '炬燵', text: 'A low table with a heater under it and a quilt between the frame and the top. In winter you sit with your legs under the quilt; the rest of the room can stay cold.' },
+  mikan: { name: 'Mandarins', native: '蜜柑', text: 'Small, sweet winter mandarins, bought by the box and kept in a basket on the kotatsu. They peel by hand, and many are eaten in an evening.' },
+  konsento: { name: 'Socket', native: 'コンセント', text: 'A wall socket, low by the floor. Houses of this age have few, so one long cord often runs across the mats to it.' },
+  torinoko: { name: 'Torinoko paper', native: '鳥の子紙', text: 'A smooth cream paper of gampi and paper-mulberry fibre, named for the colour of an egg. The painted doors are backed with it plain, on the altar room\'s side.' }
 }
 
 const ja: Record<string, Thing> = {
@@ -501,7 +515,21 @@ const ja: Record<string, Thing> = {
   garasudo: { name: 'ガラス戸', text: '細い木の桟に小さなガラスをはめた引き戸。古いガラスは引き延ばして作られ、動くと向こうの景色が少し揺らぎます。' },
   kido: { name: '木戸', text: '枠に竹を打っただけの簡素な戸。柱に吊られ、中庭のほうへ開きます。人よりも犬と風を防ぐためのものです。' },
   taruki: { name: '垂木', text: '下屋の野地板と瓦を支える垂木。低い屋根の下では見せたままにし、野地板の裏がそのまま天井になります。' },
-  yard: { name: '裏庭', text: '家の裏の働く場所。車を置き、洗濯物を干し、野菜を作り、生垣が林を隔てます。' }
+  yard: { name: '裏庭', text: '家の裏の働く場所。車を置き、洗濯物を干し、野菜を作り、生垣が林を隔てます。' },
+  ranma: { name: '欄間', text: '杉の板を松と鶴の図柄で透かし彫りにし、二つの座敷の間の襖の上にはめたもの。襖を閉めても光と風が通り、松と鶴はどちらも家の長寿を願う図柄です。' },
+  sansui: { name: '山水画の襖', text: '四枚の襖にまたがる一つの水墨の山水:松の立つ岩の岬、霞の中の滝、舟、遠山。絵は継ぎ目を越えて続き、四枚を閉めたときにだけ一つになります。' },
+  karakami: { name: '唐紙', text: '彫った版木で一枚ずつ手で刷った紙。ここでは雲母で立涌の文様が刷られています。光が低く斜めに当たるまで、文様はほとんど見えません。' },
+  hikite: { name: '引手', text: '襖の紙にはめ込んだ浅い銅の金具で、内側は黒漆。指二本をかけて開け閉めするので、紙には手が触れません。' },
+  yukimiShoji: { name: '雪見障子', text: '下の部分にガラスをはめ、その内側に上へ引き上げる小さな障子を付けた障子。小障子を上げれば、座ったまま庭や雪を眺められます。' },
+  tatamiYake: { name: '日焼けした畳', text: '新しい畳表は青く、草の香りがします。数年で藁の色になり、日の当たる所ほど白っぽくなります。何年かごとに裏返し、やがて表替えをします。' },
+  oritatami: { name: '折りたたみ座卓', text: '脚を下に折りたためる長い漆塗りの座卓。客のある日の食事や寄り合いに出し、ふだんは壁に立てかけておきます。' },
+  kyakuZabuton: { name: '客用座布団', text: '客のためにそろえてしまってある座布団。重ねて、ほこりよけの布を掛けておきます。家の者は自分たちの古い座布団に座ります。' },
+  washiLamp: { name: '和風照明', text: '細い木の枠に紙を張った四角い笠を、天井の真ん中から吊るした照明。紙が光を和らげ、夜の畳の部屋に強い影ができません。' },
+  bonsaiShojo: { name: '賞状', text: '地元の盆栽展で黒松がもらった賞状。賞状は額に入れて長押の上に掛け、畳から読めるように前へ傾けます。' },
+  kotatsu: { name: '炬燵', text: '下にヒーターを付け、やぐらと天板の間に布団をはさんだ低い机。冬は布団に足を入れて座り、部屋の他の所は寒いままでも構いません。' },
+  mikan: { name: '蜜柑', text: '小さくて甘い冬のみかん。箱で買い、こたつの上のかごに盛っておきます。手でむけるので、一晩にいくつも食べます。' },
+  konsento: { name: 'コンセント', text: '床近くの低い所にある壁のコンセント。この年代の家には数が少なく、長いコードが畳を横切ってつながれることがよくあります。' },
+  torinoko: { name: '鳥の子紙', text: '雁皮と楮で漉いた、卵の殻の色をしたなめらかな紙。絵襖の裏、仏間の側には、この紙を無地のまま張ります。' }
 }
 
 const zh: Record<string, Thing> = {
@@ -748,7 +776,21 @@ const zh: Record<string, Thing> = {
   garasudo: { name: '玻璃门', native: 'ガラス戸', text: '细木格里嵌着小块玻璃的推拉门。旧玻璃是拉制的而非浮法,人一动,对面的景物便微微晃动。' },
   kido: { name: '木门', native: '木戸', text: '只是在框上钉了竹子的简朴小门,挂在柱子上,向中庭里开。挡的与其说是人,不如说是狗和风。' },
   taruki: { name: '椽子', native: '垂木', text: '承托披屋望板和瓦的椽子。低矮的屋顶下就让它们露着,望板的背面就是天花板。' },
-  yard: { name: '后院', native: '裏庭', text: '屋后干活的地方:停车、晾衣、种菜,一道绿篱把树林隔在外面。' }
+  yard: { name: '后院', native: '裏庭', text: '屋后干活的地方:停车、晾衣、种菜,一道绿篱把树林隔在外面。' },
+  ranma: { name: '透雕楣窗', native: '欄間', text: '一块杉木板,透雕松与鹤,嵌在两间正厅之间的拉门上方。拉门关着时,光和风仍能相通;松与鹤都是祝家宅长寿的图样。' },
+  sansui: { name: '山水画拉门', native: '山水画の襖', text: '四扇拉门上画着同一幅水墨山水:立着松树的岩岬、雾中的瀑布、一条小船、远山。画跨过接缝连下去,只有四扇都关上时才完整。' },
+  karakami: { name: '唐纸', native: '唐紙', text: '用刻好的木版一张张手工印的纸,这里用云母印着立涌纹。光线不从低处斜照过来,纹样几乎看不见。' },
+  hikite: { name: '拉手', native: '引手', text: '嵌在拉门纸面上的浅铜碗,里面涂黑漆。用两根手指扣住推拉,手不会碰到纸。' },
+  yukimiShoji: { name: '赏雪障子', native: '雪見障子', text: '下部镶玻璃、内侧装一扇可以往上推的小纸窗的障子。推上小纸窗,跪坐着就能望见庭院或雪景。' },
+  tatamiYake: { name: '晒褪色的榻榻米', native: '日焼けした畳', text: '新的蔺草席面是青绿的,有草香;几年后变成稻草色,日晒处更白。每隔几年翻面,再换新席面。' },
+  oritatami: { name: '折叠矮桌', native: '折りたたみ座卓', text: '一张长长的漆桌,桌腿可以折平收在下面。来客吃饭或聚会时搬出来,平时就靠墙立着。' },
+  kyakuZabuton: { name: '待客坐垫', native: '客用座布団', text: '专为客人备着的一套坐垫,叠起来盖上布防尘。家里人坐自己的旧坐垫。' },
+  washiLamp: { name: '纸吊灯', native: '和風照明', text: '细木框糊纸的方灯罩,从天花板正中吊下。纸把光变柔,夜里铺榻榻米的房间里没有生硬的影子。' },
+  bonsaiShojo: { name: '奖状', native: '賞状', text: '本地盆栽展上一株黑松得的奖状。奖状装框挂在长押上方,向前倾,坐在榻榻米上也看得清。' },
+  kotatsu: { name: '被炉', native: '炬燵', text: '下面装着取暖器、架子和桌板之间夹一床被子的矮桌。冬天把腿伸进被子里坐着,屋里其他地方冷着也无妨。' },
+  mikan: { name: '蜜柑', native: '蜜柑', text: '小而甜的冬季橘子,整箱买来,盛在被炉上的篮子里。用手就能剥,一晚上能吃好几个。' },
+  konsento: { name: '插座', native: 'コンセント', text: '靠近地面的墙上插座。这个年代的房子插座很少,常有一根长电线横过榻榻米接过去。' },
+  torinoko: { name: '鸟之子纸', native: '鳥の子紙', text: '用雁皮和楮皮抄成的光滑乳白色纸,因颜色像蛋壳而得名。画拉门的背面,朝佛间的一侧,就素糊这种纸。' }
 }
 
 export const THINGS: Record<Lang, Record<string, Thing>> = { en, ja, zh }
@@ -787,6 +829,8 @@ export const READINGS: Record<string, string> = {
   kibako: 'きばこ', sashiki: 'さしき', toriki: 'とりき', kokedama: 'こけだま', kusamono: 'くさもの',
   higashi: 'えんがわ', toritsugi: 'とりつぎ', tsuginoma: 'つぎのま', butsuma: 'ぶつま', nando: 'なんど', sagyoba: 'さぎょうば', roka: 'ろうか',
   furo: 'ふろ', nakaniwa: 'なかにわ', garasudo: 'がらすど', kido: 'きど', taruki: 'たるき', yard: 'うらにわ',
+  ranma: 'らんま', sansui: 'さんすいがのふすま', karakami: 'からかみ', hikite: 'ひきて', yukimiShoji: 'ゆきみしょうじ', tatamiYake: 'ひやけしたたたみ',
+  oritatami: 'おりたたみざたく', kyakuZabuton: 'きゃくようざぶとん', washiLamp: 'わふうしょうめい', bonsaiShojo: 'しょうじょう', kotatsu: 'こたつ', mikan: 'みかん', konsento: 'こんせんと', torinoko: 'とりのこがみ',
   'species:pine': 'くろまつ', 'species:maple': 'もみじ', 'species:juniper': 'しんぱく', 'species:sakura': 'さくら', 'species:elm': 'にれ',
   'species:willow': 'やなぎ', 'species:ginkgo': 'いちょう', 'species:azalea': 'さつき', 'species:wisteria': 'ふじ', 'species:cedar': 'すぎ',
   'species:ficus': 'がじゅまる'

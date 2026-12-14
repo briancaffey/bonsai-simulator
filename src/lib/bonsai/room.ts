@@ -30,6 +30,7 @@ import { buildGarden, type Wind } from './garden'
 import { SlidingDoor, type DoorPlan } from './doors'
 import type { TableWood } from './store'
 import type { Season } from './species'
+import { hipCutQuad } from './roofs'
 
 export const FLOOR = -0.8
 export const TABLE = { hx: 2.25, hz: 1.2 }
@@ -473,11 +474,18 @@ export function buildRoom (seed: number, wind: Wind): Room {
   const eave = std(darkWood, [1.5, 6], { side: DoubleSide })
   // Out past the corner as far as the west eave reaches, so the two meet in a hip.
   const EZ1 = HALF + 3.1
-  add(eaveGroup, new PlaneGeometry(3.2, EZ1 + 7), eave, 0, (EZ1 - 7) / 2, 0, { cast: true, receive: false })
+  // Cut along the hip (world z = -x), where the west eave takes over (roofs.ts).
+  const ec = (EZ1 - 7) / 2
+  add(eaveGroup, hipCutQuad(3.2, EZ1 + 7, [[-1.6, -7 - ec], [1.6, -7 - ec], [1.6, 4.9 - ec], [-1.6, EZ1 - ec]]), eave, 0, ec, 0, { cast: true, receive: false })
   const rafters = batch()
-  for (let i = 0; i < 28; i++) { rafters.box(2.95, 0.07, 0.1, -0.125, -6.75 + i * 0.5, 0.052, { grain: 'x', r: 0.006 }) }
+  // Each rafter runs from the eave to the wall, or, past the corner, to the hip (local x = 6.5 - z).
+  const rafter = (z: number, o: { grain: 'x', r: number, off?: number }) => {
+    const x1 = Math.min(1.35, 6.5 - z - 0.06)
+    rafters.box(x1 + 1.6, 0.07, 0.1, (x1 - 1.6) / 2, z, 0.052, o)
+  }
+  for (let i = 0; i < 28; i++) { rafter(-6.75 + i * 0.5, { grain: 'x', r: 0.006 }) }
   const r2 = makeRng(seed + 80)
-  for (let i = 28; i < 30; i++) { rafters.box(2.95, 0.07, 0.1, -0.125, -6.75 + i * 0.5, 0.052, { grain: 'x', r: 0.006, off: r2() }) }
+  for (let i = 28; i < 30; i++) { rafter(-6.75 + i * 0.5, { grain: 'x', r: 0.006, off: r2() }) }
   rafters.build(eaveGroup, postMat, { receive: false })
   const porch = batch()
   for (const z of [-4.3, 3.1]) { porch.box(0.2, 4.5, 0.2, -HALF - 1.75, FLOOR - 0.02 + 2.25, z, { r: 0.02, grain: 'y' }) }

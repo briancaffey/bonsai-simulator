@@ -111,7 +111,7 @@ const RUN_FRAG_PARS = /* glsl */`
 uniform sampler2D sT0; uniform sampler2D sT1;
 uniform vec2 sTile; uniform vec3 sTint; uniform float sWet; uniform float sPorosity; uniform float sBump; uniform float sMetal;
 uniform vec4 sMacro; uniform vec3 sVary; uniform float sDetail; uniform vec4 sBoards; uniform vec2 sFrame; uniform vec3 sBack; uniform float sSeedF;
-uniform vec4 sWearAB[4]; uniform float sWearR[4];
+uniform vec4 sWearAB[4]; uniform float sWearR[4]; uniform vec3 sWorn; uniform vec3 sFoot; uniform vec4 sEdge; uniform vec2 sEnds; uniform float sDamp;
 varying vec2 vSUv; varying vec3 vSW; varying vec3 vSO; varying vec3 vSN; varying vec4 vSVar;
 vec3 sAlb; float sRo; float sAO; float sHt; float sMet; vec3 sNT; vec3 sNW; vec2 sUvT; vec3 sCoatN; float sAux;
 uint sPcg (uint v) { uint s = v * 747796405u + 2891336453u; uint w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u; return (w >> 22u) ^ w; }
@@ -202,10 +202,43 @@ const RUN_FRAG = /* glsl */`
     groove = 1.0 - smoothstep(0.0, gw, min(ex, ey * 0.7));
     tilt = vec2(loc.x < sBoards.x * 0.5 ? -1.0 : 1.0, 0.0) * (1.0 - smoothstep(0.0, gw * 2.5, ex)) * 0.25
       + (var.zw - 0.5) * sBoards.w;
-    // Wood is one board across its texture: take a board's width from somewhere in it, half of them turned end for end.
+    // Board edges: dull and dusty along the joints, where no foot or cloth reaches (sEdge: colour, how much).
+    float edgeZ = (1.0 - smoothstep(gw, gw * 3.0, ex)) * sEdge.w;
+    // End checks: splits running a few centimetres in from the ends, and nails with iron stain running down from them (sEnds).
+    vec2 lm = loc / 2.5; float eyM = ey / 2.5;
+    float endK = 0.0; float nailK = 0.0; float stainK = 0.0;
+    if (sEnds.x > 0.0) {
+      float q = lm.x / 0.011; float qi = floor(q);
+      vec4 hq = sHash4(ivec3(int(col) * 97 + int(qi), int(row) * 2 + int(loc.y > sBoards.y * 0.5), int(sSeedF) + 17));
+      float len = 0.015 + 0.11 * hq.y * hq.y;
+      float off = abs(fract(q) - 0.5 + (hq.z - 0.5) * 0.6 + 0.06 * sin(eyM * 37.0 + hq.w * 6.0));
+      float wid = mix(0.05, 0.012, clamp(eyM / len, 0.0, 1.0));
+      endK = sEnds.x * step(0.62, hq.x) * (1.0 - smoothstep(wid, wid + 0.03, off)) * (1.0 - smoothstep(len * 0.7, len, eyM));
+    }
+    if (sEnds.y > 0.0) {
+      float bwM = sBoards.x / 2.5; float blM = sBoards.y / 2.5;
+      float vert = 1.0 - abs(normalize(vSN).y);
+      for (int r = 0; r < 3; r++) {
+        float ny = r == 0 ? 0.11 : r == 1 ? blM * 0.5 : blM - 0.11;
+        for (int c = 0; c < 2; c++) {
+          vec4 hn = sHash4(ivec3(int(col) * 7 + c, int(row) * 5 + r, int(sSeedF) + 29));
+          vec2 d = lm - vec2((c == 0 ? 0.27 : 0.73) * bwM + (hn.x - 0.5) * 0.012, ny + (hn.y - 0.5) * 0.01);
+          nailK = max(nailK, 1.0 - smoothstep(0.0028, 0.0042, length(d)));
+          float dn = -d.y;
+          float sw = 0.003 + dn * 0.06;
+          float sx = (d.x + 0.0015 * sin(dn * 40.0 + hn.w * 6.0)) / sw;
+          float st = smoothstep(-0.004, 0.002, dn) * exp(-max(dn, 0.0) / (0.03 + 0.12 * hn.z)) * exp(-sx * sx * 2.0) * 0.8;
+          stainK = max(stainK, st * vert * step(0.25, hn.w));
+        }
+      }
+      nailK *= sEnds.y; stainK *= sEnds.y;
+    }
+    // Wood is one board across its texture: take a board's width from somewhere in it, half of them turned end for end,
+    // and let each board's rings run a little wider or closer than the next.
     float flip = step(0.5, var.z);
+    float bsc = min(mix(0.85, 1.18, fract(var.x * 17.31 + var.y * 3.7)), sTile.x / max(sBoards.x, 1e-4));
     loc.x = mix(loc.x, sBoards.x - loc.x, flip);
-    uvW = vec2(loc.x + var.x * max(sTile.x - sBoards.x, 0.0), loc.y + var.y * sTile.y * 7.0);
+    uvW = vec2(loc.x * bsc + var.x * max(sTile.x - sBoards.x * bsc, 0.0), loc.y + var.y * sTile.y * 7.0);
   #else
     uvW += (var.zw - 0.5) * sTile * 6.0;
   #endif
@@ -279,8 +312,12 @@ const RUN_FRAG = /* glsl */`
   #endif
   #ifdef SURF_BOARDS
     nxy.x *= 1.0 - 2.0 * flip;
-    alb *= 1.0 - 0.55 * groove; ao *= 1.0 - 0.6 * groove; ro = mix(ro, 0.85, groove);
+    alb = mix(alb, sEdge.rgb, edgeZ * 0.25); ro = mix(ro, 0.8, edgeZ * 0.6);
+    alb = mix(alb, mix(alb * 0.45, sEdge.rgb * 0.5, 0.4 * sEdge.w), groove); ao *= 1.0 - 0.6 * groove; ro = mix(ro, 0.85, groove);
     nxy += tilt * 0.12 + vec2(groove * tilt.x * 0.5, 0.0);
+    alb *= 1.0 - 0.75 * endK; ao *= 1.0 - 0.5 * endK; nxy.x += endK * 0.5 * sign(fract(lm.x / 0.011) - 0.5);
+    alb = mix(alb, alb * vec3(0.42, 0.4, 0.4), stainK * 0.85);
+    alb = mix(alb, vec3(0.045, 0.035, 0.03), nailK); ro = mix(ro, 0.75, nailK); nxy *= 1.0 - 0.8 * nailK;
   #endif
   // Worn paths: polished and paler where feet or wheels pass.
   float wearK = 0.0;
@@ -290,13 +327,13 @@ const RUN_FRAG = /* glsl */`
       wearK = max(wearK, (1.0 - smoothstep(0.2, 1.0, d)) * (0.6 + 0.4 * m2));
     }
   }
-  alb *= 1.0 + 0.35 * wearK;
+  alb = mix(alb, alb * sWorn, wearK);
   ro = mix(ro, ro * 0.6, wearK);
   #ifdef SURF_FRAME
     // Below: rain splashes back about 40 cm up a wall, and it stays damp and soiled there.
     float above = vSW.y - sFrame.x;
     float splash = 1.0 - smoothstep(0.0, 1.0 + 0.5 * m2, above + (m1 - 0.5) * 0.4);
-    alb = mix(alb, alb * vec3(0.62, 0.62, 0.55), splash * 0.75);
+    alb = mix(alb, alb * sFoot, splash * 0.75);
     ao *= 1.0 - 0.15 * splash;
     // From the top: streaks where rain runs off the coping or sill.
     vec3 sideT = normalize(cross(vec3(0.0, 1.0, 0.0), normalize(vSN) + vec3(1e-4)));
@@ -310,6 +347,8 @@ const RUN_FRAG = /* glsl */`
   // Water: porous things darken and saturate; everything wet gains a film; hollows fill on what faces up.
   float up = clamp(normalize(vSN).y, 0.0, 1.0);
   float wet = clamp(sWet, 0.0, 1.0) * mix(0.6, 1.0, up);
+  // What faces the ground keeps the damp of it.
+  wet = max(wet, sDamp * 0.7 * smoothstep(0.1, -0.7, normalize(vSN).y));
   float darkK = wet * sPorosity;
   alb = mix(alb, pow(alb, vec3(1.0 + 0.6 * darkK)) * (1.0 - 0.45 * darkK), darkK);
   ro = mix(ro, min(ro, mix(0.12, 0.3, 1.0 - up)), wet * (0.55 + 0.45 * sPorosity));
@@ -326,7 +365,8 @@ const RUN_FRAG = /* glsl */`
   sAO = clamp(ao, 0.0, 1.0);
   sAux = aux;
   #ifdef SURF_METAL_A
-    sMet = aux * sMetal;
+    // Each piece its own shine (a smoked tile's carbon, a plated part's wear).
+    sMet = aux * sMetal * (1.0 + sVary.z * 2.5 * (var.w * 2.0 - 1.0));
   #else
     sMet = sMetal;
   #endif
@@ -391,6 +431,9 @@ function patch (shader: WebGLProgramParametersWithUniforms, uniforms: Record<str
 }
 
 // ---------------------------------------------------------------- the shelf
+
+/** An sRGB colour as a linear multiplier, scaled. */
+const srgbMul = (c: string, k: number) => { const v = new Color(c); return new Vector3(v.r * k, v.g * k, v.b * k) }
 
 const key = (name: string, seed: number, age: number) => `${name}|${seed}|${age.toFixed(1)}`
 let wetIds = new WeakMap<object, number>()
@@ -524,7 +567,7 @@ export class Shelf {
         sheen: M.sheen ?? 0, sheenRoughness: M.sheenRoughness ?? 0.5, sheenColor: new Color(M.sheenColor ?? '#000000'),
         transmission: M.transmission ?? 0, thickness: (M.thickness ?? 0) * UNIT, ior: M.ior ?? 1.5,
         attenuationColor: new Color(M.attenuationColor ?? '#ffffff'), attenuationDistance: (M.attenuationDistance ?? Infinity) * UNIT,
-        anisotropy: M.anisotropy ?? 0, specularIntensity: M.specularIntensity ?? 1, transparent: M.transparent ?? false
+        anisotropy: M.anisotropy ?? 0, anisotropyRotation: M.anisotropyRotation ?? 0, specularIntensity: M.specularIntensity ?? 1, transparent: M.transparent ?? false
       })
       : new MeshStandardMaterial(base)) as SurfaceMaterial
     m.name = `surface:${name}`
@@ -547,7 +590,12 @@ export class Shelf {
       sSeed: { value: seed * 7 + 3 },
       sSeedF: { value: seed * 13 + 1 },
       sWearAB: { value: wear },
-      sWearR: { value: [0, 0, 0, 0] }
+      sWearR: { value: [0, 0, 0, 0] },
+      sWorn: { value: srgbMul(R.run.worn ?? '#ffffff', 1.35) },
+      sFoot: { value: srgbMul(R.run.foot ?? '#cfcfc4', 1) },
+      sEdge: { value: R.run.dust ? new Vector4(...new Color(R.run.dust).toArray(), 1) : new Vector4(0, 0, 0, 0) },
+      sEnds: { value: new Vector2(...(R.run.ends ?? [0, 0])) },
+      sDamp: { value: R.run.damp ?? 0 }
     }
     const defines: Record<string, string> = {}
     if (R.run.hex) { defines.SURF_HEX = String(R.run.hex) }
@@ -579,6 +627,21 @@ export class Shelf {
     }
     this.mats.set(k, m)
     return m
+  }
+
+  /**
+   * How long a surface's bake takes once its programs are compiled: bakes it
+   * again with another seed, waits for the card, and lets the result go. (The
+   * first bake of a surface also compiles its shader; `stats()` includes that.)
+   */
+  measure (name: SurfaceName): number {
+    const R = RECIPES[name]
+    const timing = this.timing
+    this.timing = true
+    const b = this.bake(name, R, 977, Math.round((R.age ?? 0.5) * 10) / 10)
+    this.timing = timing
+    b.target.dispose()
+    return b.ms
   }
 
   /** What has been baked: name, size, bytes and milliseconds each. */

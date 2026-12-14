@@ -3,14 +3,17 @@
 // to the road, backed in against a concrete wheel stop as a careful driver
 // parks; the truck nearer the gate, left at a casual angle as a working
 // vehicle is. A soft contact shadow under each, the tyres' prints darker; a
-// few old oil spots on the gravel. The yard itself is another piece's work:
+// few old oil spots on the gravel; the truck on earth worn bare, two ruts
+// leading in from the road. The yard itself is another piece's work:
 // this lays only the modest patch the vehicles need.
 //
 // Cost: each vehicle is one opaque draw and one of glass (vehicleParts.ts),
 // at three levels of detail by the eye's distance; its sun shadow is one
-// coarse hull on the shadow-only layer; the contact shadows, the oil and the
-// wheel stop are left out from far away. From inside the house nothing is
-// drawn: the yard is behind the garden wall.
+// coarse hull on the shadow-only layer. When a vehicle is far its ground
+// (the gravel, the truck's worn earth), its contact shadow, the oil and the
+// wheel stop are left out, and its far body draws a flat patch in their
+// place: from the air the two add four draws, two bodies and two hulls. From
+// inside the house nothing is drawn: the yard is behind the garden wall.
 
 import {
   Group, Mesh, PlaneGeometry, BufferGeometry, Float32BufferAttribute, MeshBasicMaterial, MeshStandardMaterial, CanvasTexture, SRGBColorSpace, Vector3, type Camera, type Material

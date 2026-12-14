@@ -107,6 +107,8 @@ const jobs = []
 for (const [v, n, eye, tgt, lens] of SHOTS) {
   for (const w of worldsFor(n)) { jobs.push({ v, name: `${v}-${n}-${w}`, eye, tgt, lens, w }) }
 }
+// Low behind the Crown at dusk, its tail lamps lit.
+jobs.push({ v: 'crown', name: 'crown-lowrear-dusk', eye: [-4.4, 0.65, -2.3], tgt: [-2.0, 0.75, 0], lens: 28, w: 'dusk' })
 // The interface, exercised: steering, wheels rolled on, doors and drop sides open, hazard lamps; each a picture.
 jobs.push({ v: 'crown', name: 'crown-iface-steer-door', eye: [3.2, 1.6, -3.4], tgt: [0.4, 0.7, -0.3], lens: 28, w: 'noon', act: [['setSteer', [0.45]], ['spinWheels', [0.6]], ['setDoor', ['passenger', 1]], ['setDoor', ['rearLeft', 0.6]]] })
 jobs.push({ v: 'crown', name: 'crown-iface-seat', eye: [-0.25, 1.13, 0.36], tgt: [3, 0.95, 0.36], lens: 24, w: 'noon', act: [['setDoor', ['passenger', 0]], ['setDoor', ['rearLeft', 0]], ['setSteer', [0]]] })

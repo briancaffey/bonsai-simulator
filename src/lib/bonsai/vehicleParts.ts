@@ -692,7 +692,9 @@ export function vehicleMaterial (u: VehicleUniforms): MeshPhysicalMaterial {
           if (li > 0 && lit > 0.0) {
             vec3 lc = vCh == 15.0 ? vec3(1.0, 0.92, 0.78) : diffuseColor.rgb / max(max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)), 0.01);
             float fac = vCh == 6.0 ? 0.8 + 0.2 * cos(fract((vObj.z + vObj.x) * 130.0) * 6.2832) : 1.0;
-            totalEmissiveRadiance += lc * lit * fac * (vCh == 18.0 ? 0.4 : 3.0);
+            // Red glass lit from behind stays red: a white-hot core reads pink.
+            float hot = vCh == 18.0 ? 0.4 : (lc.g < 0.5 && lc.b < 0.5 ? 1.1 : 3.0);
+            totalEmissiveRadiance += lc * lit * fac * hot;
           }
         }`)
       .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
@@ -700,11 +702,15 @@ export function vehicleMaterial (u: VehicleUniforms): MeshPhysicalMaterial {
         // its length turns the colour of that horizon, so paint takes less of it than chrome and glass do.
         // Inside the cabin the sky is mostly roof: the cloth, the carpet, the dash and the lace see little of it.
         if (vCh == 9.0 || vCh == 10.0 || vCh == 11.0 || vCh == 12.0 || vCh == 16.0) {
-          iblIrradiance *= 0.3; radiance *= 0.3;
+          iblIrradiance *= 0.18; radiance *= 0.2;
+          // And the sun reaches in only in patches, through tinted glass: the cabin reads dark from outside.
+          reflectedLight.directDiffuse *= 0.4; reflectedLight.directSpecular *= 0.4;
         }
-        // Looking down on a roof, the pale zenith would sit on its crown as a blotch: less of it there.
+        // Looking down on a roof, the pale zenith would sit on its crown as a blotch: less of it there. Seen along
+        // the roof from beside the car it keeps the sky's sheen, or the roof goes black and the car looks open.
         if (vCh == 0.0) {
-          float zen = mix(0.45, 0.22, smoothstep(0.75, 1.0, normalize(vWorldN).y));
+          float fromAbove = smoothstep(0.45, 0.85, normalize(cameraPosition - vWorldP).y);
+          float zen = mix(0.45, 0.22, smoothstep(0.75, 1.0, normalize(vWorldN).y) * fromAbove);
           radiance *= zen;
           #ifdef USE_CLEARCOAT
           clearcoatRadiance *= zen;
@@ -714,7 +720,7 @@ export function vehicleMaterial (u: VehicleUniforms): MeshPhysicalMaterial {
         material.clearcoat = vCoat * (1.0 - vSnowK);
         material.sheenColor = vSheen;`)
   }
-  m.customProgramCacheKey = () => 'vehicle-1'
+  m.customProgramCacheKey = () => 'vehicle-2'
   return m
 }
 
@@ -724,7 +730,7 @@ export function vehicleMaterial (u: VehicleUniforms): MeshPhysicalMaterial {
  */
 export function glassMaterial (u: VehicleUniforms, tint: ColorRepresentation = '#9fb3ad'): MeshPhysicalMaterial {
   const m = new MeshPhysicalMaterial({
-    color: new Color(tint), roughness: 0.03, metalness: 0, transparent: true, opacity: 1, depthWrite: false, side: DoubleSide, envMapIntensity: 1.7
+    color: new Color(tint), roughness: 0.03, metalness: 0, transparent: true, opacity: 1, depthWrite: false, side: DoubleSide, envMapIntensity: 1.25
   })
   m.name = 'vehicleGlass'
   m.onBeforeCompile = (shader) => {
@@ -741,8 +747,12 @@ export function glassMaterial (u: VehicleUniforms, tint: ColorRepresentation = '
         ${NOISE}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         float gTint = vInfo.w;
-        // Glass itself has almost no colour of its own: dark, a little of the tint; what it shows is the sky in it.
-        diffuseColor.rgb = mix(diffuseColor.rgb * 0.08, vec3(0.02, 0.025, 0.025), gTint);`)
+        // Outside in daylight a car's glass shows the sky and what is round it, green-grey, the cabin a dim shape
+        // behind: drawn as a tinted mirror (most of its colour goes to what it reflects) over a darkened view in.
+        // With the glass drawn nearly metallic this colour is how much it reflects: about 0.55, green-grey.
+        diffuseColor.rgb = vec3(0.5, 0.57, 0.54) * mix(1.0, 0.8, gTint);`)
+      .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+        metalnessFactor = 0.82;`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         float gDust = uDust * smoothstep(0.55, 0.9, vF(vObj * 9.0)) * 0.25;
         roughnessFactor = 0.03 + gDust;`)
@@ -762,16 +772,15 @@ export function glassMaterial (u: VehicleUniforms, tint: ColorRepresentation = '
         }`)
       .replace('#include <opaque_fragment>', `
         {
-          // Glass shows the cabin through it head on and becomes a mirror at a slant.
           float ndv = abs(dot(normalize(normal), normalize(vViewPosition)));
-          // Square on, the cabin shows dimly through; toward a slant the sky's reflection takes over.
+          // Square on about three quarters reflection, the cabin dim through the rest; at a slant nearly a mirror.
           float fres = pow(1.0 - ndv, 3.0);
-          float a = clamp(0.46 + fres * 0.5 + vInfo.w * 0.3, 0.0, 0.97);
+          float a = clamp(0.76 + fres * 0.22 + vInfo.w * 0.2, 0.0, 0.98);
           diffuseColor.a = a;
         }
         #include <opaque_fragment>`)
   }
-  m.customProgramCacheKey = () => 'vehicle-glass-1'
+  m.customProgramCacheKey = () => 'vehicle-glass-3'
   return m
 }
 

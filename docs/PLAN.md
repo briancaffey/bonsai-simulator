@@ -145,8 +145,11 @@ The bonsai room and both verandas have landed (`room.ts`,
 `roomFabric.ts`): frame, plaster, mats, shoji, alcove, fusuma, boards.
 The living room (with a sunken hearth), kitchen and entrance have had a
 first round (`chanoma.ts`, `irori.ts`, `daidokoro.ts`, `genkan.ts`,
-`roomsFrame.ts`); a second is fixing the kitchen's murk and crude things,
-the entrance door, and filling the living room. Still to do after that: the outside walls and posts, the gap above the
+`roomsFrame.ts`, `chanomaLife.ts`), two rounds. Left: the sink reads as
+enamel, the kitchen is amber at night, the television is a plain box,
+the entrance glass was blown out (toned down, not re-shot); the kitchen
+and entrance are still drawn from the gate when the door is shut. Still
+to do: the outside walls and posts, the gap above the
 entrance hall, shutters in their box.
 
 ### 5. The house, larger
@@ -187,9 +190,9 @@ faceted.
 
 The garden trees have landed (`gardenTrees.ts`, `gardenLeaves.ts`):
 painted leaf sprays by species, bark, trees that keep off the house,
-three levels of detail. In a second round now: the summer maple's
-colour and fullness, pines of separate tufts, root flare, falling
-leaves, the bamboo grove.
+three levels of detail; then a bright tiered maple, falling leaves and
+a bamboo grove (`gardenBamboo.ts`, `gardenFall.ts`). In a third round
+now: pines as real needle tufts, the maple's foot and bark.
 
 ### 9. Tighter land, the road, the yard
 

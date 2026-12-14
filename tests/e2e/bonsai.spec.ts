@@ -880,6 +880,9 @@ test('what is this? a sense of size, stillness, and nothing kept', async ({ page
   test.skip(!webgl, 'no WebGL here')
   await expect(page.getByTestId('bonsai-water')).toBeVisible({ timeout: 90_000 })
   await page.evaluate(() => (window as unknown as G).__bonsai.debug.sky({ hour: 11, weather: 'clear' }))
+  // The rest of the house and the land go on being built for a while, and their textures would be counted as kept.
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __bonsai: { debug: { settled(): boolean } } }).__bonsai.debug.settled()), { timeout: 60_000 }).toBe(true)
+  await page.waitForTimeout(1500)
   /** Ask about a thing with this key from where one stands now (as a right-click on it would); its card's view, ready. Found once, then asked at the same place. */
   let found: { key: string, x: number, y: number } | null = null
   const ask = async (key: string) => {

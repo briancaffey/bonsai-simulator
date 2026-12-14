@@ -154,9 +154,121 @@ entrance hall, shutters in their box.
 
 ### 5. The house, larger
 
-As `docs/HOUSE.md`: entrance hall, second formal room, north corridor,
-altar room, store, bath and washroom, workroom, the veranda carried round,
-the roof an L with a lean-to. One room per agent, the plan first.
+The house grows east into the yard: a wing with the guests' hall, an
+8-mat tsugi-no-ma and a 4.5-mat butsuma en suite, the nando and the
+workroom; a north corridor under a lean-to to the washroom, bath and
+toilet; the glazed veranda carried round behind the bonsai room and along
+the wing; a court for the benches and the nursery; the Crown under a
+carport by a drive-in at the yard's north-east. The bonsai room and the
+living room are not rebuilt, and the walled approach stays as it is.
+What it is and why: `docs/HOUSE.md`. Every number: `src/lib/bonsai/layout.ts`,
+checked by `node --experimental-strip-types scripts/layout-check.mjs`.
+
+**Landed: step 1**, the layout and these documents. Nothing visible.
+
+**For every step**: lint, typecheck, build, `CHROME=1 npm run test:e2e`,
+the layout check, the measure before and after (the table goes in the
+merge message), and `scripts/ask-audit.mjs`. A number that changes is
+changed in `layout.ts` first. `things.ts`, `i18n.ts` (all three
+languages), `spots.ts` and `scripts/rooms-look.mjs` are shared: an agent
+adds its own block there and nothing else.
+
+**Steps 2 and 3 waited for walking outside and driving**, because they
+share `game.ts`, `kado.ts`, `landform.ts` and `vehicles.ts` (and
+`plan.ts`, `drive.ts`). That work has now landed on `main`: branch both
+from `main` after it. They can be built side by side; step 2 merges first,
+step 3 right after it, so the wing is not walked or driven through for
+long.
+
+**Step 2. The outside** (the roof piece).
+- `houseShell.ts`: the walls of the wing, the lean-to and its bath annex,
+  and the workroom's lean-to, every opening closed by board storm shutters
+  (`shut` in `layout.ts`), each window with a dark backing; footings; the
+  main house's east skin taken off for x 5..17.5 and the east run of the
+  tiled north-east pent; the plot wall's east run gone and its north run
+  carried to z -38 with its coping; all the roofs, both valleys, the ear,
+  the lean-tos, the copper pent round the south-east hip with its valley,
+  gutters and downpipes; the boiler's chimney stub; an extra underside
+  for the eave at the south-east corner, so `room.ts` is not touched.
+- `roofs.ts`: `laySlope` ranges of more than one interval, or a cut at a
+  valley, and a copper valley piece. The main east slope is laid in three
+  parts. The lean-tos are flat planes: no kinked slope is needed.
+- `light.ts`: `ROOF`, `PENT`, `WALLS` as a union, `indoors()`,
+  `skyOpen`, the eave shader, `roofShade` for the L.
+- `precip.ts`: the `ROOFS` boxes (or it rains inside the wing) and
+  `GLOW_BOX`. `gardenTrees.ts`: `KEEP_OUT`.
+- `vehicles.ts` `PARKED` and its copy in `scripts/car-look.mjs`;
+  `drive.ts`: the rule that keeps cars off the yard's south part becomes
+  one that keeps them out of the court, so the truck can reach its place.
+- `land.ts`: trees, weeds and undergrowth kept off the new footprint and
+  the new yard, by a test made **after** the random draws, so the land
+  does not re-roll. `PLOT` does not change.
+- `game.ts`: `AERIAL.house` to about (6, -2, -10) and the `AERIAL.roof`
+  box (one block).
+- Look and test: `roof-look.mjs` with new views of both valleys, the ear,
+  the south-east corner and the lean-to; the free camera from the gate,
+  the court and the yard; rain and snow; the measure at gate, east-yard
+  and aerial.
+- Must not touch `plan.ts`, `house.ts`, `doors.ts` or any room file.
+
+**Step 3. Inside: the plan, walking, culling, empty rooms** (the
+house-plan piece).
+- `doors.ts`: the `ZoneId` union and the `garasu` kind.
+- `plan.ts`: `ZONES` in `layout.ts`'s order (the boxes walking outside
+  added for the road and yard give way to `yard` where they overlap the
+  new places), `LINKS`, the walls at the south-east corner, an exported
+  `OUTDOOR` set. Outside ground: the wing, the lean-tos and the court
+  stop being open ground for cars (the court stays open on foot, by its
+  own floors); the new plot wall and the hedge are walls.
+- `house.ts`: a group for every new zone; a second idle pass,
+  `buildWing()`; the `ROOFED` and `OUTER` sets; the zone lists in
+  `showOutside` and `setAerial`.
+- `spots.ts`: `VIEW_BOX` (typecheck forces an entry per zone). `ask.ts`:
+  the `Where` union.
+- `game.ts`: the hard-coded `'north' | 'south' | 'west'` tests (search for
+  `zone === 'north'` and `here === 'south'`) read `OUTDOOR`; the court
+  takes the south's weather and light, the yard the north's.
+- `kado.ts`: floors to z -38, the extended wall's line, the old east wall
+  line gone. `genkan.ts`: the shikidai opening and its walls only.
+- New files `toritsugi.ts`, `tsuginoma.ts`, `butsuma.ts`, `nando.ts`,
+  `sagyoba.ts`, `roka.ts`, `furo.ts`, `engawaEast.ts`, `naka.ts`,
+  `yard.ts`: each exports `RECT`, `_FLOORS`, `_WALLS`, `_DOORS` and an
+  empty `_SOLIDS` from `layout.ts`, and builds the empty frame and plain
+  door panels.
+- `scripts/measure.mjs`: `MEASURE_VIEWS` from `layout.ts` (toritsugi,
+  tsuginoma, court, yard); `east-yard` kept as it is, for comparison.
+  The place lists in `walk-look.mjs` and `ask-audit.mjs`.
+- Test: `walk-look` through every new door, `cull-probe`, a photograph
+  of each empty room. The table view must not change.
+- Must not touch the shell, the roofs, the light or the land.
+
+**Steps 4 to 13, one room per agent, in parallel after step 3.** Each
+owns its own file, takes its storm shutters down (its `shut` flags in
+`layout.ts`), and photographs its room from each door and each wall,
+close, at 8:00, 12:00 and 21:00. None touches `plan.ts`, `house.ts`,
+`houseShell.ts` or another room's file: solids reach the plan through
+the room's own exports.
+- 4: `toritsugi.ts`, and in `genkan.ts` the shikidai, the shoe cupboard
+  and the umbrella stand.
+- 5: `tsuginoma.ts`, with the carved transom.
+- 6: `butsuma.ts`.
+- 7: `nando.ts`.
+- 8: `furo.ts`, the boiler and its smoke.
+- 9: `sagyoba.ts`.
+- 10: `roka.ts`.
+- 11: `engawaEast.ts`.
+- 12: `naka.ts`, and `collection.ts` (the nursery turned along z in the
+  court, its batch zones, the court's trees), with the nursery's solid in
+  `plan.ts` moved to match (one line).
+- 13: `yard.ts`, `vehicles.ts` (the ground patches), `landform.ts`
+  (`YARD.z0` to -50 and the cut), `land.ts` (the yard's cover) and
+  `kado.ts` (the path along the north strip, the stone basin).
+
+**Step 14. The sweep.** `things.ts`, the tour in `i18n.ts` and
+`BonsaiGarden.vue`, the documents, a final measure, and the films' shots
+that face east.
+
+Risks to watch are listed at the end of `docs/HOUSE.md`.
 
 ### 6. Water and koi: what is left
 

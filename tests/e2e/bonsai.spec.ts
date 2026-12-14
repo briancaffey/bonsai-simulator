@@ -648,6 +648,100 @@ test('in at the lattice door, shoes off at the step, through to the kitchen and 
   expect(errors).toEqual([])
 })
 
+test('up the shikidai and through every door of the new wing, the bath, the court and the yard, and back', async ({ page }) => {
+  test.skip(!!process.env.CI, 'needs a real graphics card')
+  test.setTimeout(300_000)
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.goto('./?notour')
+  const webgl = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl2'))
+  test.skip(!webgl, 'no WebGL here')
+  await expect(page.getByTestId('bonsai-water')).toBeVisible({ timeout: 90_000 })
+  const view = page.viewportSize() ?? { width: 1280, height: 720 }
+  const stand = (x: number, z: number, yaw: number) =>
+    page.evaluate(([x, z, yaw]) => (window as unknown as { __bonsai: Hearth }).__bonsai.debug.stand(x, z, yaw, -0.1), [x, z, yaw] as const)
+  const house = () => page.evaluate(() => (window as unknown as { __bonsai: Hearth }).__bonsai.debug.house())
+  const eye = () => page.evaluate(() => (window as unknown as { __bonsai: Hearth }).__bonsai.debug.eye())
+  const PI = Math.PI
+  // Each door: where to stand on its first side, the way to face (yaw 0 looks toward -z, π/2 toward -x), and the places either side.
+  // A door between two parts of one place (the bath's, the toilet's) is checked by which side of its line the walk ends.
+  const doors: Array<{ id: string, line: number, at: [number, number], yaw: number, from: string, to: string }> = [
+    { id: 'shikidai', line: -5.06, at: [16.25, -3.4], yaw: 0, from: 'genkan', to: 'roka' },
+    { id: 'toritsugiRoka', line: 15.06, at: [16.4, -6.4], yaw: PI / 2, from: 'roka', to: 'toritsugi' },
+    { id: 'toritsugiTsugi', line: -10, at: [13.76, -8.7], yaw: 0, from: 'toritsugi', to: 'tsuginoma' },
+    { id: 'tsuginomaRoka', line: 15.06, at: [13.7, -13.74], yaw: -PI / 2, from: 'tsuginoma', to: 'roka' },
+    { id: 'higashiToritsugi', line: 4.94, at: [6.3, -5.6], yaw: PI / 2, from: 'toritsugi', to: 'higashi' },
+    { id: 'tsuginomaEn', line: 4.94, at: [3.8, -15], yaw: -PI / 2, from: 'higashi', to: 'tsuginoma' },
+    { id: 'ranmaA', line: -20, at: [8.76, -18.7], yaw: 0, from: 'tsuginoma', to: 'butsuma' },
+    { id: 'ranmaB', line: -20, at: [13.76, -21.3], yaw: PI, from: 'butsuma', to: 'tsuginoma' },
+    { id: 'butsumaEn', line: 4.94, at: [6.3, -23.75], yaw: PI / 2, from: 'butsuma', to: 'higashi' },
+    { id: 'butsumaNando', line: -27.5, at: [11.85, -26.2], yaw: 0, from: 'butsuma', to: 'nando' },
+    { id: 'nandoSagyo', line: 10, at: [11.3, -33], yaw: PI / 2, from: 'nando', to: 'sagyoba' },
+    { id: 'enSagyo', line: -27.5, at: [4.45, -26.2], yaw: 0, from: 'higashi', to: 'sagyoba' },
+    { id: 'datsui', line: -25, at: [16.87, -23.7], yaw: 0, from: 'roka', to: 'furo' },
+    { id: 'yudono', line: -30, at: [17, -28.7], yaw: 0, from: 'furo', to: 'furo' },
+    { id: 'benjo', line: -25, at: [19.18, -26.3], yaw: PI, from: 'furo', to: 'furo' },
+    { id: 'shiori2', line: -5, at: [-6.3, -8.07], yaw: -PI / 2, from: 'south', to: 'naka' },
+    { id: 'nakaYard', line: -27.5, at: [-3.5, -26.2], yaw: 0, from: 'naka', to: 'yard' }
+  ]
+  /** Hold W until the eye is past the door's line by a step and more, or the time is up; where the walk ended. */
+  const through = async (line: { axis: 'x' | 'z', line: number }, sign: number, ms: number) => {
+    await page.keyboard.down('w')
+    const end = Date.now() + ms
+    let p = await eye()
+    while (Date.now() < end) {
+      await page.waitForTimeout(150)
+      p = await eye()
+      if (((line.axis === 'x' ? p.z : p.x) - line.line) * sign > 1.3) { break }
+    }
+    await page.keyboard.up('w')
+    await page.waitForTimeout(150)
+    return p
+  }
+  // The door's line, and which way along it the walk goes: facing along z, the door lies across z (an 'x' door).
+  const lineOf = (d: typeof doors[number]) => Math.abs(Math.cos(d.yaw)) > 0.5
+    ? { axis: 'x' as const, line: d.line, sign: -Math.sign(Math.cos(d.yaw)) }
+    : { axis: 'z' as const, line: d.line, sign: -Math.sign(Math.sin(d.yaw)) }
+
+  // The rest of the house, and then the wing, are built in idle time: standing in it builds it at once.
+  await expect.poll(async () => { await stand(16.25, -3.4, 0); return (await house()).here }, { timeout: 30_000 }).toBe('genkan')
+  // The car and the truck are parked where the wing now stands until they are moved to the carport (vehicles.ts
+  // `PARKED`, layout.ts `PARKED`): for this walk the car is put in the yard's south part and the truck out on the road, as a driver might leave them.
+  await expect.poll(() => page.evaluate(() => {
+    const drive = (window as unknown as { __bonsai: { drive?: { place(s: unknown): void, poses(): { crown: number[] } } } }).__bonsai.drive
+    if (!drive) { return false }
+    drive.place({ crown: [10, -40, 0], kei: [30, -5, 0], last: 'crown' })
+    return Math.abs((drive.poses().crown[1] as number) + 40) < 0.5
+  }), { timeout: 30_000 }).toBe(true)
+  for (const d of doors) {
+    await test.step(`${d.id}: from ${d.from} into ${d.to}, and back`, async () => {
+      const l = lineOf(d)
+      await stand(d.at[0], d.at[1], d.yaw)
+      await expect.poll(async () => (await house()).here, { timeout: 10_000 }).toBe(d.from)
+      await page.mouse.move(view.width / 2, view.height / 2)
+      if ((await house()).doors[d.id] !== 1) {
+        await page.keyboard.press('e')
+        await expect.poll(async () => (await house()).doors[d.id], { timeout: 15_000 }).toBe(1)
+      }
+      const p = await through(l, l.sign, 4000)
+      expect(((l.axis === 'x' ? p.z : p.x) - l.line) * l.sign, `${d.id}: through`).toBeGreaterThan(1.0)
+      await expect.poll(async () => (await house()).here, { timeout: 10_000 }).toBe(d.to)
+      // Turn round where the walk ended, and go back the same way.
+      await stand(p.x, p.z, d.yaw + PI)
+      const q = await through(l, -l.sign, 4000)
+      expect(((l.axis === 'x' ? q.z : q.x) - l.line) * -l.sign, `${d.id}: back`).toBeGreaterThan(1.0)
+      await expect.poll(async () => (await house()).here, { timeout: 10_000 }).toBe(d.from)
+    })
+  }
+  await test.step('the new rooms are drawn only from where they can be seen: none of them from the table\'s room', async () => {
+    await stand(-2.5, 2.5, 0.7)
+    await page.waitForTimeout(400)
+    const shown = (await house()).shown
+    for (const z of ['higashi', 'toritsugi', 'tsuginoma', 'butsuma', 'nando', 'sagyoba', 'roka', 'furo', 'naka', 'yard']) { expect(shown).not.toContain(z) }
+  })
+  expect(errors).toEqual([])
+})
+
 type Looking = {
   feet: { yaw: number, pitch: number }
   debug: {

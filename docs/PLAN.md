@@ -224,6 +224,15 @@ Simple and pleasant: steering, speed, a little body roll, engine and tyre
 sound, lamps at dusk. The road ends in a turning place, not a wall. Trees
 can be set on the truck's bed and ride there.
 
+Landed, first round (`car.ts`, `keiTruck.ts`, `vehicleParts.ts`,
+`vehicles.ts`, `plates.ts`): a dark blue Crown S120 hardtop and a white
+Suzuki Carry ST30, built in code (no model file), parked east of the
+house, with the `Vehicle` interface driving needs (lamps, steering,
+wheels, doors, the driver's eye; `debug.vehicles()`). In a second round:
+a hole in the truck's roof, the Crown's roof reading tan, the boxy
+silhouette and wheels at mid distance, the ground under both, glass.
+The aerial is inside the budget (307) after the land's third round.
+
 ### 11. Bonsai everywhere they belong
 
 Every bench filled; trees on the veranda edge, by the entrance, on the

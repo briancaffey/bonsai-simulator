@@ -51,6 +51,7 @@ const PLACES = [
   { name: 'guests\' hall', stand: [16.2, -6.5, PI / 2, -0.05], doors: { toritsugiRoka: 1 } },
   { name: 'tsugi-no-ma', stand: [9.5, -11.5, 0, -0.1, true], doors: { ranmaA: 1, ranmaB: 1, tsuginomaEn: 1 } },
   { name: 'butsuma', stand: [8, -24, PI, -0.1] },
+  { name: 'butsuma altar', stand: [10.3, -23.3, -PI / 2, -0.12] },
   { name: 'store', stand: [12.5, -30, PI / 2, -0.1] },
   { name: 'workroom', stand: [7.5, -31, PI / 2, -0.15] },
   { name: 'corridor', stand: [16.3, -8, 0, -0.05] },

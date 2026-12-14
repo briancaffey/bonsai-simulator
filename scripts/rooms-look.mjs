@@ -72,6 +72,21 @@ const VIEWS = {
   'alcove-winter': { cam: [[-0.6, 0.9, -1.6], [-2.4, 0.2, -4.9], 35], doors: {}, day: 102, hours: [10] },
   'alcove-close': { cam: [[-0.7, -0.05, -3.0], [-1.6, -0.45, -4.6], 32], doors: {}, day: 12, hours: [10] },
   'alcove-kneel': { stand: [-1.9, -1.2, 0, -0.05, true], doors: {}, day: 12, hours: [10] },
+  // The altar room (butsuma.ts): from its three doors, toward each wall, close on the altar and what is before it; rain and snow through the open shoji.
+  'butsuma-en': { stand: [3.9, -23.6, -PI / 2 + 0.05, -0.06], doors: { butsumaEn: 1 } },
+  'butsuma-ranma': { stand: [8.9, -18.9, -0.75, -0.08], doors: { ranmaA: 1, ranmaB: 1 } },
+  'butsuma-nando': { stand: [11.85, -29.0, PI + 0.12, -0.06], doors: { butsumaNando: 1 } },
+  'butsuma-n': { stand: [6.4, -23.4, -PI / 2, 0.04, true], doors: {} },
+  'butsuma-s': { stand: [11.2, -23.4, PI / 2, -0.04, true], doors: {} },
+  'butsuma-e': { stand: [8.4, -20.6, 0.05, 0.12], doors: {} },
+  'butsuma-w': { stand: [8.4, -26.9, PI, -0.02], doors: { ranmaA: 1, ranmaB: 1 } },
+  'butsudan-close': { cam: [[11.9, 1.0, -23.35], [14.4, 1.15, -23.37], 34], doors: {} },
+  'butsudan-steps': { cam: [[12.7, 0.75, -22.6], [13.8, 0.8, -23.5], 34], doors: {} },
+  'butsudan-desk': { cam: [[10.9, 0.45, -22.3], [12.1, -0.15, -23.1], 34], doors: {} },
+  'butsuma-iei': { cam: [[8.4, 1.4, -24.2], [7.7, 4.3, -27.4], 34], doors: {} },
+  'butsuma-cupboard': { cam: [[11.5, 1.0, -24.4], [13.9, 0.5, -26.3], 34], doors: {} },
+  'butsuma-rain': { stand: [10.6, -24.2, PI / 2 + 0.1, -0.02, true], doors: { butsumaEn: 1 }, weather: 'rain', day: 40, hours: [12] },
+  'butsuma-snow': { stand: [10.6, -24.2, PI / 2 + 0.1, -0.02, true], doors: { butsumaEn: 1 }, weather: 'snow', day: 100, hours: [12] },
   // Shot first in a set (the page opens there): the eye is never brought back to it.
   'table-view': { table: true, doors: {}, day: 12, hours: [10, 21] }
 }
@@ -257,7 +272,7 @@ try {
     for (const v of views) {
       const at = VIEWS[v]
       for (const hour of (opt('hours', '') ? hours : at.hours ?? hours)) {
-        const world = { day: at.day ?? 74, hour, weather: 'clear' }
+        const world = { day: at.day ?? 74, hour, weather: at.weather ?? 'clear' }
         const file = join(out, `${v}-${hour}.png`)
         if (at.cam) {
           const [eye, look, lens] = at.cam
@@ -279,6 +294,7 @@ try {
             g.debug.sky(world)
             for (const id of ['south', 'west', 'fusuma', 'chanomaWest', 'chanomaDaidokoro', 'genkanChanoma', 'genkanDaidokoro', 'genkan', 'katte']) { g.debug.door(id, doors[id] ?? 0) }
             g.debug.door('south', 1)
+            for (const [id, v] of Object.entries(doors)) { g.debug.door(id, v) }
             // The table: the view the page opens on, so it is shot first, before the eye has moved.
             if (!table) { g.debug.stand(...stand) }
           }, { world, stand: at.stand, doors: at.doors, table: !!at.table })

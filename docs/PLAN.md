@@ -377,9 +377,11 @@ dipped beams drawn in the ground's own shading (`carLamp.ts`), a passing
 place at each road end (`BAYS`, `BROWS` in `landform.ts`; the Crown
 turns in five moves or fewer) and a rise that closes each end. Left: the
 sky shows to the
-right at the west end; a stall of about 200 ms when the garden's trees
-are first built (`collection.ts` builds them all in one frame: build
-them a few at a time); bonsai riding on the truck's bed. The driving
+right at the west end; bonsai riding on the truck's bed. The stall on
+first seeing the garden is fixed (the idle warm-up compiled shaders for
+the wrong target; full trees are now kept from start-up): about 110 ms
+is left on first going outdoors, from the sky's and shadow pass's
+shaders and the pond mirror's first reflection. The driving
 view costs 36 calls and 609k triangles.
 Nobody has heard the engine or felt the steering.
 

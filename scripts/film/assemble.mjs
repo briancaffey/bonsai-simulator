@@ -5,7 +5,7 @@
 //   npm run film:cut -- --film scripts/film/films/x.mjs
 //   npm run film:cut -- --from film-out/draft --draft  a quick cut from draft frames (half size, 15 fps)
 //   npm run film:cut -- --music path/to/music.wav     lay music under it (or `music` in the film)
-//   npm run film:cut -- --no-music                    without it, as <film>-nomusic.mp4
+//   npm run film:cut -- --no-music [--out-name x]     without it, as <film>-nomusic.mp4 (or film-out/<film>/x.mp4)
 //
 // The film is a module: clips in order with in and out points and how each
 // joins the one before, the narrated lines timed within their clips, the
@@ -70,7 +70,8 @@ const f2 = v => v.toFixed(2)
 
 // ---------------------------------------------------------------- the timeline
 
-const clips = film.clips.map(c => ({ ...c, len: c.out - c.in }))
+// A clip is known by its `id`, or by its shot's name when that shot is used once.
+const clips = film.clips.map(c => ({ ...c, id: c.id ?? c.shot, len: c.out - c.in }))
 let end = 0
 clips.forEach((c, i) => {
   c.xfade = i === 0 || c.join === 'cut' || !c.join ? 0 : Number(c.join)
@@ -80,7 +81,7 @@ clips.forEach((c, i) => {
 })
 const total = end
 const clipOf = name => {
-  const c = clips.find(x => x.shot === name)
+  const c = clips.find(x => x.id === name)
   if (!c) { throw new Error(`no clip ${name}`) }
   return c
 }
@@ -190,12 +191,16 @@ for (const l of lines) {
   inputs.push(l.file)
   chains.push(`[${inputs.length - 1}]adelay=${Math.round(l.start * 1000)}:all=1`)
 }
-const music = flag('no-music') ? null : opt('music', '') ? { file: opt('music', '') } : film.music
+// --music swaps the file and keeps the film's levels; --no-music leaves it out.
+const music = flag('no-music') ? null : opt('music', '') ? { ...film.music, file: opt('music', '') } : film.music
 if (music?.file) {
   inputs.push(resolve(root, music.file))
   const mAt = music.at ?? 0
   const mLen = total - mAt
-  chains.push(`[${inputs.length - 1}]aresample=48000,aformat=channel_layouts=stereo,atrim=0:${f2(mLen)},volume=${music.gain ?? -14}dB,afade=t=in:d=${music.fadeIn ?? 4},afade=t=out:st=${f2(mLen - (music.fadeOut ?? 5))}:d=${music.fadeOut ?? 5},adelay=${Math.round(mAt * 1000)}:all=1`)
+  // Under each spoken line the music goes down a little further (`duck`, dB), easing in before it and out after.
+  const dips = lines.map(l => { const a = l.start - mAt; const b = a + l.len; return `clip((t-${f2(a - 0.9)})/0.9,0,1)*clip((${f2(b + 1.4)}-t)/1.4,0,1)` })
+  const duck = music.duck && dips.length ? `,volume='pow(10,-${music.duck}*min(1,${dips.join('+')})/20)':eval=frame` : ''
+  chains.push(`[${inputs.length - 1}]aresample=48000,aformat=channel_layouts=stereo,atrim=0:${f2(mLen)},volume=${music.gain ?? -14}dB${duck},afade=t=in:d=${music.fadeIn ?? 4},afade=t=out:st=${f2(mLen - (music.fadeOut ?? 5))}:d=${music.fadeOut ?? 5},adelay=${Math.round(mAt * 1000)}:all=1`)
 }
 const mix = join(cache, flag('no-music') ? 'mix-nomusic.wav' : 'mix.wav')
 const graph = chains.map((ch, i) => `${ch}[a${i}]`).join(';') +
@@ -303,7 +308,7 @@ const last = `[v${clips.length - 1}]`
 const fadeOut = film.fadeOut ?? 3
 const assPath = assFile.replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "\\'")
 steps.push(`${last}fade=t=in:d=${film.fadeIn ?? 2},fade=t=out:st=${f2(total - fadeOut)}:d=${fadeOut},ass='${assPath}',format=yuv420p[vout]`)
-const mp4 = join(out, `${film.name}${flag('no-music') ? '-nomusic' : ''}.mp4`)
+const mp4 = join(out, `${opt('out-name', film.name + (flag('no-music') ? '-nomusic' : ''))}.mp4`)
 console.log(`picture: cutting ${clips.length} clips, ${f2(total)} s`)
 ff([...vin, '-i', mix, '-filter_complex', steps.join(';'), '-map', '[vout]', '-map', `${clips.length}:a`,
   '-c:v', 'libx264', '-profile:v', 'high', '-preset', draft ? 'veryfast' : 'slow', '-crf', draft ? '22' : '17', '-pix_fmt', 'yuv420p', '-r', String(fps),
@@ -322,7 +327,7 @@ for (const l of lines) {
 // ---------------------------------------------------------------- report
 
 console.log('\nclip               start    end    join')
-for (const c of clips) { console.log(`${c.shot.padEnd(16)} ${f2(c.start).padStart(7)} ${f2(c.end).padStart(7)}  ${c.xfade ? `dissolve ${c.xfade}` : (c === clips[0] ? 'fade in' : 'cut')}`) }
+for (const c of clips) { console.log(`${c.id.padEnd(16)} ${f2(c.start).padStart(7)} ${f2(c.end).padStart(7)}  ${c.xfade ? `dissolve ${c.xfade}` : (c === clips[0] ? 'fade in' : 'cut')}`) }
 console.log('\nline  spoken           shown')
 for (const l of lines) { console.log(`${l.id.padEnd(5)} ${f2(l.start).padStart(6)}-${f2(l.start + l.len).padEnd(7)} ${f2(l.on).padStart(6)}-${f2(l.off).padEnd(7)} ${l.en}`) }
 console.log(`\n${mp4}\nrunning time ${f2(total)} s; mix ${f2(meter.I)} LUFS integrated, true peak ${f2(meter.TP)} dBTP, range ${f2(meter.LRA)} LU`)

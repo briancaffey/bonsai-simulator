@@ -68,14 +68,22 @@ export interface FilmWorld {
   snow?: Track
   /** How wet everything outside is, 0..1. */
   wet?: Track
-  /** Snow on the trees standing in the open, 0..1. */
+  /** Snow on the trees standing in the open, 0..1. What slides off is not put back; it fills again as snow falls. */
   treeSnow?: Track
+  /** Moments (seconds) when the tree nearest the eye in the open lets a clump of its snow go. */
+  shed?: number[]
   /** How far open each door is, by its id, 0..1. Doors not named are as a visit starts them. */
   doors?: Record<string, Track>
   /** Which tree stands on which spot: a species or a tree's number, by spot id ("bench:1"). */
   trees?: Record<string, string | number>
   /** Leaves hidden: on every tree, or on the trees of these species. */
   bare?: boolean | string[]
+  /**
+   * The bonsai's leaves through the shot: how far `out` of the bud they are
+   * (0..1), and the share that has let go and fallen (`fall`, 0..1), on the
+   * trees of these `species` (every tree if none are named).
+   */
+  leaves?: { out?: Track, fall?: Track, species?: string[] }
 }
 
 export interface Shot {

@@ -45,6 +45,8 @@ is not committed.
     snow: [[0, 0.1], [10, 0.5]],// snow lying on the ground
     wet: 0,                     // how wet everything outside is
     treeSnow: [[0, 0], [10, 0.8]], // snow on the bonsai standing in the open
+    shed: [6.5],                // moments the tree nearest the eye lets a clump of snow go
+    leaves: { out: [[0, 0.1], [10, 0.6]], fall: 0, species: ['maple'] }, // out of the bud; let go and fallen
     doors: { south: [[0, 0], [3, 1]] },  // by id: south west fusuma chanomaWest chanomaDaidokoro genkan genkanChanoma genkanDaidokoro katte mon gate
     trees: { 'bench:0': 'pine' },        // spot id: species or tree number
     bare: false                 // true, or a list of species
@@ -110,7 +112,8 @@ faster than real time on its own clock: the weather (`rain`, `snow`, `wind`),
 the season's birds and insects at that `hour`, how far `inside` the
 listener is, the stove's `fire` and the `clock`, the pond's `trickle` and
 `fish` rising, and `events` laid along it, `[seconds, effect, ...args]`:
-`snip`, `screen`, `door`, `gate`, `chime`, `plop`, or a bird or insect
+`snip`, `screen`, `door`, `gate`, `chime`, `plop`, `clump` (snow sliding
+off a branch and landing), `thock` (the deer scarer), or a bird or insect
 (`uguisu`, `suzume`, `karasu`, `tobi`, `mushi`, `fukuro`, `higurashi`, `semi`) with
 where it is, -1 left to 1 right. A shot may also have `prepare`, a function
 run in the page before filming (the cut sprig in `one-branch.mjs`), and
@@ -120,7 +123,8 @@ run in the page before filming (the cut sprig in `one-branch.mjs`), and
 
 `npm run film:cut` (`scripts/film/assemble.mjs`, ffmpeg only) cuts a film
 described in `scripts/film/films/`: the clips in order with their in and out
-points and how each joins the last (a cut, or a dissolve of so many seconds),
+points and how each joins the last (a cut, or a dissolve of so many seconds;
+a shot used twice gives each clip an `id`, which lines and titles name),
 the narrated lines timed within their clips with Japanese and English text,
 the titles, the levels, and music if there is any (`music` in the film, or
 `--music <file>`). The voice of each line is a recorded or synthesised take
@@ -132,8 +136,11 @@ the next. Out come `<film>.mp4`, an `.srt` for each language, `contact.png`
 middle of each line). Clips and voices are cached, so changing a line or one
 shot makes only that again, then the mix and the encode. `--from
 film-out/draft --draft` cuts a quick half-size version from draft frames.
-The first film is 「一枝ずつ」 One Branch at a Time
-(`films/one-branch.mjs`, shots in `shots/one-branch.mjs`).
+The films, each with its shots under the same name in `shots/`:
+「一枝ずつ」 One Branch at a Time (`films/one-branch.mjs`), 「雪持ち」 Snow
+on the Pine (`films/yukimochi.mjs`), 「一年」 One Year (`films/ichinen.mjs`)
+and 「間」 Ma: The Pause (`films/ma.mjs`). Each film's header says how to
+film its shots (`--out film-out/<film>-shots`) and cut it.
 
 ## Clips made outside the simulator
 
@@ -146,7 +153,7 @@ from a film's description through the `inference-club` CLI (which keeps the
 service's address to itself): `paint` repaints rendered frames, `move` makes
 each painting move a little, `voice` makes and transcribes takes of each
 line, `music` makes candidates; every prompt, seed and model id is in the
-film's file. The second film, 「墨」 Sumi: Ink (`films/sumi.mjs`), is made
+film's file. 「墨」 Sumi: Ink (`films/sumi.mjs`), is made
 this way from the first film's shots:
 
 ```sh

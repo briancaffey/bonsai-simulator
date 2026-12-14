@@ -177,6 +177,8 @@ interface Filming {
   size: [number, number]
   /** Frames drawn, for the grain. */
   frame: number
+  /** The time up to which the shot's sheds of snow have been let go. */
+  shedAt: number
   cam: CamAt
   weather: WeatherId
   /** The clock, the snow and the wet when the shot began, so it can be begun again. */
@@ -1454,7 +1456,7 @@ export class BonsaiGame {
     const w = shot.world ?? {}
     const weather = w.weather ?? 'fair'
     const f: Filming = {
-      shot, path: new CameraPath(shot.camera), pass: new FilmPass(size[0], size[1]), t: 0, live: !o.paused, fps: o.fps ?? 30, size, frame: 0,
+      shot, path: new CameraPath(shot.camera), pass: new FilmPass(size[0], size[1]), t: 0, live: !o.paused, fps: o.fps ?? 30, size, frame: 0, shedAt: -1,
       cam: { eye: new Vector3(), dir: new Vector3(0, 0, -1), roll: 0, lens: 35, focus: 5 },
       weather, clock0: shot.clock ?? 100, snow0: 0, wet0: 0, was
     }
@@ -1483,7 +1485,7 @@ export class BonsaiGame {
   /** From the top of the shot: the clock to where the shot says, then a moment for things to settle before the first frame. */
   private filmBegin () {
     const f = this.filming as Filming
-    f.t = 0; f.frame = 0
+    f.t = 0; f.frame = 0; f.shedAt = -1
     this.clock = f.clock0
     for (let i = 0; i < 45; i++) { this.filmStep(1 / 30, false, true) }
     // The reflections, taken now and not at the next drawn frame, or the first frames show the old light.
@@ -1582,11 +1584,29 @@ export class BonsaiGame {
   /** Snow on the trees outside, if the shot says how much; and any tree changed by the season redrawn at once. */
   private filmTrees () {
     const f = this.filming as Filming
-    const tr = f.shot.world?.treeSnow
+    const w = f.shot.world ?? {}
+    const tr = w.treeSnow
+    const open = this.trees.filter(t => this.spotOf(t).exposure.sky === 'open')
     for (const t of this.trees) {
       if (t.stale && !t.moving) { t.rebuild(false) }
-      if (tr !== undefined && this.spotOf(t).exposure.sky === 'open') { this.treeSnow.set(t, clamp(trackAt(tr, f.t), 0, 1)) }
+      if (tr !== undefined && open.includes(t)) { this.treeSnow.hold(t, clamp(trackAt(tr, f.t), 0, 1)) }
     }
+    // The leaves as the shot has them: coming out of the bud, or letting go.
+    const lv = w.leaves
+    if (lv) {
+      for (const t of this.trees) {
+        if (lv.species && !lv.species.includes(t.speciesId)) { continue }
+        const floor = t.space.worldToLocal(t.group.getWorldPosition(new Vector3())).y
+        t.filmLeaves({ out: trackAt(lv.out ?? 1, f.t), fall: trackAt(lv.fall ?? 0, f.t), t: f.t, floor })
+      }
+    }
+    // A clump let go at the moments the shot names, from the tree nearest the eye.
+    if (w.shed?.some(s => s > f.shedAt && s <= f.t)) {
+      const eye = this.camera.position
+      const near = open.reduce<Specimen | null>((a, t) => !a || t.group.position.distanceToSquared(eye) < a.group.position.distanceToSquared(eye) ? t : a, null)
+      if (near) { this.treeSnow.shed(near, 0.13) }
+    }
+    f.shedAt = f.t
   }
 
   private filmDraw (f: Filming) {
@@ -1615,6 +1635,7 @@ export class BonsaiGame {
     for (const x of w.trees) {
       if (!this.trees.includes(x.spec)) { continue }
       x.spec.where = x.where; x.spec.slot = x.slot
+      x.spec.filmLeaves(null)
       x.spec.setBare(false)
       x.spec.stale = true
       if (Math.abs(this.treeSnow.info(x.spec).amount - x.snow) > 0.01) { this.treeSnow.set(x.spec, x.snow) }

@@ -359,7 +359,7 @@ export class TileField {
 
   /** Make the meshes, packed for an eye at `eye` (local to the group). */
   build (eye: Vector3, info = 'kawara'): Group {
-    for (const r of Object.values(this.runs)) {
+    for (const [kind, r] of Object.entries(this.runs)) {
       const n = r.count
       if (!n) { continue }
       r.lv = new Int8Array(n).fill(-1)
@@ -373,7 +373,9 @@ export class TileField {
         const mesh = noCast(view, r.mat, n)
         mesh.instanceColor = new InstancedBufferAttribute(new Float32Array(n * 3), 3)
         mesh.count = 0
-        mesh.userData.info = info
+        // On a roof the ridge's courses are their own thing; on a wall, every tile is its coping.
+        mesh.userData.fine = r.levels[0]?.geo
+        mesh.userData.info = info === 'gardenwall' ? 'heiyane' : kind === 'cap' || kind === 'slab' ? 'munagawara' : info
         mesh.receiveShadow = true
         this.group.add(mesh)
         r.meshes.push(mesh)

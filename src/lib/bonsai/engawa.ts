@@ -128,8 +128,8 @@ export function buildEngawa (kit: HouseKit): Engawa {
   porch.box(VX1 + 6.9, 0.2, 0.16, (VX1 - 6.9) / 2, FLOOR + 4.56, 6.75, { grain: 0, r: 0.01 })
   for (const x of POSTS) {
     const foot = GY + 0.1
-    porch.put(woodPost(FLOOR + 4.46 - foot, 0.2, 0.2, kit.seed + 320 + Math.round(x * 10), { r: 0.014, wear: 0.6 }), at(x, foot, 6.75), { shade: outdoors })
-    stones.put(V.base(kit.seed + 330 + Math.round(x * 10)), at(x, GY, 6.75, vary(kit.seed, Math.round(x), 1.5, 1)))
+    porch.put(woodPost(FLOOR + 4.46 - foot, 0.2, 0.2, kit.seed + 320 + Math.round(x * 10), { r: 0.014, wear: 0.6 }), at(x, foot, 6.75), { shade: outdoors, info: 'hashira' })
+    stones.put(V.base(kit.seed + 330 + Math.round(x * 10)), at(x, GY, 6.75, vary(kit.seed, Math.round(x), 1.5, 1)), { info: 'soseki' })
   }
   porch.box(VX1 + 6.95, 0.14, 0.13, (VX1 - 6.95) / 2, BOARDS - 0.075 - 0.07, VZ1 - 0.07, { grain: 0, r: 0.008, shade: outdoors })
   porch.box(0.13, 0.14, VZ1 - VZ0, VX1 - 0.07, BOARDS - 0.075 - 0.07, (VZ0 + VZ1) / 2, { grain: 2, r: 0.008, shade: outdoors })

@@ -37,6 +37,8 @@ import { Post } from './post'
 import { Eye, SkyEnv, Casters, castIn, roofShade, standIns, exposureFor, shadowFocus, viewOpen, indoors } from './light'
 import { buildPrecip, OUTSIDE, type Precip } from './precip'
 import { buildTreeSnow, type TreeSnow } from './treeSnow'
+import { answer, audit, whereIs, type Answer, type AuditRow, type Where } from './ask'
+import { LookView, lookLive } from './lookView'
 import {
   stepCare, runSchedule, pour, feed, waterUse, lightScore, sunAt, outlook, newCare, defaultSchedule, seasonOf,
   SEASON_DAYS, YEAR_DAYS, DRY_AT, type Schedule, type Outlook
@@ -122,6 +124,10 @@ export interface GameState {
   walk: boolean
   /** The thing the player asked about, by its key; null when nothing is open. */
   about: string | null
+  /** Where the thing asked about is, for the card's second line; null when the card was not opened from the scene. */
+  aboutAt: Where | null
+  /** Where on the picture it is, 0..1 across and down, so the card can open beside it. */
+  aboutXY: [number, number] | null
   /** Goes up by one each time the book on the table is opened. */
   guide: number
   /** Whether the browser has agreed to keep the saved garden. */
@@ -206,6 +212,8 @@ const WIRE_REACH = 0.028
 const BOOK: Vector3 = (roomParts as unknown as { BOOK?: Vector3 }).BOOK ?? new Vector3(-1.25, 0.03, 0.9)
 /** Eye height of someone standing, above the floor they stand on (about 1.45 m: a unit is about 40 cm). */
 const EYE = 3.6
+/** How long a finger is held still to ask what a thing is, in ms. */
+const LONG_PRESS = 550
 /** Eye height of someone kneeling in seiza at the table: level with the trees on it. */
 const KNEEL = 1.95
 /** Walking pace, in units a second: indoors (about 1.3 m/s), out of doors (about 1.45 m/s), and on the knees. */
@@ -341,6 +349,16 @@ export class BonsaiGame {
   private asking: { x: number, y: number } | null = null
   /** The next click asks "what is this?" instead of acting: for screens with no right button. */
   askNext = false
+  /** What the open card is about, in the scene (ask.ts): never put in the state, which Vue watches. */
+  private asked: Answer | null = null
+  /** A finger held still on the screen, which asks when it has been held long enough. */
+  private press: { id: number, x: number, y: number, timer: number } | null = null
+  /** A long press has asked: the lifting of that finger does nothing else. */
+  private pressAsked = false
+  /** When the pointer was last looked under, in ask mode, for the cursor. */
+  private askLooked = 0
+  /** The card's own small view of the thing (lookView.ts), while a card with one is open. */
+  private look: LookView | null = null
   private caster = new Raycaster()
   private onState: (s: GameState) => void
   private pmrem: PMREMGenerator
@@ -423,7 +441,7 @@ export class BonsaiGame {
     this.onState = onState
     this.state = {
       day: 0, season: 'spring', sun: 0.75, hour: 10.5, weather: 'auto', speed: 1, music: false, focus: -1, trees: [], onTable: 0, cuts: 0, tidied: 0, clippings: 0,
-      hint: null, events: [], hover: null, canUndo: false, schedule: defaultSchedule(), settings: defaultSettings(), wallPhoto: -1, kept: false, walk: false, about: null, guide: 0, held: true, bare: false, kneel: false, carrying: -1, aerial: false
+      hint: null, events: [], hover: null, canUndo: false, schedule: defaultSchedule(), settings: defaultSettings(), wallPhoto: -1, kept: false, walk: false, about: null, aboutAt: null, aboutXY: null, guide: 0, held: true, bare: false, kneel: false, carrying: -1, aerial: false
     }
 
     // Every frame is drawn through the post pipeline (post.ts), which has its own multisampling: the canvas needs none.
@@ -497,6 +515,9 @@ export class BonsaiGame {
     el.addEventListener('pointerleave', this.onLeave)
     el.addEventListener('pointerdown', this.onAskDown)
     el.addEventListener('pointerup', this.onAskUp)
+    el.addEventListener('pointermove', this.onAskMove)
+    el.addEventListener('pointercancel', this.onAskCancel)
+    el.addEventListener('contextmenu', this.onContext)
     document.addEventListener('visibilitychange', this.onVisibility)
     window.addEventListener('pagehide', this.onHide)
 
@@ -1424,6 +1445,10 @@ export class BonsaiGame {
     el.removeEventListener('pointerleave', this.onLeave)
     el.removeEventListener('pointerdown', this.onAskDown)
     el.removeEventListener('pointerup', this.onAskUp)
+    el.removeEventListener('pointermove', this.onAskMove)
+    el.removeEventListener('pointercancel', this.onAskCancel)
+    el.removeEventListener('contextmenu', this.onContext)
+    this.closeLook()
     document.removeEventListener('visibilitychange', this.onVisibility)
     window.removeEventListener('pagehide', this.onHide)
     for (const p of this.pieces) { this.disposePiece(p) }
@@ -1810,6 +1835,27 @@ export class BonsaiGame {
 
   /** Hooks for automated checks. */
   debug = {
+    /** Every visible mesh and what asking about it would say (ask.ts): `scripts/ask-audit.mjs` reads it. */
+    askAudit: (): AuditRow[] => audit(this.scene, new Set<Object3D>([this.kit.hand, this.marker])),
+    /** Ask about the thing at a point of the screen (-1..1 each way), as a right-click there would. */
+    askAt: (x: number, y: number) => { this.askWith(new Vector2(x, y)); return this.state.about },
+    /** Where on the page a thing with this key can be pointed at now (a grid over the picture, nearest the middle first), or null. */
+    find: (key: string) => {
+      const rect = this.renderer.domElement.getBoundingClientRect()
+      const at = new Vector2()
+      for (let r = 0; r <= 0.95; r += 0.05) {
+        for (let k = 0; k < Math.max(1, Math.round(r * 40)); k++) {
+          const t = k / Math.max(1, Math.round(r * 40)) * Math.PI * 2
+          at.set(Math.cos(t) * r, Math.sin(t) * r)
+          if (this.answerAt(at)?.key === key) { return { x: rect.left + (at.x + 1) / 2 * rect.width, y: rect.top + (1 - at.y) / 2 * rect.height } }
+        }
+      }
+      return null
+    },
+    /** How many of the cards' small renderers are alive: 0 with no card open, never more than 1. */
+    lookLive: () => lookLive(),
+    /** The card's view: its centre pixel, a fingerprint of its picture, and its own draw calls and triangles. */
+    look: () => this.look?.sample() ?? null,
     tree: () => this.spec(this.state.focus)?.tree,
     spec: (id?: number) => this.spec(id ?? this.state.focus),
     trees: () => this.trees,
@@ -2503,12 +2549,19 @@ export class BonsaiGame {
     const d = this.down
     this.down = null
     this.controls.enabled = !this.state.walk && !this.flight
-    if (this.state.aerial) { this.controls.autoRotate = true; return }
+    // A finger held long enough has asked: lifting it does nothing more.
+    if (this.pressAsked) {
+      this.pressAsked = false
+      this.looking = null; this.turn = null
+      if (this.state.aerial) { this.controls.autoRotate = true }
+      return
+    }
     if (this.askNext && ev.button === 0) {
       this.askNext = false
       this.ask(ev)
       return
     }
+    if (this.state.aerial) { this.controls.autoRotate = true; return }
     if (this.looking) {
       this.looking = null
       // A click, not a drag: on a tree within reach it is picked up, on a spot the tree in the hands is set down, on a screen the screen slides.
@@ -2603,9 +2656,55 @@ export class BonsaiGame {
     if (!this.drag && !this.turn && !this.can.held && !this.sawing && !this.bending) { this.hover = null; this.showHover() }
   }
 
-  // Right-click, without dragging, asks what a thing is.
-  private onAskDown = (ev: PointerEvent) => { if (ev.button === 2) { this.asking = { x: ev.clientX, y: ev.clientY } } }
+  // ------------------------------------------------------------ asking
+
+  // What is this? Everywhere, on everything, the same ways: right-click
+  // without dragging, a click after the ? button, a finger held still, and on
+  // foot the ? key, which asks about the middle of the view.
+  private onContext = (ev: MouseEvent) => { ev.preventDefault() }
+  private onAskDown = (ev: PointerEvent) => {
+    if (ev.button === 2) { this.asking = { x: ev.clientX, y: ev.clientY } }
+    // A screen has no right button: a finger held still asks instead.
+    if (ev.pointerType !== 'mouse' && ev.isPrimary && !this.askNext) {
+      this.cancelPress()
+      const x = ev.clientX; const y = ev.clientY
+      this.press = { id: ev.pointerId, x, y, timer: window.setTimeout(() => this.pressed(x, y), LONG_PRESS) }
+    }
+  }
+
+  private onAskMove = (ev: PointerEvent) => {
+    const p = this.press
+    if (p && ev.pointerId === p.id && Math.hypot(ev.clientX - p.x, ev.clientY - p.y) > 10) { this.cancelPress() }
+    // Waiting to ask, the pointer is looked under now and then, and the cursor says whether anything there would answer.
+    if (this.askNext && ev.pointerType === 'mouse') {
+      const now = performance.now()
+      if (now - this.askLooked > 90) {
+        this.askLooked = now
+        this.setPointer(ev)
+        this.renderer.domElement.toggleAttribute('data-ask', !!this.answerAt(this.pointer))
+      }
+    }
+  }
+
+  private onAskCancel = () => { this.cancelPress(); this.asking = null }
+
+  private cancelPress () {
+    if (this.press) { window.clearTimeout(this.press.timer); this.press = null }
+  }
+
+  /** A finger has been held still long enough: ask, unless it is busy carrying, bending or sawing something. */
+  private pressed (x: number, y: number) {
+    this.press = null
+    if (this.drag || this.can.held || this.sawing || this.bending || this.strip || this.turn?.moved) { return }
+    this.pressAsked = true
+    this.looking = null
+    this.turn = null
+    const rect = this.renderer.domElement.getBoundingClientRect()
+    this.askWith(new Vector2(((x - rect.left) / rect.width) * 2 - 1, -((y - rect.top) / rect.height) * 2 + 1))
+  }
+
   private onAskUp = (ev: PointerEvent) => {
+    if (this.press && ev.pointerId === this.press.id) { this.cancelPress() }
     const a = this.asking
     this.asking = null
     if (ev.button === 2 && a && Math.hypot(ev.clientX - a.x, ev.clientY - a.y) < 6) { this.ask(ev) }
@@ -2614,40 +2713,70 @@ export class BonsaiGame {
   /** Find what is under the pointer and say what it is called. */
   private ask (ev: PointerEvent) {
     this.setPointer(ev)
-    this.caster.setFromCamera(this.pointer, this.camera)
-    this.caster.far = 60
-    let key: string | null = null
-    for (const hit of this.caster.intersectObjects(this.scene.children, true)) {
-      const first = hit.object as Mesh
-      const mat = (Array.isArray(first.material) ? first.material[0] : first.material) as (Material & { colorWrite?: boolean }) | undefined
-      // Shade, shafts of light, dust and the unseen sheet that casts the leaf shadows are not things.
-      if (!first.visible || !mat || mat.colorWrite === false || (mat.transparent && !mat.depthWrite) || (first as unknown as { isPoints?: boolean }).isPoints) { continue }
-      // Nor is anything hidden, or the tool in the hand, which is always under the pointer.
-      let shown = true
-      for (let o: Object3D | null = first; o; o = o.parent) { if (!o.visible || o === this.kit.hand || o === this.marker) { shown = false; break } }
-      if (!shown) { continue }
-      for (let o: Object3D | null = first; o && !key; o = o.parent) {
-        if (typeof o.userData.info === 'string') { key = o.userData.info }
-      }
-      // The nearest thing with a name answers; nameless helpers in front of it are looked through.
-      if (key) {
-        // Spots: the pot of a tree in the hands is about carrying; of one in the alcove, about showing a tree there.
-        const owner = this.trees.find(t => { for (let o: Object3D | null = first; o; o = o.parent) { if (o === t.group) { return true } } return false })
-        if (owner && (key === 'pot' || key === 'stand')) {
-          if (owner === this.carry?.spec) { key = 'hakobu' } else if (owner.where === 'toko' || owner.where === 'jiita' || owner.where === 'genkan') { key = 'kazari' }
-        }
-        break
-      }
+    this.askWith(this.pointer)
+  }
+
+  /** On foot, the ? key: what is in the middle of the view, where the small ring is. */
+  askCentre () { this.askWith(new Vector2(0, 0)) }
+
+  /** The nearest named thing at a point of the screen (-1..1 each way). */
+  private answerAt (at: Vector2): Answer | null {
+    this.caster.setFromCamera(at, this.camera)
+    // Far enough for the hills across the valley.
+    this.caster.far = 1500
+    // Things that swim and drift (instances never culled, so never re-bounded) are found where they are now, not where they started.
+    this.scene.traverse((o) => { const m = o as InstancedMesh; if (m.isInstancedMesh && !m.frustumCulled) { m.boundingSphere = null } })
+    return answer(this.caster.intersectObjects(this.scene.children, true), new Set<Object3D>([this.kit.hand, this.marker]))
+  }
+
+  private askWith (at: Vector2) {
+    const a = this.answerAt(at)
+    // A tree in a pot is shown whole, pot and stand and all.
+    const tree = a?.key.startsWith('species:') ? this.trees.find(t => { for (let o: Object3D | null = a.mesh; o; o = o.parent) { if (o === t.group) { return true } } return false }) : undefined
+    if (a && tree) { a.owner = tree.group }
+    if (a && (a.key === 'pot' || a.key === 'stand')) {
+      // Spots: the pot of a tree in the hands is about carrying; of one in the alcove, about showing a tree there.
+      const owner = this.trees.find(t => { for (let o: Object3D | null = a.mesh; o; o = o.parent) { if (o === t.group) { return true } } return false })
+      if (owner === this.carry?.spec) { a.key = 'hakobu' } else if (owner && (owner.where === 'toko' || owner.where === 'jiita' || owner.where === 'genkan')) { a.key = 'kazari' }
     }
-    this.state.about = key
-    if (key) { this.audio.click() }
+    this.closeLook()
+    this.asked = a
+    this.state.about = a?.key ?? null
+    this.state.aboutAt = a ? whereIs(a.point) : null
+    const v = a ? a.point.clone().project(this.camera) : null
+    this.state.aboutXY = v ? [(v.x + 1) / 2, (1 - v.y) / 2] : null
+    if (a) { this.audio.click() }
     this.pushState()
   }
 
   /** Put the question away. */
-  closeAbout () { this.state.about = null; this.pushState() }
-  /** Show an entry from things.ts by its key. */
-  showAbout (key: string) { this.state.about = key; this.audio.click(); this.pushState() }
+  closeAbout () { this.closeLook(); this.asked = null; this.state.about = null; this.state.aboutAt = null; this.state.aboutXY = null; this.pushState() }
+  /** Show an entry from things.ts by its key: a card with words only, as nothing in the scene was pointed at. */
+  showAbout (key: string) { this.closeLook(); this.asked = null; this.state.about = key; this.state.aboutAt = null; this.state.aboutXY = null; this.audio.click(); this.pushState() }
+
+  /**
+   * The card's small view of the thing asked about, drawn into its canvas by
+   * a renderer of its own (lookView.ts). Whether there was a thing to show.
+   */
+  openLook (canvas: HTMLCanvasElement): boolean {
+    this.closeLook()
+    if (!this.asked) { return false }
+    const u = this.assets.uniforms
+    try {
+      this.look = new LookView(canvas, this.asked, { wind: [u.uTime, u.uBreeze], sunDir: u.uSunDir, sun: u.uSun, main: this.renderer }, this.camera.position.clone())
+    } catch (e) {
+      // No context to be had (too many open, or none at all): the card keeps its words.
+      console.warn(e)
+      return false
+    }
+    return true
+  }
+
+  /** Let the card's view go: its renderer, its context and everything it made. */
+  closeLook () { this.look?.dispose(); this.look = null }
+
+  /** Back to how the card's view first showed the thing. */
+  resetLook () { this.look?.reset() }
 
   // ------------------------------------------------------------ on foot
 
@@ -3651,8 +3780,8 @@ export class BonsaiGame {
       for (const c of this.land.group.children) {
         if (c.name === 'house') {
           castIn(c)
-          // The tiles cast through a plain stand-in (light.ts, roofShade).
-          c.traverse((o) => { if (o.userData.info === 'kawara') { o.castShadow = false; o.userData.ownShadow = true } })
+          // The tiles (the ridge's courses and the ogre tiles answer by their own names) cast through a plain stand-in (light.ts, roofShade).
+          c.traverse((o) => { if (['kawara', 'munagawara', 'onigawara'].includes(o.userData.info as string)) { o.castShadow = false; o.userData.ownShadow = true } })
           c.add(this.roofShade)
         }
         // The garden trees cast through their stand-ins (gardenTrees.ts: the coarse wood and a third of the leaves), not their full crowns.

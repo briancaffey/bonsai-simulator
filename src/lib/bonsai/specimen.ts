@@ -141,7 +141,7 @@ export class Specimen {
     for (const path of this.pot.rootPaths) {
       const girth = this.tree.girth * (0.2 + 0.12 * ((path[3] as Vector3).x * 7 % 1 + 1) % 1)
       const m = new Mesh(new TubeGeometry(new CatmullRomCurve3(path), 22, Math.max(0.006, girth), 6), bark)
-      m.castShadow = true; m.receiveShadow = true
+      m.castShadow = true; m.receiveShadow = true; m.userData.info = 'ishizuki'
       this.pot.turn.add(m)
       this.clasp.push(m)
     }

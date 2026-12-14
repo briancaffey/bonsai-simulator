@@ -422,7 +422,7 @@ export function buildRoom (seed: number, wind: Wind): Room {
   const corners = new Fabric(seed + 97)
   for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
     // 28 by 28: its two faces into the room stand 1.6 cm proud of the plaster on either side, so both arrises catch the light.
-    corners.put(woodPost(H, 0.28, 0.28, seed + 40 + x * 3 + z, { r: 0.012, wear: 0.5 }), at(x * (HALF - 0.1), FLOOR, z * (HALF - 0.1)), { color: MEMBER.post, shade: handled })
+    corners.put(woodPost(H, 0.28, 0.28, seed + 40 + x * 3 + z, { r: 0.012, wear: 0.5 }), at(x * (HALF - 0.1), FLOOR, z * (HALF - 0.1)), { color: MEMBER.post, shade: handled, info: 'hashira' })
   }
   /**
    * A sill (up 1, its top at y) or a lintel (up -1, its underside at y) along
@@ -436,7 +436,7 @@ export function buildRoom (seed: number, wind: Wind): Room {
     const put = (c0: number, c1: number, y0: number, y1: number) => {
       const d = c1 - c0; const h = y1 - y0
       const color = up > 0 ? MEMBER.sill : MEMBER.rail
-      if (axis === 'z') { f.box(d, h, len, (c0 + c1) / 2, (y0 + y1) / 2, 0, { grain: 2, r: 0.004, color }) } else { f.box(len, h, d, 0, (y0 + y1) / 2, (c0 + c1) / 2, { grain: 0, r: 0.004, color }) }
+      if (axis === 'z') { f.box(d, h, len, (c0 + c1) / 2, (y0 + y1) / 2, 0, { grain: 2, r: 0.004, color, info: up > 0 ? 'shikii' : 'kamoi' }) } else { f.box(len, h, d, 0, (y0 + y1) / 2, (c0 + c1) / 2, { grain: 0, r: 0.004, color, info: up > 0 ? 'shikii' : 'kamoi' }) }
     }
     if (up > 0) { put(e0, e1, y - 0.06, y - GROOVE + 0.005) } else { put(e0, e1, y + GROOVE, y + KH) }
     let c = e0
@@ -454,20 +454,20 @@ export function buildRoom (seed: number, wind: Wind): Room {
   }
   // Jambs where the screens and doors stop, as deep as the lintel.
   for (const s of [-1, 1]) {
-    wallFrame.south.box(0.23, shojiH, 0.06, -HALF + 0.095, FLOOR + shojiH / 2, s * 4.58, { grain: 1, r: 0.006, shade: handled, color: MEMBER.post })
-    wallFrame.west.box(0.06, shojiH, 0.23, s * 4.43, FLOOR + shojiH / 2, HALF - 0.095, { grain: 1, r: 0.006, shade: handled, color: MEMBER.post })
-    frame.box(0.23, shojiH, 0.06, HALF - 0.095, FLOOR + shojiH / 2, s * 4.43, { grain: 1, r: 0.006, shade: handled, color: MEMBER.post })
+    wallFrame.south.box(0.23, shojiH, 0.06, -HALF + 0.095, FLOOR + shojiH / 2, s * 4.58, { grain: 1, r: 0.006, shade: handled, color: MEMBER.post, info: 'hashira' })
+    wallFrame.west.box(0.06, shojiH, 0.23, s * 4.43, FLOOR + shojiH / 2, HALF - 0.095, { grain: 1, r: 0.006, shade: handled, color: MEMBER.post, info: 'hashira' })
+    frame.box(0.23, shojiH, 0.06, HALF - 0.095, FLOOR + shojiH / 2, s * 4.43, { grain: 1, r: 0.006, shade: handled, color: MEMBER.post, info: 'hashira' })
   }
   // The false lintel on the back wall, either side of the alcove, and the strip at the foot of that wall (畳寄せ).
   for (const [a, b] of [[-PF, TOKO.x0 - 0.06], [TOKO.x1 + 0.1, PF]] as const) {
-    frame.box(b - a, KH, 0.05, (a + b) / 2, BEAM + KH / 2, -WF + 0.025, { grain: 0, r: 0.006, color: MEMBER.rail })
+    frame.box(b - a, KH, 0.05, (a + b) / 2, BEAM + KH / 2, -WF + 0.025, { grain: 0, r: 0.006, color: MEMBER.rail, info: 'kamoi' })
     frame.box(b - a, 0.02, 0.06, (a + b) / 2, FLOOR - 0.008, -WF + 0.03, { grain: 0, r: 0.004, color: 0.85 })
   }
   // The head rail, on the faces of the posts, mitred where the walls meet; it stops at the alcove.
   const NH = 0.22; const ND = 0.085
   const nageshi = (len: number, mitre: Array<-1 | 1>) => rail(len, NH, ND, { taper: 0.6, mitre, r: 0.006 })
   const NY = BEAM + KH - 0.02 + NH / 2
-  const railed = { color: MEMBER.rail }
+  const railed = { color: MEMBER.rail, info: 'nageshi' }
   frame.put(nageshi(PF * 2, [-1, 1]), at(-PF + ND / 2, NY, 0, Math.PI / 2), railed)
   frame.put(nageshi(PF * 2, [-1, 1]), at(0, NY, PF - ND / 2, Math.PI), railed)
   frame.put(nageshi(PF * 2, [-1, 1]), at(PF - ND / 2, NY, 0, -Math.PI / 2), railed)
@@ -476,10 +476,10 @@ export function buildRoom (seed: number, wind: Wind): Room {
   // The rail round the ceiling, against the plaster, mitred at the corners.
   const RH = 0.12; const RD = 0.1
   for (const [x, z, ry] of [[0, -WF + RD / 2, 0], [WF - RD / 2, 0, -Math.PI / 2], [0, WF - RD / 2, Math.PI], [-WF + RD / 2, 0, Math.PI / 2]] as const) {
-    frame.put(rail(WF * 2, RH, RD, { r: 0.006 }), at(x, CEIL - RH / 2, z, ry), { color: 0.8 })
+    frame.put(rail(WF * 2, RH, RD, { r: 0.006 }), at(x, CEIL - RH / 2, z, ry), { color: 0.8, info: 'tenjo' })
   }
   // The battens, dark, from rail to rail.
-  for (let i = -4; i <= 4; i++) { frame.box(WF * 2 - RD * 2 + 0.02, 0.06, 0.075, 0, CEIL - 0.03, i * 1.1 + vary(seed, i, 0.01, 5), { grain: 0, r: 0.006, color: 0.62 }) }
+  for (let i = -4; i <= 4; i++) { frame.box(WF * 2 - RD * 2 + 0.02, 0.06, 0.075, 0, CEIL - 0.03, i * 1.1 + vary(seed, i, 0.01, 5), { grain: 0, r: 0.006, color: 0.62, info: 'tenjo' }) }
   const beams = part('beams')
   // The nail covers: a bronze rosette on the head rail at each corner post and where it stops at the alcove.
   const nails: Part[] = []
@@ -508,6 +508,7 @@ export function buildRoom (seed: number, wind: Wind): Room {
     const geo = linedPanel(xs, [...ys].filter(y => y >= -CD / 2 && y <= CD / 2).sort((a, b) => a - b), -1.5, 0)
     const f = new Fabric(seed + 84)
     f.put(geo, at(-1.5, CEIL, 0, 0, Math.PI / 2), {
+      info: 'tenjo',
       shade: (p) => {
         const d = Math.min(...battens.map(b => Math.abs(p.z - b)))
         const k = 1 - 0.2 * Math.exp(-Math.max(0, d - 0.0375) / 0.06)
@@ -730,8 +731,8 @@ export function buildRoom (seed: number, wind: Wind): Room {
   porch.box(0.16, 0.2, 14, -HALF - 1.75, FLOOR + 4.56, 0, { grain: 2, r: 0.01 })
   for (const z of [-4.3, 3.1, HALF + 1.75]) {
     const foot = GY0 + 0.1
-    porch.put(woodPost(FLOOR + 4.46 - foot, 0.2, 0.2, seed + 50 + Math.round(z * 10), { r: 0.014, wear: 0.6 }), at(-HALF - 1.75, foot, z), { shade: outdoors })
-    stones.put(baseStone(seed + Math.round(z * 10)), at(-HALF - 1.75, GY0, z, vary(seed, Math.round(z), 1.5, 1)))
+    porch.put(woodPost(FLOOR + 4.46 - foot, 0.2, 0.2, seed + 50 + Math.round(z * 10), { r: 0.014, wear: 0.6 }), at(-HALF - 1.75, foot, z), { shade: outdoors, info: 'hashira' })
+    stones.put(baseStone(seed + Math.round(z * 10)), at(-HALF - 1.75, GY0, z, vary(seed, Math.round(z), 1.5, 1)), { info: 'soseki' })
   }
   add(veranda, stones.build(), footing, 0, 0, 0, { cast: true })
   const eaveGroup = new Group()
@@ -750,7 +751,7 @@ export function buildRoom (seed: number, wind: Wind): Room {
   for (let i = 0; i < 30; i++) {
     const z = -6.75 + i * 0.5 + vary(seed, i, 0.008, 2)
     const x1 = Math.min(1.35, 6.5 - z - 0.06)
-    porch.put(eased(x1 + 1.6, 0.085, 0.11, { grain: 0, r: 0.01, seed: seed * 31 + i }), eaveGroup.matrix.clone().multiply(at((x1 - 1.6) / 2, z, 0.056)))
+    porch.put(eased(x1 + 1.6, 0.085, 0.11, { grain: 0, r: 0.01, seed: seed * 31 + i }), eaveGroup.matrix.clone().multiply(at((x1 - 1.6) / 2, z, 0.056)), { info: 'hisashi' })
   }
   add(veranda, porch.build(), outTimber, 0, 0, 0, { cast: true })
   // The wall above the lintel also keeps the sun out.

@@ -119,14 +119,16 @@ the scene so far; the rest are applied piece by piece. Tool steel and
 the roof tile's lichen are still short and are tuned where they are used. The next two make everything after them look
 better, so they go first.
 
-### 2. Light, second round
+### 2. Light: what is left
 
-The light has landed (`light.ts`, `post.ts`): shadows that follow the eye,
-sky light by place, ambient occlusion in a post pass that films share,
-exposure by place and hour, glowing screens, fog with depth. Still to do:
-sunny noon reads dull and the night garden nearly black; the living room
-is at 2.65 million triangles with the garden's leaf cards casting; the
-shadow map is 128 MB and the post targets another 57.
+The light has had two rounds (`light.ts`, `post.ts`): shadows that follow
+the eye and cast through cheap stand-ins, sky light by place, ambient
+occlusion at two scales in a post pass that films share, exposure by
+place and hour, a sunny noon and a night that can be read, glowing
+screens, fog with depth. Left: the table by day is a little dim and cool;
+ambient occlusion darkens distant foliage; the living room is 2.38
+million triangles, nearly all of it the scene itself and not shadow;
+none of it has been measured on the laptop.
 
 ### 4. The house, made true
 

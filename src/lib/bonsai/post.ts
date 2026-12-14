@@ -68,24 +68,27 @@ void main () {
   vec3 dy = abs(b.z - P.z) < abs(t.z - P.z) ? P - b : t - P;
   vec3 N = normalize(cross(dx, dy));
   float z = -P.z;
-  float R = 0.5 + z * 0.012;
-  float rPx = min(R * uPxPerUnit / z, 90.0);
-  if (rPx < 1.5) { gl_FragColor = vec4(1.0, z, 0.0, 1.0); return; }
+  // Two scales: a tight band where a thing stands on another (12 cm, 0.3 units), and the broad dimming of corners and undersides (half a metre).
+  float Rs = 0.3 + z * 0.006; float Rl = 1.25 + z * 0.02;
+  float pxS = min(Rs * uPxPerUnit / z, 60.0); float pxL = min(Rl * uPxPerUnit / z, 110.0);
+  if (pxL < 1.5) { gl_FragColor = vec4(1.0, z, 0.0, 1.0); return; }
   // Interleaved gradient noise turns the spiral from pixel to pixel; the blur evens it out.
   float spin = 6.2831853 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-  float occ = 0.0;
-  const int N_S = 12;
-  for (int i = 0; i < N_S; i++) {
-    float f = (float(i) + 0.5) / float(N_S);
+  float occS = 0.0; float occL = 0.0;
+  const int N_S = 6;
+  for (int i = 0; i < 2 * N_S; i++) {
+    bool small = i < N_S;
+    float f = (float(small ? i : i - N_S) + 0.5) / float(N_S);
     float a = spin + float(i) * 2.39996323;
-    vec2 o = vec2(cos(a), sin(a)) * rPx * f * f;
+    float R = small ? Rs : Rl;
+    vec2 o = vec2(cos(a), sin(a)) * (small ? pxS : pxL) * f * f;
     vec3 S = viewAt(vUv + o * uTexel);
     vec3 v = S - P;
     float vv = dot(v, v);
-    float vn = dot(v, N);
-    occ += max(0.0, vn / sqrt(vv + 1e-6) - 0.08) * max(0.0, 1.0 - vv / (R * R));
+    float k = max(0.0, dot(v, N) / sqrt(vv + 1e-6) - 0.08) * max(0.0, 1.0 - vv / (R * R));
+    if (small) { occS += k; } else { occL += k; }
   }
-  float ao = clamp(1.0 - 1.6 * occ / float(N_S), 0.0, 1.0);
+  float ao = clamp(1.0 - (3.2 * occS + 2.0 * occL) / float(N_S), 0.0, 1.0);
   gl_FragColor = vec4(ao, z, 0.0, 1.0);
 }
 `
@@ -237,11 +240,16 @@ export class Post {
   /**
    * The size drawn, in pixels of the canvas, and the window's size in CSS
    * pixels, which the shade is drawn at half of whatever the pixel ratio.
-   * Multisampling is halved on large canvases, where the pixels are small.
+   * Multisampling by how small the pixels are: four samples at one device
+   * pixel to a CSS pixel, two a little above, none at a retina ratio of 2,
+   * where an edge's stair is a quarter the size and four half-float samples
+   * of a 2880×1800 canvas would hold over 300 MB (none: about 60 MB). Films
+   * draw at their own size with one CSS pixel each, so keep four.
    */
   setSize (w: number, h: number, cssW: number, cssH: number) {
     w = Math.max(1, Math.round(w)); h = Math.max(1, Math.round(h))
-    const samples = w * h > 2.4e6 ? 2 : 4
+    const ratio = Math.sqrt((w * h) / Math.max(1, cssW * cssH))
+    const samples = ratio > 1.6 ? 0 : ratio > 1.2 || w * h > 2.4e6 ? 2 : 4
     if (samples !== this.rt.samples) { this.rt.dispose(); this.rt.samples = samples }
     this.rt.setSize(w, h)
     this.size.set(w, h)

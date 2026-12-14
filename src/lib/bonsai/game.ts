@@ -2,7 +2,7 @@
 // clippings, care and time.
 
 import {
-  WebGLRenderer, Scene, PerspectiveCamera, Group, Mesh, Vector2, Vector3, Color, Ray, Plane, MOUSE, TOUCH, Raycaster, Quaternion, Euler, Box3,
+  WebGLRenderer, Scene, PerspectiveCamera, Group, Mesh, Vector2, Vector3, Color, Ray, Plane, MOUSE, TOUCH, Raycaster, Quaternion, Euler, Box3, Sphere, type BufferGeometry,
   PCFShadowMap, NeutralToneMapping, SRGBColorSpace, PMREMGenerator, CanvasTexture, InstancedMesh, RingGeometry, MeshBasicMaterial, Frustum, Box3 as Box, Matrix4,
   type Material, type WebGLRenderTarget, type Object3D
 } from 'three'
@@ -34,7 +34,7 @@ import type { Land } from './land'
 import { Weather, LOOKS, type WeatherChoice, type WeatherId, type SkyNow, type Look } from './sky'
 import { CameraPath, fovOf, trackAt, type Shot, type PlayOptions, type CamAt } from './film'
 import { Post } from './post'
-import { Eye, SkyEnv, Casters, castIn, exposureFor, shadowFocus, viewOpen, indoors } from './light'
+import { Eye, SkyEnv, Casters, castIn, roofShade, standIns, exposureFor, shadowFocus, viewOpen, indoors } from './light'
 import { buildPrecip, OUTSIDE, type Precip } from './precip'
 import { buildTreeSnow, type TreeSnow } from './treeSnow'
 import {
@@ -199,7 +199,7 @@ interface Filming {
 
 const DAY_SECONDS = 12
 /** The exposure of the open garden at noon; light.ts scales it for the place and the hour. */
-const EXPOSURE = 1.05
+const EXPOSURE = 1.45
 /** The thickest limb that training wire will bend, as a radius. */
 const WIRE_REACH = 0.028
 /** The book on the table. */
@@ -341,6 +341,11 @@ export class BonsaiGame {
   private roomStale = true
   private castDone = { house: false, land: false }
   private casters = new Casters()
+  private roofShade = roofShade()
+  private standIns: BufferGeometry[] = []
+  private castersStale = false
+  /** Where the sun's shadow map reaches while walking. */
+  private shadowCover = new Sphere()
   private focusAt = new Vector3()
   private envTimer = 0
   private slow = 0
@@ -1422,6 +1427,8 @@ export class BonsaiGame {
     this.env?.dispose()
     this.skyEnv?.dispose()
     this.post.dispose()
+    this.roofShade.geometry.dispose(); (this.roofShade.material as Material).dispose()
+    for (const g of this.standIns) { g.dispose() }
     this.pmrem.dispose()
     detachShelf()
     this.renderer.dispose()
@@ -1999,6 +2006,8 @@ export class BonsaiGame {
     this.room.setSeason(s.season)
     this.land?.setSeason(s.season)
     this.house.setSeason(s.season)
+    // New leaves, new casters: the shadow's culling (light.ts, Casters) sorts them again.
+    this.castersStale = true
   }
 
   /**
@@ -3542,6 +3551,7 @@ export class BonsaiGame {
     if (mode) {
       const reach = shadowFocus(p, cam.getWorldDirection(new Vector3()), mode, inside, this.focusAt)
       this.room.setShadowFocus(this.focusAt, reach)
+      this.shadowCover.set(this.focusAt, reach)
     } else {
       this.room.setShadowFocus(null)
     }
@@ -3557,14 +3567,28 @@ export class BonsaiGame {
     if (!this.castDone.land && this.land) {
       this.castDone.land = true
       for (const c of this.land.group.children) {
-        if (c.name === 'house') { castIn(c) }
-        if (c.name === 'gardenTrees') { c.traverse((o) => { o.castShadow = o.receiveShadow = (o as Mesh).isMesh }) }
+        if (c.name === 'house') {
+          castIn(c)
+          // The tiles cast through a plain stand-in (light.ts, roofShade).
+          c.traverse((o) => { if (o.userData.info === 'kawara') { o.castShadow = false; o.userData.ownShadow = true } })
+          c.add(this.roofShade)
+        }
+        // The garden trees cast through their stand-ins (gardenTrees.ts: the coarse wood and a third of the leaves), not their full crowns.
+        if (c.name === 'gardenTrees') { c.userData.ownShadow = true; c.traverse((o) => { o.castShadow = !!o.userData.caster; o.receiveShadow = (o as Mesh).isMesh }) }
         const m = c as Mesh
         if (m.isMesh && !(m as InstancedMesh).isInstancedMesh && (m.material as Material).type === 'MeshLambertMaterial') { m.receiveShadow = true }
       }
       built = true
     }
-    this.casters.set(this.scene, film || !mode || inside ? 'all' : aloft ? 'aerial' : 'out', built)
+    if (built && this.castDone.house && this.castDone.land) {
+      // The heavy still things (the garden wall's tiled cap, the big stones, the eaves' gutters) cast through coarse copies
+      // (light.ts, standIn); not the bonsai room, whose trees change under the hand.
+      this.room.zones.zashiki.userData.ownShadow = true
+      this.standIns.push(...standIns(this.scene))
+      this.room.zones.zashiki.userData.ownShadow = false
+    }
+    if (this.castersStale) { this.castersStale = false; built = true }
+    this.casters.set(this.scene, film || !mode ? 'all' : inside ? 'in' : aloft ? 'aerial' : 'out', built, cam, this.room.sun.target.position.clone().sub(this.room.sun.position).normalize(), this.shadowCover)
     const jump = p.distanceToSquared(this.lastEye) > 9
     this.lastEye.copy(p)
     const goal = this.exposureGoal()

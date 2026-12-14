@@ -20,8 +20,8 @@
 // house in its valley), so the tree thumbnails and the like are lit as before.
 
 import {
-  ShaderChunk, FogExp2, Vector3, Color, Scene, Mesh, MeshBasicMaterial, CircleGeometry,
-  Box3, type Object3D, type Material, type PMREMGenerator, type WebGLRenderTarget, type Texture
+  ShaderChunk, FogExp2, Vector3, Color, Scene, Mesh, MeshBasicMaterial, CircleGeometry, BufferGeometry, Float32BufferAttribute, DoubleSide,
+  Box3, Sphere, Frustum, Matrix4, type InstancedMesh, type Camera, type Object3D, type Material, type PMREMGenerator, type WebGLRenderTarget, type Texture
 } from 'three'
 import { BEAM, CEIL } from './room'
 import { lerp, clamp, smooth } from './rng'
@@ -169,6 +169,8 @@ function install () {
     '  float envVis = mix( 1.0, skyAmb, fogFar );',
     '  #if defined( RE_IndirectDiffuse )',
     '    iblIrradiance *= envVis;',
+    // The photographed sky is bluer than the light it gives: the bounce from the ground and the garden warms what is in shade.
+    '    iblIrradiance = mix( iblIrradiance, vec3( dot( iblIrradiance, vec3( 0.2126, 0.7152, 0.0722 ) ) ), 0.5 * fogFar );',
     '  #endif',
     '  #if defined( RE_IndirectSpecular )',
     '    radiance *= envVis; clearcoatRadiance *= envVis;',
@@ -220,8 +222,9 @@ install()
 export function exposureFor (open: number, light: number) {
   // Indoors by day the eye opens up for the sky's share that reaches it; after dark the lamps, not the sky, light the room.
   const place = Math.pow(1 / Math.max(open, 0.2), 0.55 * smooth(0.05, 0.45, light))
-  const hour = Math.min(1.7, Math.pow(0.85 / Math.max(light + 0.06, 0.1), 0.3))
-  return clamp(place * Math.max(1, hour), 0.8, 4)
+  // After dark it opens further, most out under the open sky where nothing is lit; in a lamplit room less.
+  const hour = Math.min(lerp(1.7, 3.2, smooth(0.3, 0.8, open)), Math.pow(0.85 / Math.max(light + 0.06, 0.1), 0.5))
+  return clamp(place * Math.max(1, hour), 0.8, 5)
 }
 
 /** How open to the sky what the eye sees is: where it stands, and along its view a few steps out. */
@@ -330,11 +333,25 @@ export class SkyEnv {
  * them: stones, lanterns, walls, shrubs, posts. What stands lower than
  * `least` (world units) does not cast (ground, gravel, water, small stones);
  * nor does what is not lit (water, glows, sky), what is transparent, or what
- * is marked `userData.far`.
+ * is marked `userData.far`, or what mostly faces up (see `lying`); and what
+ * is marked `userData.ownShadow` is left alone, with all below it.
  */
+/** Whether a geometry mostly faces up (moss, gravel, mats, ground): it shows shadows, it does not make them. */
+function lying (g: BufferGeometry) {
+  const n = g.getAttribute('normal')
+  if (!n) { return false }
+  const step = Math.max(1, Math.floor(n.count / 400))
+  let up = 0; let k = 0
+  for (let i = 0; i < n.count; i += step) { up += Math.abs(n.getY(i)); k++ }
+  return up / k > 0.85
+}
+
 export function castIn (root: Object3D, least = 0.06) {
   const scale = new Vector3()
-  root.traverse((o) => {
+  const walk = (o: Object3D) => {
+    // What settles its own shadow (the garden trees' stand-ins, the roof's) is left as it is.
+    if (o.userData.ownShadow) { return }
+    for (const c of o.children) { walk(c) }
     const m = o as Mesh
     if (!m.isMesh) { return }
     const mat = (Array.isArray(m.material) ? m.material[0] : m.material) as Material & { isMeshStandardMaterial?: boolean, isMeshLambertMaterial?: boolean, transparent: boolean }
@@ -346,43 +363,204 @@ export function castIn (root: Object3D, least = 0.06) {
     const b = g.boundingBox
     m.getWorldScale(scale)
     const tall = b ? (b.max.y - b.min.y) * Math.abs(scale.y) : 1
-    m.castShadow = tall > least
-  })
+    m.castShadow = tall > least && !lying(g)
+  }
+  walk(root)
 }
 
 /**
- * Which casters the one shadow map draws, by where the eye is. Indoors and at
- * the table, all of them. Walking outside, nothing small inside the rooms: the
- * roof already shades it, and its shadows on the mats hardly show through a
- * door. From the air, also nothing in the gardens lower than a person: at
- * that distance a texel is a hand's width, and only trees, walls and the house
+ * Which casters the one shadow map draws, by where the eye is. At the table
+ * and in films, all of them. Walking, indoors or out, a thing casts only if
+ * where its shadow falls (on the floor or the ground along the sun from it)
+ * is inside the map's reach, and it or that place is in view: the rest could
+ * only shade what is not seen. Outside,
+ * also nothing small inside the rooms: the roof already shades it. From the
+ * air, nothing inside and nothing in the gardens lower than a person: at that
+ * distance a texel is a hand's width, and only trees, walls and the house
  * read. What is switched off is remembered and switched back on; meshes made
  * since keep whatever their makers gave them.
  */
+export type CastMode = 'all' | 'in' | 'out' | 'aerial'
 export class Casters {
   private off: Mesh[] = []
-  private mode: 'all' | 'out' | 'aerial' = 'all'
+  private tested: Array<{ m: Mesh, s: Sphere }> = []
+  private mode: CastMode = 'all'
   private box = new Box3()
   private c = new Vector3()
+  private frustum = new Frustum()
+  private pv = new Matrix4()
+  private fall = new Sphere()
 
-  set (scene: Object3D, mode: 'all' | 'out' | 'aerial', again = false) {
-    if (mode === this.mode && !again) { return }
+  set (scene: Object3D, mode: CastMode, again: boolean, eye: Camera, sunDir: Vector3, cover: Sphere) {
+    if (mode !== this.mode || again) { this.sort(scene, mode) }
+    if (mode !== 'in' && mode !== 'out') { return }
+    this.frustum.setFromProjectionMatrix(this.pv.multiplyMatrices(eye.projectionMatrix, eye.matrixWorldInverse))
+    const down = Math.max(0.15, -sunDir.y)
+    for (const { m, s } of this.tested) {
+      const t = Math.min(30, Math.max(0, s.center.y + 1) / down)
+      this.fall.center.copy(s.center).addScaledVector(sunDir, t)
+      this.fall.radius = s.radius + 0.5
+      // Its shadow must fall where the map reaches, and be seen.
+      m.castShadow = cover.intersectsSphere(this.fall) && (this.frustum.intersectsSphere(s) || this.frustum.intersectsSphere(this.fall))
+    }
+  }
+
+  private sort (scene: Object3D, mode: CastMode) {
     this.mode = mode
     for (const m of this.off) { m.castShadow = true }
-    this.off.length = 0
+    for (const o of this.tested) { o.m.castShadow = true }
+    this.off.length = 0; this.tested.length = 0
     if (mode === 'all') { return }
     scene.traverse((o) => {
       const m = o as Mesh
-      if (!m.isMesh || !m.castShadow || o.userData.keepShadow) { return }
-      const g = m.geometry
-      if (!g.boundingBox) { g.computeBoundingBox() }
-      if (!g.boundingBox) { return }
-      this.box.copy(g.boundingBox).applyMatrix4(m.matrixWorld)
+      if (!m.isMesh || !m.castShadow) { return }
+      const im = m as InstancedMesh
+      if (im.isInstancedMesh) {
+        if (!im.boundingBox) { im.computeBoundingBox() }
+        this.box.copy(im.boundingBox as Box3)
+      } else {
+        const g = m.geometry
+        if (!g.boundingBox) { g.computeBoundingBox() }
+        if (!g.boundingBox) { return }
+        this.box.copy(g.boundingBox)
+      }
+      this.box.applyMatrix4(m.matrixWorld)
+      if (mode !== 'aerial') { this.tested.push({ m, s: this.box.getBoundingSphere(new Sphere()) }) }
+      // Whole buildings, walls and roofs are left to the frustum test alone.
       const size = this.box.getSize(this.c)
       if (Math.max(size.x, size.y, size.z) > 6) { return }
       this.box.getCenter(this.c)
       const inside = indoors(this.c.x, this.c.z) && this.c.y < CEIL
-      if (inside || (mode === 'aerial' && size.y < 4)) { m.castShadow = false; this.off.push(m) }
+      if ((mode !== 'in' && inside) || (mode === 'aerial' && size.y < 4)) { m.castShadow = false; this.off.push(m); if (mode !== 'aerial') { this.tested.pop() } }
     })
   }
+}
+
+/**
+ * The main roof's shadow without its tiles: the hip-and-gable's outline
+ * (houseShell.ts: hipped four units in from each end, gabled above) as a
+ * dozen triangles drawn only into the sun's shadow map, standing in for the
+ * sixty thousand of the kawara, which then cast nothing. If the roof's shape
+ * changes in houseShell.ts, change it here.
+ */
+export function roofShade (): Mesh {
+  const { x0, x1, z1: w, eave } = ROOF
+  const d = 4; const s = 0.56
+  const yg = eave + s * d; const yr = eave + s * w
+  const a = x0 + d; const b = x1 - d
+  const quads: number[][][] = [
+    // The long slopes, eave to ridge.
+    [[x0, eave, w], [x1, eave, w], [b, yg, w - d], [a, yg, w - d]], [[a, yg, w - d], [b, yg, w - d], [b, yr, 0], [a, yr, 0]],
+    [[x1, eave, -w], [x0, eave, -w], [a, yg, d - w], [b, yg, d - w]], [[b, yg, d - w], [a, yg, d - w], [a, yr, 0], [b, yr, 0]],
+    // The hipped feet at the ends.
+    [[x0, eave, -w], [x0, eave, w], [a, yg, w - d], [a, yg, d - w]], [[x1, eave, w], [x1, eave, -w], [b, yg, d - w], [b, yg, w - d]],
+    // The gables (a quad folded to a triangle).
+    [[a, yg, d - w], [a, yg, w - d], [a, yr, 0], [a, yr, 0]], [[b, yg, w - d], [b, yg, d - w], [b, yr, 0], [b, yr, 0]]
+  ]
+  const pos: number[] = []
+  for (const [p, q, r, t] of quads as number[][][]) { pos.push(...(p as number[]), ...(q as number[]), ...(r as number[]), ...(p as number[]), ...(r as number[]), ...(t as number[])) }
+  const geo = new BufferGeometry()
+  geo.setAttribute('position', new Float32BufferAttribute(pos, 3))
+  const m = new Mesh(geo, new MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: DoubleSide }))
+  m.layers.set(SHADOW_ONLY)
+  m.castShadow = true
+  m.name = 'roofShade'
+  m.userData.ownShadow = true
+  return m
+}
+
+/** The layer the sun's shadow camera sees and the eye does not (room.ts). */
+const SHADOW_ONLY = 1
+
+const unseen = new MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: DoubleSide })
+
+/**
+ * A coarse copy of a heavy, still caster for the shadow map alone: its
+ * vertices gathered into cells `cell` units wide (each cell's mean), the
+ * triangles that collapse dropped. The outline moves by less than a cell,
+ * which at the map's density is a soft edge's width; the tiles of a wall cap
+ * or the facets of a stone vanish, and with them most of the triangles. The
+ * copy is the mesh's child, so it follows it and hides with it; the mesh
+ * itself then casts nothing. An instanced mesh's copies are baked into the
+ * one stand-in. Returns the copy, or null if it saves too little.
+ */
+export function standIn (mesh: Mesh, cell = 0.1): Mesh | null {
+  const g = mesh.geometry
+  const pos = g.getAttribute('position')
+  if (!pos) { return null }
+  const idx = g.index
+  // An instanced mesh is baked: every copy's vertices, in the mesh's own space.
+  const im = mesh as InstancedMesh
+  const copies = im.isInstancedMesh ? im.count : 1
+  const per = pos.count; const perTri = (idx ? idx.count : pos.count) / 3
+  const nTri = perTri * copies
+  const s = new Vector3(); mesh.getWorldScale(s)
+  const cx = cell / Math.abs(s.x || 1); const cy = cell / Math.abs(s.y || 1); const cz = cell / Math.abs(s.z || 1)
+  const cellOf = new Int32Array(per * copies)
+  const keys = new Map<string, number>()
+  const sum: number[] = []; const n: number[] = []
+  const M = new Matrix4(); const v = new Vector3()
+  for (let j = 0; j < copies; j++) {
+    if (im.isInstancedMesh) { im.getMatrixAt(j, M) }
+    for (let i = 0; i < per; i++) {
+      v.fromBufferAttribute(pos, i)
+      if (im.isInstancedMesh) { v.applyMatrix4(M) }
+      const k = `${Math.round(v.x / cx)},${Math.round(v.y / cy)},${Math.round(v.z / cz)}`
+      let c = keys.get(k)
+      if (c === undefined) { c = n.length; keys.set(k, c); n.push(0); sum.push(0, 0, 0) }
+      cellOf[j * per + i] = c
+      sum[c * 3] = (sum[c * 3] as number) + v.x; sum[c * 3 + 1] = (sum[c * 3 + 1] as number) + v.y; sum[c * 3 + 2] = (sum[c * 3 + 2] as number) + v.z
+      n[c] = (n[c] as number) + 1
+    }
+  }
+  const corner = (t: number, k: number) => {
+    const j = Math.floor(t / perTri); const tt = t - j * perTri
+    return cellOf[j * per + (idx ? idx.getX(tt * 3 + k) : tt * 3 + k)] as number
+  }
+  const tris: number[] = []
+  const seen = new Set<string>()
+  for (let t = 0; t < nTri; t++) {
+    const a = corner(t, 0); const b = corner(t, 1); const c = corner(t, 2)
+    if (a === b || b === c || a === c) { continue }
+    const k = [a, b, c].sort((p, q) => p - q).join(',')
+    if (seen.has(k)) { continue }
+    seen.add(k)
+    tris.push(a, b, c)
+  }
+  if (tris.length / 3 > nTri * 0.6) { return null }
+  const out = new Float32Array(n.length * 3)
+  for (let c = 0; c < n.length; c++) {
+    const k = n[c] as number
+    out[c * 3] = (sum[c * 3] as number) / k; out[c * 3 + 1] = (sum[c * 3 + 1] as number) / k; out[c * 3 + 2] = (sum[c * 3 + 2] as number) / k
+  }
+  const geo = new BufferGeometry()
+  geo.setAttribute('position', new Float32BufferAttribute(out, 3))
+  geo.setIndex(tris)
+  const m = new Mesh(geo, unseen)
+  m.frustumCulled = mesh.frustumCulled
+  m.layers.set(SHADOW_ONLY)
+  m.castShadow = true
+  m.userData.ownShadow = true
+  mesh.add(m)
+  mesh.castShadow = false
+  mesh.userData.ownShadow = true
+  return m
+}
+
+/** Stand-ins for every caster under a root heavier than `least` triangles; their geometries, for disposal. */
+export function standIns (root: Object3D, least = 6000): BufferGeometry[] {
+  const made: BufferGeometry[] = []
+  const walk = (o: Object3D) => {
+    if (o.userData.ownShadow) { return }
+    for (const c of [...o.children]) { walk(c) }
+    const m = o as Mesh
+    if (!m.isMesh || !m.castShadow) { return }
+    const g = m.geometry
+    const tris = (g.index ? g.index.count : (g.getAttribute('position')?.count ?? 0)) / 3 * ((m as InstancedMesh).isInstancedMesh ? (m as InstancedMesh).count : 1)
+    if (tris < least) { return }
+    const s = standIn(m)
+    if (s) { made.push(s.geometry) }
+  }
+  walk(root)
+  return made
 }

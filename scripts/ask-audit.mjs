@@ -47,6 +47,16 @@ const PLACES = [
   { name: 'dry garden', stand: [-6.5, -2, 0, -0.2] },
   { name: 'gate', stand: [25.7, -2.6, PI / 2, 0.02], doors: { mon: 1 } },
   { name: 'east yard', stand: [21.5, -8.8, 2.1, -0.02] },
+  { name: 'glazed veranda', stand: [3.9, -9, PI + 0.3, -0.1] },
+  { name: 'guests\' hall', stand: [16.2, -6.5, PI / 2, -0.05], doors: { toritsugiRoka: 1 } },
+  { name: 'tsugi-no-ma', stand: [9.5, -11.5, 0, -0.1, true], doors: { ranmaA: 1, ranmaB: 1, tsuginomaEn: 1 } },
+  { name: 'butsuma', stand: [8, -24, PI, -0.1] },
+  { name: 'store', stand: [12.5, -30, PI / 2, -0.1] },
+  { name: 'workroom', stand: [7.5, -31, PI / 2, -0.15] },
+  { name: 'corridor', stand: [16.3, -8, 0, -0.05] },
+  { name: 'bath', stand: [17.5, -27, 0, -0.15], doors: { yudono: 1 } },
+  { name: 'court', stand: [-2.5, -25, PI + 0.25, -0.05] },
+  { name: 'yard', stand: [21.5, -49, 2.29, -0.05] },
   { name: 'aerial', aloft: [-0.853, 1.12, 140] }
 ]
 

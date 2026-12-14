@@ -49,6 +49,12 @@ const SEASON = {
   autumn: { day: 74, hour: 11, weather: 'clear' },
   winter: { day: 100, hour: 11, weather: 'clear' }
 }
+const HOURS = {
+  am8: { day: 40, hour: 8, weather: 'clear' },
+  noon: { day: 40, hour: 12, weather: 'clear' },
+  overcast: { day: 40, hour: 12, weather: 'overcast' },
+  dusk: { day: 40, hour: 18.3, weather: 'clear' }
+}
 const SNOW = { day: 104, hour: 12, weather: 'clear', snow: 0.8 }
 const RAIN = { day: 40, hour: 18.6, weather: 'rain', wet: 1 }
 const NIGHT = { day: 40, hour: 22, weather: 'clear' }
@@ -121,10 +127,42 @@ try {
     await shot(`${t.name}-branch-winter`, SEASON.winter, brEye, br, 40)
     // Bark at the foot from 60 cm (1.5 units), and the leaves at a shoot's end from 60 cm.
     await shot(`${t.name}-bark`, SEASON.summer, [t.x + ux * 1.6, t.y + 1.0, t.z + uz * 1.6], [t.x, t.y + 0.7, t.z], 40)
+    // The foot and its roots from a metre and a half, looking down a little.
+    await shot(`${t.name}-foot`, SEASON.summer, [t.x + ux * 3.6, t.y + 2.0, t.z + uz * 3.6], [t.x, t.y + 0.2, t.z], 40)
     await shot(`${t.name}-leaves`, SEASON.summer, [br[0] + ux * 1.6, br[1] - 0.3, br[2] + uz * 1.6], br, 40)
     // Up through the crown, standing under it, toward the sun (the late morning sun is to the south, -x).
     await shot(`${t.name}-up`, SEASON.summer, [t.x + ux * 1.2, t.y + 1.4, t.z + uz * 1.2], [t.x - t.h * 0.3, top, t.z], 60)
     await shot(`${t.name}-up-autumn`, SEASON.autumn, [t.x + ux * 1.2, t.y + 1.4, t.z + uz * 1.2], [t.x - t.h * 0.3, top, t.z], 60)
+    // The broadleaves in leaf through a summer day: none of them may turn blue.
+    if (['momiji', 'kaki', 'ume'].includes(t.name)) {
+      for (const [n, w] of Object.entries(HOURS)) { await shot(`${t.name}-${n}`, w, whole, mid, 40) }
+    }
+  }
+  // The bamboo behind the south wall: from 5 m (12.5 units) in the garden, and from 1 m among the culms.
+  const grove = await page.evaluate(() => {
+    const ms = []
+    window.__bonsai.scene.traverse(o => { if (o.isInstancedMesh && o.userData.info === 'bamboo') { ms.push(o) } })
+    const m = ms.find(o => o.userData.culm) ?? ms[0]; if (!m) { return null }
+    const M = new m.matrixWorld.constructor()
+    let best = null
+    for (let i = 0; i < m.count; i++) {
+      m.getMatrixAt(i, M); M.premultiply(m.matrixWorld)
+      const e = M.elements
+      // The culm nearest the middle of the wall, of those standing along it.
+      if (Math.abs(e[14]) < 6 && (!best || Math.abs(e[14] - 1) < Math.abs(best[2] - 1))) { best = [e[12], e[13], e[14]] }
+    }
+    return { x: best[0], y: best[1], z: best[2] }
+  })
+  if (grove) {
+    const gx = grove.x; const gz = grove.z; const gy = -1.35
+    // From the veranda's edge, about 5 m from the culms along the wall (the garden is narrower than that).
+    const v5 = [gx + 10.5, gy + 2.4, gz]; const at5 = [gx - 1, gy + 5.2, gz]
+    await shot('bamboo-5m', SEASON.summer, v5, at5, 40)
+    await shot('bamboo-5m-spring', SEASON.spring, v5, at5, 40)
+    await shot('bamboo-5m-winter', SNOW, v5, at5, 40)
+    // Among the culms on the bank (0.9 above the garden), a metre from one, looking at it and then up into the grove.
+    await shot('bamboo-1m', SEASON.summer, [gx - 2.4, gy + 2.5, gz + 0.5], [gx, gy + 2.6, gz], 45)
+    await shot('bamboo-1m-up', SEASON.summer, [gx - 1.6, gy + 2.4, gz + 0.4], [gx + 0.5, gy + 12, gz], 60)
   }
   // The veranda over the pond, and the aerial.
   await shot('veranda-pond', SEASON.summer, [2.5, 1.0, 6.3], [-2, 0.2, 14], 30)

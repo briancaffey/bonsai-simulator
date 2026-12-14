@@ -337,7 +337,24 @@ const en: Record<string, Thing> = {
   kotatsu: { name: 'Kotatsu', native: '炬燵', text: 'A low table with a heater under it and a quilt between the frame and the top. In winter you sit with your legs under the quilt; the rest of the room can stay cold.' },
   mikan: { name: 'Mandarins', native: '蜜柑', text: 'Small, sweet winter mandarins, bought by the box and kept in a basket on the kotatsu. They peel by hand, and many are eaten in an evening.' },
   konsento: { name: 'Socket', native: 'コンセント', text: 'A wall socket, low by the floor. Houses of this age have few, so one long cord often runs across the mats to it.' },
-  torinoko: { name: 'Torinoko paper', native: '鳥の子紙', text: 'A smooth cream paper of gampi and paper-mulberry fibre, named for the colour of an egg. The painted doors are backed with it plain, on the altar room\'s side.' }
+  torinoko: { name: 'Torinoko paper', native: '鳥の子紙', text: 'A smooth cream paper of gampi and paper-mulberry fibre, named for the colour of an egg. The painted doors are backed with it plain, on the altar room\'s side.' },
+  kiriTansu: { name: 'Paulownia chest', native: '桐箪笥', text: 'A chest of drawers of paulownia, the lightest of Japanese woods, which swells in damp air and shuts out moisture and insects. The tall one came with a bride in the 1950s; the low one under the window is older and has gone brown.' },
+  tansuKanagu: { name: 'Chest fittings', native: '箪笥金具', text: 'Hand-forged black iron: a bail handle on its plate for each drawer, plates on the corners, a round lock where the doors meet. The bars on the sides take a pole, so two people could carry the chest out in a fire.' },
+  tatoshi: { name: 'Kimono wrapper', native: '畳紙', text: 'A folder of stiff washi tied with paper strings, in which a kimono is kept folded flat. This drawer was left a hand open when one was taken out to air.' },
+  futon: { name: 'Futon', native: '布団', text: 'Cotton-filled mattresses and quilts, folded in three and stacked on the cupboard\'s shelf by day. They come out each night onto the mats, and are hung in the sun on fine days to stay light and dry.' },
+  sobamakura: { name: 'Buckwheat pillows', native: 'そば殻枕', text: 'Pillows filled with buckwheat husks, which keep their shape, let the air through and rustle when you turn your head.' },
+  yanagigori: { name: 'Willow trunk', native: '柳行李', text: 'A trunk woven of peeled willow, its deep lid fitting over it nearly to the floor, roped shut. Light and strong, it held clothes for a journey or a move, and now holds summer clothes in winter.' },
+  hachibako: { name: 'Pot boxes', native: '鉢の桐箱', text: 'Good bonsai pots are kept in fitted boxes of paulownia, tied with flat cord, the pot\'s kind and kiln brushed on the lid. An old Chinese pot in its box is worth more than many of the trees.' },
+  mishin: { name: 'Treadle sewing machine', native: '足踏みミシン', text: 'A sewing machine worked by the feet: the treadle turns a heavy wheel, and a leather belt carries it up to the head. Bought with a marriage and used for decades, it sleeps here under its quilted cover since the electric one came.' },
+  haribako: { name: 'Sewing box', native: '針箱', text: 'A little chest of drawers for needles, thread and buttons, with a pincushion on its lid. Every house had one, and the mending was done from it in the evenings.' },
+  tachibasami: { name: 'Cutting shears', native: '裁ちばさみ', text: 'Long steel shears for cutting cloth, kept for that alone: cutting paper with them would dull the edge.' },
+  kyodai: { name: 'Mirror stand', native: '鏡台', text: 'A low dressing stand to kneel at: drawers for combs and powder, a mirror on two posts. It was part of a bride\'s furniture, and has been put away here.' },
+  kagamikake: { name: 'Mirror cloth', native: '鏡掛け', text: 'A cloth kept over the mirror when it is not in use, against dust, and because an uncovered mirror in an empty room was thought unlucky.' },
+  zuroku: { name: 'Show catalogues', native: '盆栽展の図録', text: 'A catalogue is printed for each year\'s bonsai show, a photograph of every tree with its owner\'s name. He keeps them all, tied in bundles by the decade, and takes one down to see how a tree looked twenty years ago.' },
+  kotatsuban: { name: 'Kotatsu top', native: '炬燵板', text: 'The kotatsu\'s top board, put away here for the warm months. Its other side is green baize, for cards and mahjong.' },
+  hadakaDenkyu: { name: 'Bare bulb', native: '裸電球', text: 'A clear bulb in a bakelite socket on a twisted cord, with a pull string to switch it. Store rooms and sheds had no shade: the bulb is lit only while something is being looked for.' },
+  tetsugoshi: { name: 'Window bars', native: '鉄格子', text: 'Iron bars outside the store\'s window. The best things in the house are kept here, so the window may be left open for air and no one can climb in.' },
+  nandoMado: { name: 'Store window', native: '納戸の小窓', text: 'A small sliding window high in the end wall, the store\'s only daylight. It is opened on dry days to air the chests and the bedding.' }
 }
 
 const ja: Record<string, Thing> = {
@@ -667,7 +684,24 @@ const ja: Record<string, Thing> = {
   kotatsu: { name: '炬燵', text: '下にヒーターを付け、やぐらと天板の間に布団をはさんだ低い机。冬は布団に足を入れて座り、部屋の他の所は寒いままでも構いません。' },
   mikan: { name: '蜜柑', text: '小さくて甘い冬のみかん。箱で買い、こたつの上のかごに盛っておきます。手でむけるので、一晩にいくつも食べます。' },
   konsento: { name: 'コンセント', text: '床近くの低い所にある壁のコンセント。この年代の家には数が少なく、長いコードが畳を横切ってつながれることがよくあります。' },
-  torinoko: { name: '鳥の子紙', text: '雁皮と楮で漉いた、卵の殻の色をしたなめらかな紙。絵襖の裏、仏間の側には、この紙を無地のまま張ります。' }
+  torinoko: { name: '鳥の子紙', text: '雁皮と楮で漉いた、卵の殻の色をしたなめらかな紙。絵襖の裏、仏間の側には、この紙を無地のまま張ります。' },
+  kiriTansu: { name: '桐箪笥', text: '日本でいちばん軽い木、桐で作った箪笥。湿気を吸うと膨らんで隙間を閉じ、湿気と虫を防ぎます。背の高いほうは昭和三十年代に嫁入り道具として来たもの、窓の下の低いほうはもっと古く、茶色く焼けています。' },
+  tansuKanagu: { name: '箪笥金具', text: '手打ちの黒い鉄の金具。引出しごとに座金と下がり環の取手、角には隅金具、扉の合わせ目に丸い錠前。側面の棹通しに棒を通せば、火事の時に二人で担ぎ出せます。' },
+  tatoshi: { name: '畳紙', text: '着物を平らに畳んでしまう、こよりの紐の付いた厚い和紙の包み。一枚を出して虫干しした時のまま、引出しが少し開いています。' },
+  futon: { name: '布団', text: '綿の入った敷布団と掛布団。昼は三つに畳んで押入れの中段に重ねます。夜ごと畳に敷き、晴れた日には日に干して、軽く乾いたままにします。' },
+  sobamakura: { name: 'そば殻枕', text: 'そばの殻を詰めた枕。形が崩れず、風を通し、頭を動かすとさらさらと鳴ります。' },
+  yanagigori: { name: '柳行李', text: '皮をむいた柳で編んだ行李。深い蓋が床近くまでかぶさり、縄で縛ってあります。軽くて丈夫で、旅や引越しに衣類を入れました。今は冬のあいだ夏物を入れています。' },
+  hachibako: { name: '鉢の桐箱', text: '良い盆栽鉢は寸法を合わせた桐箱に入れ、真田紐で結び、蓋に鉢の種類と窯を墨書きしてしまいます。箱に入った古い中国の鉢は、木の多くより値打ちがあります。' },
+  mishin: { name: '足踏みミシン', text: '足で踏んで動かすミシン。踏み板が重いはずみ車を回し、革のベルトが頭部へ伝えます。嫁入りの時に買い何十年も使いましたが、電動のミシンが来てからは、キルトのカバーをかぶってここで眠っています。' },
+  haribako: { name: '針箱', text: '針や糸、ボタンをしまう小さな引出し付きの箱で、蓋の上に針山。どの家にもあり、夜の繕い物はここから始まりました。' },
+  tachibasami: { name: '裁ちばさみ', text: '布を裁つための長い鋼のはさみ。布専用で、紙を切ると刃が鈍るので使いません。' },
+  kyodai: { name: '鏡台', text: '座って使う低い化粧台。櫛やおしろいの引出しの上に、二本の柱で鏡を立てます。嫁入り道具の一つで、今はここにしまってあります。' },
+  kagamikake: { name: '鏡掛け', text: '使わない時に鏡に掛けておく布。ほこりよけであり、また人のいない部屋で鏡を覆わずにおくのは縁起が悪いとされました。' },
+  zuroku: { name: '盆栽展の図録', text: '毎年の盆栽展ごとに作られる図録で、一鉢ごとの写真と持ち主の名が載っています。主人は全部を十年ごとに束ねて取ってあり、ある木の二十年前の姿を見たくなると一冊取り出します。' },
+  kotatsuban: { name: '炬燵板', text: '暖かい季節のあいだ、ここにしまってある炬燵の天板。裏は緑の羅紗で、花札や麻雀に使います。' },
+  hadakaDenkyu: { name: '裸電球', text: 'ねじれたコードの先、ベークライトのソケットに付いた透明な電球で、引き紐で点けます。納戸や物置には笠がなく、探し物をする間だけ点けます。' },
+  tetsugoshi: { name: '鉄格子', text: '納戸の窓の外の鉄の格子。家の大事な物をしまう部屋なので、風を通すために窓を開けておいても、誰も入れません。' },
+  nandoMado: { name: '納戸の小窓', text: '妻壁の高い所にある小さな引き違いの窓で、納戸のただ一つの明かり取り。乾いた日には開けて、箪笥や布団に風を通します。' }
 }
 
 const zh: Record<string, Thing> = {
@@ -997,7 +1031,24 @@ const zh: Record<string, Thing> = {
   kotatsu: { name: '被炉', native: '炬燵', text: '下面装着取暖器、架子和桌板之间夹一床被子的矮桌。冬天把腿伸进被子里坐着,屋里其他地方冷着也无妨。' },
   mikan: { name: '蜜柑', native: '蜜柑', text: '小而甜的冬季橘子,整箱买来,盛在被炉上的篮子里。用手就能剥,一晚上能吃好几个。' },
   konsento: { name: '插座', native: 'コンセント', text: '靠近地面的墙上插座。这个年代的房子插座很少,常有一根长电线横过榻榻米接过去。' },
-  torinoko: { name: '鸟之子纸', native: '鳥の子紙', text: '用雁皮和楮皮抄成的光滑乳白色纸,因颜色像蛋壳而得名。画拉门的背面,朝佛间的一侧,就素糊这种纸。' }
+  torinoko: { name: '鸟之子纸', native: '鳥の子紙', text: '用雁皮和楮皮抄成的光滑乳白色纸,因颜色像蛋壳而得名。画拉门的背面,朝佛间的一侧,就素糊这种纸。' },
+  kiriTansu: { name: '桐木衣柜', native: '桐箪笥', text: '用泡桐木做的抽屉柜。桐木是日本最轻的木材,受潮会微微膨胀把缝隙闭紧,防潮又防虫。高的那只是五十年代的嫁妆,窗下矮的那只更老,已经变成茶褐色。' },
+  tansuKanagu: { name: '柜子铁件', native: '箪笥金具', text: '手工锻打的黑铁件:每个抽屉一块底板挂着提环,四角包着角铁,两扇门合缝处一把圆锁。侧面的横杆可以穿进扁担,失火时两个人就能把柜子抬出去。' },
+  tatoshi: { name: '和服包纸', native: '畳紙', text: '用厚和纸做的折包,系着纸绳,和服平平地叠好收在里面。拿出一件晾过之后,这个抽屉就一直留着一掌宽的缝。' },
+  futon: { name: '被褥', native: '布団', text: '絮棉花的褥子和被子,白天三折叠好,摞在壁橱中层。每晚铺到榻榻米上,晴天拿出去晒,保持松软干爽。' },
+  sobamakura: { name: '荞麦壳枕', native: 'そば殻枕', text: '装荞麦壳的枕头,不变形、透气,翻身时沙沙作响。' },
+  yanagigori: { name: '柳条箱', native: '柳行李', text: '用去皮柳条编的箱子,深深的盖子几乎罩到地面,用绳子捆着。又轻又结实,旅行搬家装衣服;现在冬天里放夏衣。' },
+  hachibako: { name: '盆钵桐箱', native: '鉢の桐箱', text: '好的盆栽钵收在量身做的桐木箱里,用真田带系好,盖上用墨写着钵的种类和窑口。装在箱里的中国老钵,比很多树还值钱。' },
+  mishin: { name: '脚踏缝纫机', native: '足踏みミシン', text: '用脚踩的缝纫机:踏板带动沉重的飞轮,皮带把动力传到机头。结婚时买的,用了几十年;电动缝纫机来了以后,它就盖着绗缝的罩子睡在这里。' },
+  haribako: { name: '针线盒', native: '針箱', text: '放针、线和纽扣的带抽屉小盒,盖上有个针插。家家都有一个,晚上的缝补活儿就从这里开始。' },
+  tachibasami: { name: '裁布剪', native: '裁ちばさみ', text: '裁布用的长钢剪,只剪布;拿来剪纸,刃口就钝了。' },
+  kyodai: { name: '梳妆台', native: '鏡台', text: '跪坐着用的矮梳妆台:下面是放梳子和香粉的抽屉,上面两根立柱撑着镜子。它是嫁妆的一件,如今收在这里。' },
+  kagamikake: { name: '镜帘', native: '鏡掛け', text: '镜子不用时搭在上面的布,防尘;而且人们认为,空屋里镜子不盖是不吉利的。' },
+  zuroku: { name: '盆栽展图录', native: '盆栽展の図録', text: '每年盆栽展都印一本图录,每盆树一张照片,写着主人的名字。主人全都留着,每十年捆成一捆,想看某棵树二十年前的样子,就抽出一本来。' },
+  kotatsuban: { name: '被炉桌板', native: '炬燵板', text: '天暖的几个月里收在这里的被炉桌面板。背面是绿呢,用来打花札和麻将。' },
+  hadakaDenkyu: { name: '裸灯泡', native: '裸電球', text: '拧花电线下吊着胶木灯座,装一只透明灯泡,拉绳开关。储藏间和杂物棚不装灯罩,只在找东西时才点亮。' },
+  tetsugoshi: { name: '铁栅', native: '鉄格子', text: '储藏间窗外的铁栅。家里最好的东西都收在这里,窗子开着通风,也没人爬得进来。' },
+  nandoMado: { name: '储藏间小窗', native: '納戸の小窓', text: '山墙高处一扇小小的推拉窗,是储藏间唯一的采光。干燥的日子打开它,给衣柜和被褥通风。' }
 }
 
 export const THINGS: Record<Lang, Record<string, Thing>> = { en, ja, zh }
@@ -1046,6 +1097,9 @@ export const READINGS: Record<string, string> = {
   kamimaki: 'かみまきき', karenda: 'かれんだー', ichirinzashi: 'いちりんざし', furogama: 'せきゆふろがま', toyutanku: 'とうゆたんく', kemuri: 'けむり', mengoshi: 'めんごうし',
   ranma: 'らんま', sansui: 'さんすいがのふすま', karakami: 'からかみ', hikite: 'ひきて', yukimiShoji: 'ゆきみしょうじ', tatamiYake: 'ひやけしたたたみ',
   oritatami: 'おりたたみざたく', kyakuZabuton: 'きゃくようざぶとん', washiLamp: 'わふうしょうめい', bonsaiShojo: 'しょうじょう', kotatsu: 'こたつ', mikan: 'みかん', konsento: 'こんせんと', torinoko: 'とりのこがみ',
+  kiriTansu: 'きりだんす', tansuKanagu: 'たんすかなぐ', tatoshi: 'たとうし', futon: 'ふとん', sobamakura: 'そばがらまくら', yanagigori: 'やなぎごうり', hachibako: 'はちのきりばこ',
+  mishin: 'あしぶみみしん', haribako: 'はりばこ', tachibasami: 'たちばさみ', kyodai: 'きょうだい', kagamikake: 'かがみかけ', zuroku: 'ぼんさいてんのずろく', kotatsuban: 'こたつばん',
+  hadakaDenkyu: 'はだかでんきゅう', tetsugoshi: 'てつごうし', nandoMado: 'なんどのこまど',
   'species:pine': 'くろまつ', 'species:maple': 'もみじ', 'species:juniper': 'しんぱく', 'species:sakura': 'さくら', 'species:elm': 'にれ',
   'species:willow': 'やなぎ', 'species:ginkgo': 'いちょう', 'species:azalea': 'さつき', 'species:wisteria': 'ふじ', 'species:cedar': 'すぎ',
   'species:ficus': 'がじゅまる'

@@ -296,7 +296,7 @@ export const DOORS: DoorSpec[] = [
   { id: 'ranmaB', kind: 'fusuma', axis: 'x', line: -20, span: [10, 15], zones: ['butsuma', 'tsuginoma'], open: false, shut: false, owner: 'tsuginoma.ts', what: 'the north pair' },
   { id: 'butsumaEn', kind: 'shoji', axis: 'z', line: 4.94, span: [-27.3, -20.2], zones: ['higashi', 'butsuma'], open: false, shut: false, owner: 'butsuma.ts', what: 'onto the engawa' },
   { id: 'butsumaNando', kind: 'fusuma', axis: 'x', line: -27.5, span: [10.1, 12.4], zones: ['nando', 'butsuma'], open: false, shut: false, owner: 'nando.ts', what: 'from the butsuma into the store' },
-  { id: 'nandoSagyo', kind: 'itado', axis: 'z', line: 10, span: [-34.5, -32.5], zones: ['sagyoba', 'nando'], open: false, shut: false, owner: 'nando.ts', what: 'from the workroom into the store' },
+  { id: 'nandoSagyo', kind: 'itado', axis: 'z', line: 10, span: [-34.6, -31.4], zones: ['sagyoba', 'nando'], open: false, shut: false, owner: 'nando.ts', what: 'from the workroom into the store' },
   { id: 'enSagyo', kind: 'itado', axis: 'x', line: -27.5, span: [3.2, 4.85], zones: ['sagyoba', 'higashi'], open: false, shut: false, owner: 'sagyoba.ts', what: 'from the engawa\'s end down into the workroom' },
   { id: 'sagyoNaka', kind: 'garasu', axis: 'x', line: -27.5, span: [0.3, 2.9], zones: ['sagyoba', 'naka'], open: false, shut: true, owner: 'sagyoba.ts', what: 'from the workroom\'s earth floor into the court' },
   { id: 'sagyoYard', kind: 'itado', axis: 'z', line: SAGYO_GEYA.x, span: [-34.5, -28.5], zones: ['yard', 'sagyoba'], open: false, shut: true, owner: 'sagyoba.ts', what: 'the big board doors to the yard, where the truck stands' },
@@ -334,7 +334,7 @@ export const WINDOWS: WindowSpec[] = [
   { id: 'benjoW', axis: 'z', line: GEYA.annexX, span: [-24.2, -23.2], sill: 2.2, head: 3.1, zones: ['furo', 'north'], shut: false, owner: 'furo.ts', what: 'the toilet\'s small high window, barred' },
   { id: 'datsuiW', axis: 'z', line: GEYA.annexX, span: [-29, -26], sill: 1.4, head: 3.0, zones: ['furo', 'north'], shut: false, owner: 'furo.ts', what: 'washroom window over the washer' },
   { id: 'yudonoW', axis: 'z', line: GEYA.annexX, span: [-34, -31], sill: 1.2, head: 3.0, zones: ['furo', 'north'], shut: false, owner: 'furo.ts', what: 'the bath\'s frosted window to the back' },
-  { id: 'nandoW', axis: 'x', line: -35.06, span: [12, 13.5], sill: 2.0, head: 3.0, zones: ['yard', 'nando'], shut: true, owner: 'nando.ts', what: 'the store\'s one small barred window' },
+  { id: 'nandoW', axis: 'x', line: -35.06, span: [12, 13.5], sill: 2.0, head: 3.0, zones: ['yard', 'nando'], shut: false, owner: 'nando.ts', what: 'the store\'s one small barred window' },
   { id: 'sagyoW1', axis: 'x', line: -35.06, span: [5.5, 9.5], sill: 1.0, head: 3.6, zones: ['yard', 'sagyoba'], shut: true, owner: 'sagyoba.ts', what: 'the workroom\'s window over the bench' },
   { id: 'sagyoW2', axis: 'x', line: -35.06, span: [1, 4], sill: 0.6, head: 3.0, zones: ['yard', 'sagyoba'], shut: true, owner: 'sagyoba.ts', what: 'the earth floor\'s window' }
 ]
@@ -370,7 +370,9 @@ export const LINK_BOXES: Array<{ a: AnyZoneId, b: AnyZoneId, box: readonly [numb
   { a: 'naka', b: 'yard', box: [-5, 0, -0.15, 6, -27.6, -27.4], what: 'over the court\'s east fence' },
   { a: 'north', b: 'yard', box: [17.5, 23.6, LEVEL.ground, 6, -12.05, -11.95], what: 'along the north strip' },
   // Step 5 (tsuginoma.ts): the snow-viewing shoji's glass, seen through with the shoji shut.
-  { a: 'tsuginoma', b: 'higashi', box: [4.89, 4.99, -0.59, 0.79, -19.9, -10.1], what: 'the snow-viewing glass' }
+  { a: 'tsuginoma', b: 'higashi', box: [4.89, 4.99, -0.59, 0.79, -19.9, -10.1], what: 'the snow-viewing glass' },
+  // Step 7 (nando.ts): the store's barred window, its glass seen through to the yard.
+  { a: 'nando', b: 'yard', box: [12, 13.5, 2.0, 3.0, -35.11, -35.01], what: 'the store\'s barred window' }
 ]
 
 // ---------------------------------------------------------------- the roofs
@@ -567,5 +569,6 @@ export const MEASURE_VIEWS = [
   { name: 'court', stand: [-2.5, -25, Math.PI + 0.25, -0.05, false], doors: {}, what: 'from the court\'s far end, back along the engawa toward the old house' },
   { name: 'yard', stand: [21.5, -49, 2.29, -0.05, false], doors: {}, what: 'by the carport, across the yard to the wing\'s east end' },
   { name: 'butsuma', stand: [6.3, -26.6, -1.98, -0.05, false], doors: { ranmaA: 1, ranmaB: 1 }, what: 'in the altar room\'s far corner, across the mats to the butsudan, the transom doors open' },
-  { name: 'furo', stand: [16.4, -26.0, -0.25, -0.15, false], doors: { datsui: 1, yudono: 1 }, what: 'in the washroom at dusk, through the open glass door to the bath and its steam' }
+  { name: 'furo', stand: [16.4, -26.0, -0.25, -0.15, false], doors: { datsui: 1, yudono: 1 }, what: 'in the washroom at dusk, through the open glass door to the bath and its steam' },
+  { name: 'nando', stand: [11.8, -28.1, 0, -0.08, false], doors: { butsumaNando: 1 }, what: 'just inside the store from the altar room, along the narrow way to the barred window' }
 ] as const

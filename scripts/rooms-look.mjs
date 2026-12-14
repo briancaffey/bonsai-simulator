@@ -131,15 +131,34 @@ const VIEWS = {
   'annex-rain': { cam: [[23.0, 1.6, -26.0], [20.0, 1.8, -31.5], 44], doors: {}, weather: 'rain', wet: 1, hours: [12, 18] },
   'annex-snow': { cam: [[23.0, 1.6, -26.0], [20.0, 1.8, -31.5], 44], doors: {}, weather: 'snow', snow: 0.8, day: 100, hours: [12] },
   'window-rain': { cam: [[17.2, 2.3, -31.2], [20, 1.9, -32.8], 40], doors: {}, weather: 'rain', wet: 1, hours: [12, 21] },
-  'window-snow': { cam: [[17.4, 2.6, -27.6], [20, 2.2, -27.3], 40], doors: {}, weather: 'snow', snow: 0.8, day: 100, hours: [12] }
+  'window-snow': { cam: [[17.4, 2.6, -27.6], [20, 2.2, -27.3], 40], doors: {}, weather: 'snow', snow: 0.8, day: 100, hours: [12] },
+  // Step 7: the store (nando.ts), from its two doors, toward each wall, close on its things; the window in rain and snow, and from the yard. --set nando
+  'nando-in': { cam: [[11.9, 2.9, -27.3], [12.6, 1.2, -34.8], 28], doors: { butsumaNando: 1 } },
+  'nando-sagyo': { cam: [[9.3, 2.8, -32.2], [14.5, 1.4, -30.0], 28], doors: { nandoSagyo: 1 } },
+  'nando-n': { cam: [[10.5, 2.8, -31.4], [14.9, 1.6, -30.6], 28], doors: {} },
+  'nando-s': { cam: [[13.0, 2.8, -31.8], [10.1, 1.0, -29.4], 28], doors: {} },
+  'nando-e': { cam: [[12.0, 2.7, -28.2], [12.6, 1.8, -35.0], 28], doors: {} },
+  'nando-w': { cam: [[12.3, 2.8, -34.2], [11.6, 1.2, -27.6], 28], doors: { butsumaNando: 1 } },
+  'nando-futon': { cam: [[11.4, 2.3, -31.9], [14.5, 2.0, -31.2], 32], doors: {} },
+  'nando-tansu': { cam: [[11.4, 2.4, -32.2], [14.6, 1.6, -33.8], 32], doors: {} },
+  'nando-low': { cam: [[12.0, 2.3, -31.6], [12.1, 1.2, -34.8], 32], doors: {} },
+  'nando-mishin': { cam: [[12.3, 2.3, -29.6], [10.5, 1.2, -28.7], 32], doors: {} },
+  'nando-kyodai': { cam: [[12.2, 2.1, -31.2], [10.4, 1.0, -30.6], 32], doors: {} },
+  'nando-books': { cam: [[12.0, 2.0, -32.4], [10.5, -0.3, -34.0], 32], doors: {} },
+  'nando-drawer': { cam: [[12.3, 2.0, -32.9], [12.0, 0.7, -34.0], 32], doors: {} },
+  'nando-bulb': { cam: [[11.2, 2.0, -29.4], [12.1, 4.3, -31.0], 32], doors: {}, hours: [12, 21] },
+  'nando-rain': { cam: [[12.6, 2.6, -32.0], [12.8, 2.5, -35.2], 32], doors: {}, weather: 'rain', wet: 1, day: 40, hours: [12] },
+  'nando-snow': { cam: [[12.6, 2.6, -32.0], [12.8, 2.5, -35.2], 32], doors: {}, weather: 'snow', snow: 0.8, day: 100, hours: [12] },
+  'nando-out': { cam: [[13.6, 1.4, -40.5], [12.75, 2.4, -35.06], 32], doors: {}, hours: [12, 21] }
 }
-const FURO = Object.keys(VIEWS).slice(Object.keys(VIEWS).indexOf('furo-door'))
+const FURO = Object.keys(VIEWS).slice(Object.keys(VIEWS).indexOf('furo-door'), Object.keys(VIEWS).indexOf('nando-in'))
+const NANDO = Object.keys(VIEWS).slice(Object.keys(VIEWS).indexOf('nando-in'))
 const THIRD = ['table-view', 'kitchen-door', 'kitchen-n', 'kitchen-kneel', 'kitchen-s', 'counter-close', 'stove-close', 'sink-close', 'sink-near', 'lamp-up',
   'living-door', 'living-w', 'living-s', 'tv-close', 'tv-side', 'entrance-out', 'entrance-in', 'entrance-hall', 'glass-in', 'glass-out',
   'alcove-spring', 'alcove-summer', 'alcove-autumn', 'alcove-winter', 'alcove-close', 'alcove-kneel']
 const TORITSUGI = ['table-view', 'hall-landing', 'hall-n', 'hall-w', 'hall-kneel', 'hall-passage', 'hall-flower', 'hall-phone', 'hall-shikidai', 'hall-getabako']
 const only = opt('only', '')
-const SETS = { third: THIRD, toritsugi: TORITSUGI, furo: FURO }
+const SETS = { third: THIRD, toritsugi: TORITSUGI, furo: FURO, nando: NANDO }
 const views = only ? only.split(',') : SETS[opt('set', '')] ?? Object.keys(VIEWS)
 for (const v of views) { if (!VIEWS[v]) { console.error(`no view ${v}: ${Object.keys(VIEWS).join(' ')}`); process.exit(1) } }
 const tag = opt('tag', 'now')

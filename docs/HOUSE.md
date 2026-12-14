@@ -185,7 +185,7 @@ sliding door. Doors that face the open air start behind storm shutters
 | `ranmaA`, `ranmaB` | z -20, x 5..10 and 10..15 | butsuma, tsuginoma | four fusuma under the carved transom |
 | `butsumaEn` | x 4.94, z -27.3..-20.2 | higashi, butsuma | shoji |
 | `butsumaNando` | z -27.5, x 10.1..12.4 | nando, butsuma | fusuma |
-| `nandoSagyo` | x 10, z -34.5..-32.5 | sagyoba, nando | itado |
+| `nandoSagyo` | x 10, z -34.6..-31.4 | sagyoba, nando | itado |
 | `enSagyo` | z -27.5, x 3.2..4.85 | sagyoba, higashi | itado |
 | `sagyoNaka` | z -27.5, x 0.3..2.9 | sagyoba, naka | garasu, shuttered |
 | `sagyoYard` | x -0.06, z -34.5..-28.5 | yard, sagyoba | big board doors, shuttered |

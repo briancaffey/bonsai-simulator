@@ -676,7 +676,7 @@ test('up the shikidai and through every door of the new wing, the bath, the cour
     { id: 'ranmaB', line: -20, at: [13.76, -21.3], yaw: PI, from: 'butsuma', to: 'tsuginoma' },
     { id: 'butsumaEn', line: 4.94, at: [6.3, -23.75], yaw: PI / 2, from: 'butsuma', to: 'higashi' },
     { id: 'butsumaNando', line: -27.5, at: [11.85, -26.2], yaw: 0, from: 'butsuma', to: 'nando' },
-    { id: 'nandoSagyo', line: 10, at: [11.3, -33], yaw: PI / 2, from: 'nando', to: 'sagyoba' },
+    { id: 'nandoSagyo', line: 10, at: [11.3, -32.2], yaw: PI / 2, from: 'nando', to: 'sagyoba' },
     { id: 'enSagyo', line: -27.5, at: [4.45, -26.2], yaw: 0, from: 'higashi', to: 'sagyoba' },
     { id: 'datsui', line: -25, at: [16.87, -23.7], yaw: 0, from: 'roka', to: 'furo' },
     { id: 'yudono', line: -30, at: [17, -28.7], yaw: 0, from: 'furo', to: 'furo' },

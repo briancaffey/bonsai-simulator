@@ -1023,6 +1023,9 @@ test('out of the gate, along the road and across the yard to the Crown, the eye 
   // The land is built after the room; the gate stands open.
   await expect.poll(() => page.evaluate(() => { const b = (window as unknown as { __bonsai: Outside }).__bonsai; b.debug.stand(20.5, -2.6, -Math.PI / 2, -0.05); return b.debug.house().built && !!b.debug.land() }), { timeout: 60_000 }).toBe(true)
   await page.evaluate(() => (window as unknown as { __bonsai: Outside }).__bonsai.debug.door('mon', 1))
+  // The outside's shaders are compiled in the background once the land is built (game.ts prewarm); that stall, a second or
+  // more, is let pass before the walk is timed.
+  await page.waitForTimeout(3000)
   const view = page.viewportSize() ?? { width: 1280, height: 720 }
   await page.mouse.move(view.width / 2, view.height / 2)
 

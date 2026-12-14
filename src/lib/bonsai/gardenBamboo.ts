@@ -80,7 +80,7 @@ function culmShape (near: boolean, r: Rng): { geo: BufferGeometry, fans: Fan[] }
   const pos: number[] = []; const nor: number[] = []; const uv: number[] = []; const idx: number[] = []
   const seg: number[] = []; const len: number[] = []; const part: number[] = []; const off: number[] = []
   const A = new Vector3(); const B = new Vector3(); const T = new Vector3(); const N = new Vector3(); const Bn = new Vector3()
-  const radial = near ? 8 : 5
+  const radial = near ? 6 : 5
   /** A ring of the culm at y. */
   const ring = (y: number, rf: number, s: number, l: number) => {
     axis(y, A)
@@ -105,8 +105,8 @@ function culmShape (near: boolean, r: Rng): { geo: BufferGeometry, fans: Fan[] }
   for (let k = 0; k < NODES.length - 1; k++) {
     const y0 = NODES[k] as number; const y1 = NODES[k + 1] as number; const l = y1 - y0
     if (near) {
-      ring(y0, 1.07, 0, l); ring(y0 + 0.03, 1.0, 0.03 / l, l); ring((y0 + y1) / 2, 0.985, 0.5, l); ring(y1 - 0.008, 1.0, 1 - 0.008 / l, l)
-      rings += 4
+      ring(y0, 1.07, 0, l); ring(y0 + 0.03, 1.0, 0.03 / l, l); ring(y1 - 0.008, 1.0, 1 - 0.008 / l, l)
+      rings += 3
     } else {
       ring(y0 + 0.01, 1.0, 0.01 / l, l); ring(y1 - 0.01, 1.0, 1 - 0.01 / l, l)
       rings += 2
@@ -158,7 +158,7 @@ function culmShape (near: boolean, r: Rng): { geo: BufferGeometry, fans: Fan[] }
       const p0 = A.clone().add(o)
       const L = lerp(2.0, 0.8, up) * rand(r, 0.8, 1.1)
       const main = sag(p0, d, L, 4, 0.35)
-      if (near) { tube(main, 0.016 * lerp(1, 0.6, up), 0.004, 4, o) }
+      if (near) { tube(main, 0.016 * lerp(1, 0.6, up), 0.004, 3, o) }
       const tip = main[main.length - 1] as Vector3
       fans.push({ p: tip.clone(), d: tip.clone().sub(main[main.length - 2] as Vector3).normalize() })
       // Twigs off the branch, each ending in its own fan; and a fan or two along it.
@@ -456,14 +456,18 @@ export function buildBamboo (site: GroveSite): Grove {
   for (const { m, s } of placed) {
     const hue = rand(r, 0.22, 0.27)
     const shape = s.near ? nearShape : farShape
-    for (const f of shape.fans) {
+    // The culms further back wear a third of the fans, each larger: from the garden they are a mass of leaves behind the others.
+    const every = s.near ? 1 : 3
+    const grow = s.near ? 1 : 1.45
+    for (let fi = 0; fi < shape.fans.length; fi += every) {
+      const f = shape.fans[fi] as Fan
       // Below the bank nothing grows; up in the light, each fan hangs from its twig, drooping, turned a little.
       W.copy(f.p).applyMatrix4(m)
       if (W.y < bank + 1.2) { continue }
       D.copy(f.d).transformDirection(m)
       D.y -= rand(r, 0.3, 0.8); D.normalize()
       C.setHSL(hue + rand(r, -0.015, 0.015), rand(r, 0.45, 0.62), rand(r, 0.2, 0.29))
-      fans.push({ m: cardAt(W, D, rand(r, 0.6, 0.85), rand(r, -0.6, 0.6)), c: C.clone(), lift: 1 })
+      fans.push({ m: cardAt(W, D, rand(r, 0.6, 0.85) * grow, rand(r, -0.6, 0.6)), c: C.clone(), lift: 1 })
     }
   }
   // Bamboo grass on the bank, so that even looking over the wall the stems rise out of leaves.

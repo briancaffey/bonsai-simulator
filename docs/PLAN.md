@@ -161,8 +161,8 @@ a gravel and silt bed, a waterline and bank lip, refraction, caustics,
 the lantern and lit screens in the water at night, koi with moods and
 translucent fins. Left: the far water's sky sheen is weak at noon; the
 caustic net is bold and can read as a pattern; bed pebbles are flat
-close up; no petals on the water; `pond.ts` still holds planting that
-the garden's `westPlanting.ts` replaces.
+close up; no petals on the water; shore stones a little smooth and alike
+close to.
 
 ### 7. Snow and rain: what is left
 
@@ -183,9 +183,11 @@ bridge near white at noon; the footing a little like brick; the dry
 garden's moss darker than the pond's; the pond's own shore stones
 faceted.
 
-Being built now: garden trees to the bonsai's standard at arm's length
-(bark, branch collars, twigs, leaves with thickness and light through
-them), and the far forest as trees, not cones (with branch 9).
+The garden trees have landed (`gardenTrees.ts`, `gardenLeaves.ts`):
+painted leaf sprays by species, bark, trees that keep off the house,
+three levels of detail. In a second round now: the summer maple's
+colour and fullness, pines of separate tufts, root flare, falling
+leaves, the bamboo grove.
 
 ### 9. Tighter land, the road, the yard
 

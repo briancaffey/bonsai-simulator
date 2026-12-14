@@ -186,7 +186,7 @@ export function mountWest (P: typeof PondModule, benches: typeof Benches, pottin
 
   // ------------------------------------------------------------ the stepping stones
   // Flat slabs of granite, their tops 3 to 6 cm above the moss, worn pale; each outline its own.
-  const stepMat = keep(stoneMaterial('granite', 'slab', GY, seed + 8, '#b2b0a8', 0.6, 0.55))
+  const stepMat = keep(stoneMaterial('granite', 'slab', GY, seed + 8, '#8c8a83', 0.6, 0.55))
   // 40 to 45 cm across: a little more than the plan's footing disc, never closer to the next than a hand.
   const across = (p: typeof path[number]) => Math.min(p.r * 1.2, 0.46 * Math.min(...path.filter(q => q !== p).map(q => Math.hypot(q.x - p.x, q.z - p.z))))
   const stepList: StoneAt[] = path.map((p, i) => ({ x: p.x, y: height(p.x, p.z) - 0.01, z: p.z, r: across(p), h: rand(r, 0.085, 0.13), yaw: rand(r, 0, TAU) + i * 0.7 }))

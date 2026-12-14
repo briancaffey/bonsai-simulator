@@ -6,7 +6,7 @@
 
 import {
   Group, Mesh, InstancedMesh, PlaneGeometry, CylinderGeometry, BoxGeometry, LatheGeometry, TorusGeometry, CircleGeometry, RingGeometry,
-  MeshStandardMaterial, MeshBasicMaterial, PointsMaterial, Points, BufferGeometry, BufferAttribute, Float32BufferAttribute, Matrix4, Quaternion, Vector3, Vector2, Vector4, Euler, Color, DoubleSide, BackSide,
+  MeshStandardMaterial, MeshBasicMaterial, PointsMaterial, Points, BufferGeometry, BufferAttribute, Float32BufferAttribute, Matrix4, Quaternion, Vector3, Vector2, Vector4, Euler, Color, BackSide,
   type Material, type IUniform
 } from 'three'
 import { makeRng, rand, lerp, smooth, noise3 } from './rng'
@@ -15,7 +15,8 @@ import type { Season } from './species'
 import { weathered, addRainWater, OUTSIDE } from './precip'
 import { surface } from './surfaces'
 import { TileField, ShadowShell, layCoping, tileMaterial, woodMaterial, roofEye, type CopingEnd } from './roofs'
-import { skyTexture, mossSurface, stoneSurface, bambooSurface, bambooLeafTexture, dropTexture, type Surface } from './textures'
+import { skyTexture, mossSurface, stoneSurface, bambooSurface, dropTexture, type Surface } from './textures'
+import { buildBamboo } from './gardenBamboo'
 import { coverMaterial, coverSheet, setStones, setSlabs, blockGeo, BLOCK, contactShade, stoneMaterial, ownShadow, cullable, type StoneAt } from './groundCover'
 import { buildPlanting, plantLit, CELL, SEASON_BIT, type ShrubAt, type ClumpAt, type CardAt } from './gardenPlants'
 import { mountWest, type WestPlanting } from './westPlanting'
@@ -225,39 +226,6 @@ export function boulder (detail: number, rough: number, seed: number, flat = 0):
   return geo
 }
 
-/** A bamboo culm 13 units tall with a joint every 1 / 1.4, to match the cane texture. */
-function culm (radial: number, joints: boolean): BufferGeometry {
-  const H = 13; const step = 1 / 1.4
-  const taper = (y: number) => lerp(1, 0.26, smooth(H * 0.5, H, y))
-  const rings: Array<[number, number]> = [[0, 1]]
-  for (let k = 0; ; k++) {
-    const y = (k + 0.96) * step
-    if (y > H - 0.3) { break }
-    const t = taper(y)
-    if (joints) { rings.push([y - 0.04, t], [y, t * 1.1], [y + 0.04, t * 0.985]) } else { rings.push([y, t]) }
-  }
-  rings.push([H, 0.1])
-  const pos: number[] = []; const nor: number[] = []; const uv: number[] = []; const idx: number[] = []
-  rings.forEach(([y, rf], i) => {
-    for (let j = 0; j <= radial; j++) {
-      const a = j / radial * TAU
-      pos.push(Math.cos(a) * rf, y, Math.sin(a) * rf); nor.push(Math.cos(a), 0, Math.sin(a)); uv.push(j / radial, y)
-    }
-    if (i > 0) {
-      for (let j = 0; j < radial; j++) {
-        const a = (i - 1) * (radial + 1) + j; const b = a + 1; const c = a + radial + 1; const d = c + 1
-        idx.push(a, c, b, b, c, d)
-      }
-    }
-  })
-  const geo = new BufferGeometry()
-  geo.setAttribute('position', new Float32BufferAttribute(pos, 3))
-  geo.setAttribute('normal', new Float32BufferAttribute(nor, 3))
-  geo.setAttribute('uv', new Float32BufferAttribute(uv, 2))
-  geo.setIndex(idx)
-  return geo
-}
-
 export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
   const g = new Group()
   const DX = edge - E
@@ -289,7 +257,7 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
     g.add(q)
     return q
   }
-  const m4 = new Matrix4(); const q = new Quaternion(); const q2 = new Quaternion(); const p = new Vector3(); const s = new Vector3(); const col = new Color()
+  const m4 = new Matrix4(); const q = new Quaternion(); const p = new Vector3(); const s = new Vector3(); const col = new Color()
   /** Collects placements and makes one instanced mesh of them. */
   const batch = (geo: BufferGeometry, mat: Material, info: string) => {
     const ms: Matrix4[] = []; const cs: Color[] = []
@@ -728,125 +696,10 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
   }
 
   // ------------------------------------------------------------ bamboo
-  // Wind: the whole grove leans with height, each stem a little out of step.
-  const sway = [
-    'vec4 mvPosition = vec4( transformed, 1.0 );',
-    '#ifdef USE_INSTANCING',
-    'mvPosition = instanceMatrix * mvPosition;',
-    '#endif',
-    `float hgt = max(mvPosition.y - (${GY.toFixed(2)}), 0.0);`,
-    'float ph = mvPosition.x * 0.31 + mvPosition.z * 0.23;',
-    'float bend = hgt * hgt * 0.0011 * uBreeze;',
-    'mvPosition.x += (sin(uTime * 0.45 + ph) + 0.4 * sin(uTime * 1.1 + ph * 2.3)) * bend * 0.45;',
-    'mvPosition.z += cos(uTime * 0.38 + ph * 1.3) * bend * 0.7;',
-    'FLUTTER',
-    'mvPosition = modelViewMatrix * mvPosition;',
-    'gl_Position = projectionMatrix * mvPosition;'
-  ].join('\n')
-  const windy = (mat: MeshStandardMaterial, flutter: string, extra?: (shader: { vertexShader: string, fragmentShader: string }) => void) => {
-    mat.onBeforeCompile = (shader) => {
-      shader.uniforms.uTime = wind.uTime; shader.uniforms.uBreeze = wind.uBreeze
-      shader.uniforms.uSunDir = wind.uSunDir; shader.uniforms.uSun = wind.uSun
-      shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uBreeze;')
-        .replace('#include <project_vertex>', sway.replace('FLUTTER', flutter))
-      extra?.(shader)
-    }
-  }
-
-  const culmMat = std(cane, [1, 1], 0.1, { roughness: 0.4 })
-  windy(culmMat, '', (shader) => {
-    // One texture tile per internode.
-    shader.vertexShader = shader.vertexShader.replace('#include <uv_vertex>', [
-      '#include <uv_vertex>',
-      'vMapUv.y *= 1.4;',
-      '#ifdef USE_NORMALMAP',
-      'vNormalMapUv.y *= 1.4;',
-      '#endif',
-      '#ifdef USE_EMISSIVEMAP',
-      'vEmissiveMapUv.y *= 1.4;',
-      '#endif'
-    ].join('\n'))
-  })
-
-  const leafTex = keep(bambooLeafTexture(seed + 6))
-  const leafMat = keep(new MeshStandardMaterial({ map: leafTex, alphaTest: 0.4, side: DoubleSide, roughness: 0.6 }))
-  windy(leafMat, 'mvPosition.x += sin(uTime * 1.3 + ph * 9.0 + position.y * 3.0) * 0.012 * uBreeze * uv.y;', (shader) => {
-    // Thin leaves against the sky: the light comes through them.
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec3 uSunDir;\nuniform float uSun;')
-      .replace('#include <emissivemap_fragment>', [
-        '#include <emissivemap_fragment>',
-        'float through = pow(clamp(dot(normalize(vViewPosition), -uSunDir), 0.0, 1.0), 1.5);',
-        'totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.98, 0.7) * (0.05 + through * 0.5) * uSun;'
-      ].join('\n'))
-  })
-  const leafGeo = keep(new PlaneGeometry(1, 1, 2, 3))
-  leafGeo.translate(0, 0.5, 0)
-  // Folded a little along the twig and drooping toward the tip.
-  const lp = leafGeo.getAttribute('position')
-  for (let i = 0; i < lp.count; i++) { lp.setZ(i, -0.24 * lp.getY(i) * lp.getY(i) - 0.12 * Math.abs(lp.getX(i))) }
-  leafGeo.computeVertexNormals()
-
-  // Every stem stands behind a wall, so none shows where it meets the ground.
-  const stems: Array<{ x: number, z: number, h: number, rad: number }> = []
-  const place = (n: number, x0: number, x1: number, z0: number, z1: number) => {
-    for (let i = 0; i < n; i++) { stems.push({ x: rand(r, x0, x1), z: rand(r, z0, z1), h: rand(r, 8.5, 12.6), rad: rand(r, 0.075, 0.125) }) }
-  }
-  place(26, WALL_X - 3.2, WALL_X - 1.1, -12.5, 11.5)
-  place(34, WALL_X - 8, WALL_X - 3.2, -13, 12)
-  // Beyond the side wall at Z0; beyond the one at Z1 is the pond garden (pond.ts), with no bamboo in it.
-  place(8, WALL_X - 1, E - 0.5, Z0 - 4, Z0 - 1.2)
-  const nNear = 26
-  const near = keep(new InstancedMesh(keep(culm(8, true)), culmMat, stems.length - 34))
-  const far = keep(new InstancedMesh(keep(culm(5, false)), culmMat, 34))
-  const perStem = 32
-  const leaves = keep(new InstancedMesh(leafGeo, leafMat, stems.length * perStem))
-  const tip = new Vector3(); const out = new Vector3(); const X = new Vector3(); const Z = new Vector3(); const UP = new Vector3(0, 1, 0)
-  let k = 0; let iNear = 0; let iFar = 0
-  stems.forEach((st, i) => {
-    q.setFromEuler(new Euler(rand(r, -0.06, 0.06), rand(r, 0, TAU), rand(r, -0.06, 0.06)))
-    const foot = BANK - (13 - st.h)
-    const isFar = i >= nNear && i < nNear + 34
-    const mesh = isFar ? far : near
-    const at = isFar ? iFar++ : iNear++
-    mesh.setMatrixAt(at, m4.compose(p.set(st.x, foot, st.z), q, s.set(st.rad, 1, st.rad)))
-    // Young culms are blue-green; old ones yellow.
-    if (r() < 0.14) { col.setHSL(rand(r, 0.13, 0.17), rand(r, 0.35, 0.5), rand(r, 0.36, 0.46)) } else { col.setHSL(rand(r, 0.2, 0.28), rand(r, 0.35, 0.6), rand(r, 0.28, 0.46)) }
-    mesh.setColorAt(at, col)
-    const hue = rand(r, 0.21, 0.29)
-    for (let j = 0; j < perStem; j++) {
-      // Sprays leave the joints in the upper part of the stem, most of them near the top.
-      const f = Math.max(2.6 / st.h, 1 - 0.7 * Math.pow(r(), 1.3))
-      tip.set(0, 13 - st.h + st.h * f, 0).applyQuaternion(q)
-      const a = rand(r, 0, TAU)
-      out.set(Math.cos(a), rand(r, -0.15, 0.6), Math.sin(a)).normalize()
-      Z.copy(UP).addScaledVector(out, -UP.dot(out)).normalize()
-      X.copy(out).cross(Z)
-      q2.setFromRotationMatrix(m4.makeBasis(X, out, Z)).multiply(new Quaternion().setFromAxisAngle(UP, rand(r, -0.7, 0.7)))
-      const size = rand(r, 1.3, 2.1) * lerp(1.15, 0.8, f)
-      leaves.setMatrixAt(k, m4.compose(p.set(st.x + tip.x, foot + tip.y, st.z + tip.z), q2, s.set(size, size, size)))
-      leaves.setColorAt(k, r() < 0.06 ? col.setHSL(0.14, 0.5, 0.42) : col.setHSL(hue + rand(r, -0.02, 0.03), rand(r, 0.45, 0.7), rand(r, 0.2, 0.38)))
-      k++
-    }
-  })
-  // Bamboo grass on the bank, so that even looking over the wall the stems rise out of leaves.
-  const nSasa = 900
-  const sasa = keep(new InstancedMesh(leafGeo, leafMat, nSasa))
-  for (let i = 0; i < nSasa; i++) {
-    const side = i % 6
-    const x = side === 4 || side === 5 ? rand(r, WALL_X, E - 0.4) : WALL_X - 0.75 - 4.6 * Math.pow(r(), 1.6)
-    const z = side === 4 ? Z0 - 0.75 - 2.5 * r() * r() : side === 5 ? Z1 + 0.75 + 2.5 * r() * r() : rand(r, -12, 11)
-    // Beyond the side wall at Z1 the west garden is at ground level, not on the bank.
-    const foot = side === 5 ? GY + 0.02 : BANK - 0.05
-    const a = rand(r, 0, TAU)
-    out.set(Math.cos(a) * 0.35, 1, Math.sin(a) * 0.35).normalize()
-    q2.setFromUnitVectors(UP, out).multiply(new Quaternion().setFromAxisAngle(UP, rand(r, 0, TAU)))
-    const size = rand(r, 1.0, 1.7)
-    sasa.setMatrixAt(i, m4.compose(p.set(x, foot, z), q2, s.set(size, size, size)))
-    sasa.setColorAt(i, col.setHSL(rand(r, 0.22, 0.3), rand(r, 0.4, 0.6), rand(r, 0.16, 0.3)))
-  }
-  for (const m of [near, far, leaves, sasa]) { m.frustumCulled = false; m.userData.info = 'bamboo'; g.add(m) }
+  // The grove behind the south wall: culms, branches, sheaths, leaf fans, sasa and spring shoots (gardenBamboo.ts).
+  const grove = keep(buildBamboo({ seed: seed + 6, wind, wallX: WALL_X, e: E, z0: Z0, z1: Z1, bank: BANK, gy: GY }))
+  for (const m of grove.lit) { m.userData.sky = 0.1; m.userData.ownWet = true; lit.push(m) }
+  g.add(grove.group)
 
   // The edge of the veranda, seen from outside: a dark board over the gap beneath it.
   const lip = add(new BoxGeometry(0.1, 0.5, 15), timber, E - 0.05, GY + 0.25, 0)
@@ -925,6 +778,7 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
       today = day
       groundMat.color.set(GROUND_TINT[next])
       planting.setSeason(next, day)
+      grove.setSeason(next)
       west?.setSeason(next, day)
     },
     setRain (rain: number) { raining = rain },

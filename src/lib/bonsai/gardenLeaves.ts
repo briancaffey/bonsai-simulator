@@ -5,28 +5,30 @@
 // veins and shade. A spray card stands for a hand's breadth of the crown, so
 // a few thousand of them make a tree whose leaves read at their true size.
 //
-// Three textures, none in a colour space (the shader reads them as data,
+// Two textures, neither in a colour space (the shader reads them as data,
 // gardenTrees.ts):
-//   map     grey brightness (light across the leaf, darker veins and
-//           margins) and coverage: on its own, times the instance colour,
-//           it is a fair leaf, which is all the pond's mirror and the sun's
-//           shadow ask of it
-//   data    R which leaf it is (0..1): the shader turns it into each leaf's
-//           own shade and, in autumn, its own colour; G what it is: 0 leaf
-//           or petal, 0.5 the accent (stamens, a bud, a pine's candle), 1 wood
-//   normal  tangent-space, from the leaves' relief: each blade domed, the
-//           veins sunk, the twig round.
+//   map     R and G the brightness (light across the leaf, darker veins and
+//           margins), B which leaf it is (0.5..1: the shader turns it into
+//           each leaf's own shade and, in autumn, its own colour), A the
+//           coverage. On its own, times the instance colour, it is a fair
+//           leaf, which is all the pond's mirror and the sun's shadow ask of
+//           it (the id in B only cools it a little).
+//   detail  at half the size: R and G the tangent-space normal's slope, from
+//           the leaves' relief (each blade domed, the veins sunk, the twig
+//           round), B what it is: 0 leaf or petal, 0.5 the accent (stamens,
+//           a bud, a pine's candle), 1 wood, taken as the most of each 2 by 2
+//           so a stamen a pixel wide is not lost.
 //
 // The card's v = 0 is where the spray is attached; it grows toward v = 1.
 
-import { DataTexture, RGBAFormat, RGFormat, UnsignedByteType, LinearMipmapLinearFilter, LinearFilter, ClampToEdgeWrapping, NoColorSpace, BufferGeometry, Float32BufferAttribute } from 'three'
+import { DataTexture, RGBAFormat, UnsignedByteType, LinearMipmapLinearFilter, LinearFilter, ClampToEdgeWrapping, NoColorSpace, BufferGeometry, Float32BufferAttribute } from 'three'
 import { makeRng, rand, clamp, smooth, type Rng } from './rng'
 
-export type SprayKind = 'maple' | 'pine' | 'plumLeaf' | 'plumBloom' | 'kaki' | 'zelkova' | 'cherryLeaf' | 'cherryBloom' | 'oak' | 'cedar' | 'cypress' | 'twigs' | 'plumTwigs'
+export type SprayKind = 'maple' | 'pine' | 'plumLeaf' | 'plumBloom' | 'kaki' | 'zelkova' | 'cherryLeaf' | 'cherryBloom' | 'oak' | 'cedar' | 'cypress' | 'twigs' | 'plumTwigs' | 'bamboo'
 
 export interface Spray {
   map: DataTexture
-  data: DataTexture
+  /** The detail: normal and kind (above). */
   normalMap: DataTexture
   /** Width over height of the card. */
   aspect: number
@@ -206,7 +208,7 @@ function paintPine (cv: Canvas, r: Rng, aspect: number) {
   twig(cv, [[0, 0, 0.02], [0.004, 0.3, 0.017], [0, 0.5, 0.014]], aspect, r)
   // The candle: the new shoot rising from the tip, pale.
   twig(cv, [[0, 0.48, 0.017], [0.002, 0.62, 0.013], [0, 0.68, 0.006]], aspect, r, 0.5)
-  for (let i = 0; i < 260; i++) {
+  for (let i = 0; i < 300; i++) {
     // Each fascicle leaves the last part of the shoot; its pair of needles spreads out all round, most forward and up,
     // the older ones lower down splaying wide, so the shoot's end is a brush, not a fan.
     const t = Math.pow(r(), 0.7)
@@ -224,7 +226,7 @@ function paintPine (cv: Canvas, r: Rng, aspect: number) {
         const f = s / 4
         const aa = a2 + bend * f
         const qx = Math.sin(aa) * len * f; const qy = by + Math.cos(aa) * len * f
-        needle(cv, [px, py, 0.0042 * (1 - (f - 0.25) * 0.7)], [qx, qy, 0.0042 * (1 - f * 0.7)], aspect, nid, tone)
+        needle(cv, [px, py, 0.0032 * (1 - (f - 0.25) * 0.7)], [qx, qy, 0.0032 * (1 - f * 0.7)], aspect, nid, tone)
         px = qx; py = qy
       }
     }
@@ -244,6 +246,30 @@ function needle (cv: Canvas, a: [number, number, number], b: [number, number, nu
       const q = clamp(d / Math.max(rr, 0.5))
       cv.put(x, y, tone * (0.7 + 0.3 * Math.sqrt(1 - q * q)), id, 0, clamp(rr + 0.8 - d), Math.sqrt(1 - q * q) * 0.3)
     }
+  }
+}
+
+/**
+ * A bamboo twig's end: a thin green twig, jointed, and at its tip a fan of
+ * five to eight long lance-shaped leaves on short stalks, splayed from one
+ * point and drooping, each with parallel veins and a drawn-out tip, the
+ * youngest still half-rolled in the middle of the fan.
+ */
+function paintBamboo (cv: Canvas, r: Rng, aspect: number) {
+  const tip: [number, number] = [0.02, 0.3]
+  twig(cv, [[0, 0, 0.009], [0.01, 0.14, 0.008], [0.016, 0.15, 0.0095], [tip[0], tip[1], 0.006]], aspect, r)
+  const n = 7
+  for (let i = 0; i < n; i++) {
+    const f = i / (n - 1)
+    // Spread in a fan, the outer leaves most splayed and drooping; the middle one young and narrow.
+    const a = (f - 0.5) * 2.0 + rand(r, -0.08, 0.08)
+    const mid = Math.abs(f - 0.5) < 0.1
+    const len = (mid ? 0.48 : 0.62) * rand(r, 0.9, 1.05) * (1 - 0.15 * Math.abs(f - 0.5))
+    const st = 0.025
+    const sx = tip[0] + Math.sin(a) * st; const sy = tip[1] + Math.cos(a) * st
+    blade(cv, sx, sy, a, len, aspect, (i * 0.618 + 0.1) % 1, r,
+      (u, v) => lance(u, v, mid ? 0.05 : 0.085, 0.28, 1.5, 0.7),
+      (u, v) => 0.5 * (1 - smooth(0, 0.012, Math.abs(v))) + 0.5 * Math.pow(Math.abs(Math.sin(v * 160)), 12) * smooth(0.0, 0.1, u))
   }
 }
 
@@ -432,10 +458,10 @@ function bud (cv: Canvas, x: number, y: number, rad: number, aspect: number) {
 // ---------------------------------------------------------------- textures
 
 const ASPECT: Record<SprayKind, number> = {
-  maple: 1, pine: 0.85, plumLeaf: 0.8, plumBloom: 0.6, kaki: 1, zelkova: 0.8, cherryLeaf: 0.9, cherryBloom: 0.9, oak: 1, cedar: 0.8, cypress: 0.9, twigs: 0.8, plumTwigs: 0.6
+  maple: 1, pine: 0.85, plumLeaf: 0.8, plumBloom: 0.6, kaki: 1, zelkova: 0.8, cherryLeaf: 0.9, cherryBloom: 0.9, oak: 1, cedar: 0.8, cypress: 0.9, twigs: 0.8, plumTwigs: 0.6, bamboo: 1.25
 }
 /** Painted finer: the kinds the garden's own trees wear, seen at arm's length. */
-const FINE = new Set<SprayKind>(['maple', 'pine', 'plumLeaf', 'plumBloom', 'kaki', 'twigs', 'plumTwigs'])
+const FINE = new Set<SprayKind>(['maple', 'pine', 'plumLeaf', 'plumBloom', 'kaki', 'twigs', 'plumTwigs', 'bamboo'])
 
 function paintKind (kind: SprayKind, cv: Canvas, r: Rng, aspect: number) {
   switch (kind) {
@@ -456,6 +482,7 @@ function paintKind (kind: SprayKind, cv: Canvas, r: Rng, aspect: number) {
     case 'cypress': return paintCypress(cv, r, aspect)
     case 'twigs': return paintTwigs(cv, r, aspect, false)
     case 'plumTwigs': return paintTwigs(cv, r, aspect, true)
+    case 'bamboo': return paintBamboo(cv, r, aspect)
   }
 }
 
@@ -471,8 +498,8 @@ export function sprayTexture (kind: SprayKind): Spray {
   const r = makeRng(kind.length * 977 + kind.charCodeAt(0) * 31 + kind.charCodeAt(kind.length - 1))
   paintKind(kind, cv, r, aspect)
   const grey = new Uint8Array(S * S * 4)
-  const data = new Uint8Array(S * S * 2)
-  const nrm = new Uint8Array(S * S * 4)
+  const H = S / 2
+  const det = new Uint8Array(H * H * 4)
   // Bleed each covered pixel's values into the empty ones round it, so mipmaps do not darken the edges.
   const p = cv.px
   for (let pass = 0; pass < 4; pass++) {
@@ -489,33 +516,44 @@ export function sprayTexture (kind: SprayKind): Spray {
       }
     }
   }
-  const h = cv.h
-  const at = (x: number, y: number) => h[clamp(y, 0, S - 1) * S + clamp(x, 0, S - 1)] as number
   for (let y = 0; y < S; y++) {
     for (let x = 0; x < S; x++) {
       const i = (y * S + x) * 4
       // Wood is darker than leaf in the plain map, as it is to the eye.
-      const b = clamp(p[i] as number) * ((p[i + 2] as number) > 0.75 ? 0.45 : 1)
-      grey[i] = grey[i + 1] = grey[i + 2] = Math.round(b * 255)
+      const b = Math.round(clamp(p[i] as number) * ((p[i + 2] as number) > 0.75 ? 0.45 : 1) * 255)
+      grey[i] = grey[i + 1] = b
+      grey[i + 2] = Math.round((0.5 + 0.5 * clamp(p[i + 1] as number)) * 255)
       grey[i + 3] = Math.round(clamp(p[i + 3] as number) * 255)
-      data[(y * S + x) * 2] = Math.round(clamp(p[i + 1] as number) * 255)
-      data[(y * S + x) * 2 + 1] = Math.round(clamp(p[i + 2] as number) * 255)
-      // Rows run top to bottom here and v upward on the card: flip y in the slope.
-      const dx = (at(x + 1, y) - at(x - 1, y)) * 3
-      const dy = -(at(x, y + 1) - at(x, y - 1)) * 3
-      const inv = 1 / Math.hypot(dx, dy, 1)
-      nrm[i] = Math.round((-dx * inv * 0.5 + 0.5) * 255)
-      nrm[i + 1] = Math.round((-dy * inv * 0.5 + 0.5) * 255)
-      nrm[i + 2] = Math.round((inv * 0.5 + 0.5) * 255)
-      nrm[i + 3] = 255
     }
   }
-  const make = (d: Uint8Array, rg = false) => {
-    const t = new DataTexture(d, S, S, rg ? RGFormat : RGBAFormat, UnsignedByteType)
+  // The detail at half the size: the slope of the relief over each 2 by 2, and the most of what is there.
+  const h = cv.h
+  const at = (x: number, y: number) => h[clamp(y, 0, S - 1) * S + clamp(x, 0, S - 1)] as number
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < H; x++) {
+      const X = x * 2; const Y = y * 2
+      // Rows run top to bottom here and v upward on the card: flip y in the slope.
+      const dx = (at(X + 2, Y) + at(X + 2, Y + 1) - at(X - 1, Y) - at(X - 1, Y + 1)) * 0.75
+      const dy = -(at(X, Y + 2) + at(X + 1, Y + 2) - at(X, Y - 1) - at(X + 1, Y - 1)) * 0.75
+      const inv = 1 / Math.hypot(dx, dy, 1)
+      let what = 0
+      for (const [ox, oy] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) {
+        const j = ((Y + oy) * S + X + ox) * 4
+        if ((p[j + 3] as number) > 0.3) { what = Math.max(what, p[j + 2] as number) }
+      }
+      const o = (y * H + x) * 4
+      det[o] = Math.round((-dx * inv * 0.5 + 0.5) * 255)
+      det[o + 1] = Math.round((-dy * inv * 0.5 + 0.5) * 255)
+      det[o + 2] = Math.round(clamp(what) * 255)
+      det[o + 3] = 255
+    }
+  }
+  const make = (d: Uint8Array, size: number) => {
+    const t = new DataTexture(d, size, size, RGBAFormat, UnsignedByteType)
     t.colorSpace = NoColorSpace
     // Painted top row first; the card's v = 1 is the spray's far end.
     t.flipY = true
-    t.unpackAlignment = rg ? 2 : 4
+    t.unpackAlignment = 4
     t.wrapS = t.wrapT = ClampToEdgeWrapping
     t.magFilter = LinearFilter; t.minFilter = LinearMipmapLinearFilter
     t.generateMipmaps = true
@@ -523,14 +561,22 @@ export function sprayTexture (kind: SprayKind): Spray {
     t.needsUpdate = true
     return t
   }
-  const out = { map: make(grey), data: make(data, true), normalMap: make(nrm), aspect }
+  const out = { map: make(grey, S), normalMap: make(det, H), aspect }
   cache.set(kind, out)
   return out
 }
 
+/** Let go of one kind's painting, when no tree wears it any more. */
+export function releaseSpray (kind: SprayKind) {
+  const s = cache.get(kind)
+  if (!s) { return }
+  s.map.dispose(); s.normalMap.dispose()
+  cache.delete(kind)
+}
+
 /** Let go of every painted spray (when the land is taken down). */
 export function disposeSprays () {
-  for (const s of cache.values()) { s.map.dispose(); s.data.dispose(); s.normalMap.dispose() }
+  for (const s of cache.values()) { s.map.dispose(); s.normalMap.dispose() }
   cache.clear()
 }
 
@@ -578,3 +624,45 @@ export function sprayGeometry (aspect: number, fold: number, droop: number, cros
   return g
 }
 
+
+/**
+ * A pine's tuft: the needles of one shoot's end, spreading from it like a
+ * shaving brush. Four cards crossed about the shoot, each wearing the painted
+ * brush and leaning a little out, and two more splayed wider, so from the
+ * side it is a brush whose edge breaks into separate points against the sky,
+ * and from below its cards are edge-on and the shoot and its branch show.
+ * Normals face out of the tuft.
+ */
+export function tuftGeometry (aspect: number): BufferGeometry {
+  const pos: number[] = []; const nor: number[] = []; const uv: number[] = []; const idx: number[] = []
+  const card = (turn: number, lean: number, w: number, h: number) => {
+    const base = pos.length / 3
+    const c = Math.cos(turn); const s = Math.sin(turn)
+    const cl = Math.cos(lean); const sl = Math.sin(lean)
+    for (const y of [0, 0.5, 1]) {
+      for (const x of [-0.5, 0.5]) {
+        // In the card's own frame: x across, y along, bent a little outward toward the tip.
+        const px = x * aspect * w; const py = y * h; const pz = 0.08 * y * y
+        // Lean the card out (about its own x axis), then turn it about the shoot.
+        const ly = py * cl - pz * sl; const lz = py * sl + pz * cl
+        pos.push(px * c + lz * s, ly, -px * s + lz * c)
+        // Out of the tuft and up.
+        const l = Math.hypot(s, 0.7, c)
+        nor.push(s / l, 0.7 / l, c / l)
+        uv.push(x + 0.5, y)
+      }
+    }
+    for (let j = 0; j < 2; j++) {
+      const a = base + j * 2
+      idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2)
+    }
+  }
+  for (let k = 0; k < 4; k++) { card(k * Math.PI / 4, 0.15 * (k % 2 ? 1 : -1), 1, 1) }
+  for (let k = 0; k < 2; k++) { card(k * Math.PI + 0.4, 0.75, 0.9, 0.8) }
+  const g = new BufferGeometry()
+  g.setAttribute('position', new Float32BufferAttribute(pos, 3))
+  g.setAttribute('normal', new Float32BufferAttribute(nor, 3))
+  g.setAttribute('uv', new Float32BufferAttribute(uv, 2))
+  g.setIndex(idx)
+  return g
+}

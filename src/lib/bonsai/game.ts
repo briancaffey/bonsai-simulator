@@ -2997,7 +2997,7 @@ export class BonsaiGame {
       if (!t.group.visible || t.where === 'table' || t.where === 'shelf' || t.where === 'toko' || t.where === 'jiita') { continue }
       if (eye.distanceTo(t.group.position) < 8.6) { near++ }
     }
-    this.collection.update(eye, this.house.shown, aloft, near)
+    this.collection.update(eye, this.house.shown, aloft, near, this.camera.getWorldDirection(new Vector3()))
   }
 
   private setDown (sp: Spot) {

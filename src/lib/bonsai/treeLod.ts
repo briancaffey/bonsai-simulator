@@ -296,7 +296,7 @@ export function cheapPot (out: Buf, s: PotShape, m: Matrix4) {
   // The soil, a little below the rim: akadama, the red-brown granules, with
   // cushions of moss over part of it (most of it where `moss`), in two rings
   // so that the patches are not all one disc.
-  const grit = new Color('#5f4434'); const green = new Color('#4e5530'); const dark = new Color('#454a2b')
+  const grit = new Color('#5a4232'); const green = new Color('#4f4e30'); const dark = new Color('#4a4430')
   const mid = new Vector3(0, s.soilY + 0.004, 0).applyMatrix4(m)
   const up = new Vector3(0, 1, 0).transformDirection(m)
   const ring = (f: number, dy: number) => Array.from({ length: seg }, (_, j) => {
@@ -304,7 +304,7 @@ export function cheapPot (out: Buf, s: PotShape, m: Matrix4) {
     return new Vector3(ox * (s.hx - 0.025) * f, s.soilY - dy, oz * (s.hz - 0.025) * f).applyMatrix4(m)
   })
   const inner = ring(0.55, 0.002); const outer = ring(1, 0.012)
-  const share = s.moss ? 0.62 : 0.25
+  const share = s.moss ? 0.45 : 0.2
   const tint = (i: number, j: number) => {
     const h = Math.sin(i * 12.9898 + j * 78.233 + s.hx * 311.7) * 43758.5453
     const r = h - Math.floor(h)

@@ -57,8 +57,8 @@ const BATCHES: Record<BatchId, { zones: ZoneId[], outdoor: boolean }> = {
   west: { zones: ['west'], outdoor: true },
   south: { zones: ['south'], outdoor: true },
   genkan: { zones: ['genkan'], outdoor: false },
-  // Beyond the east wall: seen from wherever the outside is.
-  nursery: { zones: ['south', 'west', 'north'], outdoor: true }
+  // Beyond the east wall: seen from the dry garden's side and the gate's, not over the house from the pond garden.
+  nursery: { zones: ['south', 'north'], outdoor: true }
 }
 
 /** What a tree grows in: a bonsai pot of its own (pot.ts), or a training pot or box in the nursery. */
@@ -248,6 +248,7 @@ interface Batch {
 }
 
 const ZERO = new Vector3()
+const TO = new Vector3()
 
 /** The ways in which the collection meets the rest of the game. */
 export interface CollectionHost {
@@ -722,7 +723,7 @@ export class Collection {
    * `near`: how many of the player's own trees are full and near the eye
    * outdoors, which count against `FULL_NEAR`.
    */
-  update (eye: Vector3, shown: readonly ZoneId[], aloft: boolean, near: number) {
+  update (eye: Vector3, shown: readonly ZoneId[], aloft: boolean, near: number, ahead?: Vector3) {
     if (!this.standsBuilt) { this.buildStands() }
     const t0 = performance.now()
     // The cheap trees, one or two a frame, until all are built; then a season's leaves the same way.
@@ -749,7 +750,12 @@ export class Collection {
     // The level of each tree, nearest first.
     const order = this.items
       .filter(t => !this.hidden(t) && !t.plan.cheapOnly && t.wood && (this.batches.get(t.plan.batch) as Batch).wood.visible)
-      .map(t => ({ t, d: eye.distanceTo(t.mid) - t.radius * 0.5 }))
+      .map(t => {
+        // Nearer counts most, and a tree in front of the eye before one beside or behind it.
+        const d = eye.distanceTo(t.mid) - Math.min(t.radius * 0.3, 0.4)
+        const cos = ahead ? TO.subVectors(t.mid, eye).normalize().dot(ahead) : 1
+        return { t, d: d * (1.4 - 0.4 * Math.max(0, cos)) }
+      })
       .sort((a, b) => a.d - b.d)
     let room = Math.max(0, FULL_NEAR - near)
     let built = false

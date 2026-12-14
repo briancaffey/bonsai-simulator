@@ -109,7 +109,9 @@ const VIEWS = {
   'at-genkan': { stand: [15.0, -1.6, 0, -0.35], world: W8 },
   'at-pond-veranda': { stand: [2.5, 6.3, PI, -0.38], world: { day: 40, hour: 12, weather: 'clear' } },
   // ------------------------------------------------ walking the length of the benches
-  walk: { walk: [[-5.6, 2.0], [-9.0, 5.8], [-11.6, 5.8], [-8.0, 8.6], [-2.0, 9.6], [8.0, 9.8], [15.8, 9.0], [16.0, 19.0]], world: W8 }
+  // Along the dry garden's bench and back; from the west veranda's end along the pond garden's benches to the shohin and back.
+  walk: { walk: [[-5.6, 4.6], [-12.0, 4.6], [-5.6, 4.6]], world: W8 },
+  'walk-west': { walk: [[10.0, 7.4], [15.8, 9.0], [16.0, 15.0], [15.4, 16.0], [16.0, 18.4], [16.0, 9.0], [10.0, 7.4]], world: W8 }
 }
 
 const names = only.length ? only : Object.keys(VIEWS)
@@ -186,18 +188,21 @@ try {
         await page.evaluate(([x, z]) => window.__bonsai.debug.stand(x, z, Math.PI, -0.2), [x0, z0])
         await page.waitForTimeout(4000)
         await page.waitForFunction(() => window.__bonsai.debug.settled(), null, { timeout: 60_000, polling: 200 })
+        // --bare: the same walk with the collection not drawn, to tell its cost from the house's.
+        if (args.includes('--bare')) { await page.evaluate(() => window.__bonsai.debug.collection(false)) }
         await page.evaluate(() => window.__bonsai.debug.perfReset())
         const worst = await page.evaluate(pts => new Promise(res => {
           const d = window.__bonsai.debug
-          let i = 0; let t = 0; let last = performance.now(); let worstMs = 0; let calls = 0; let tris = 0
+          let i = 0; let t = 0; let last = performance.now(); let worstMs = 0; let calls = 0; let tris = 0; let where = null; const slow = []
           const step = () => {
             const now = performance.now(); const dt = (now - last) / 1000; last = now
-            worstMs = Math.max(worstMs, dt * 1000)
+            if (dt * 1000 > worstMs) { worstMs = dt * 1000; where = d.eye() }
+            if (dt * 1000 > 34) { const e = d.eye(); slow.push(`${Math.round(dt * 1000)}ms@${e.x.toFixed(1)},${e.z.toFixed(1)}`) }
             const a = pts[i]; const b = pts[i + 1]
             const len = Math.hypot(b[0] - a[0], b[1] - a[1])
             t += dt * 3.6 / len
             if (t >= 1) { t = 0; i++ }
-            if (i >= pts.length - 1) { res({ worstMs, calls, tris }); return }
+            if (i >= pts.length - 1) { res({ worstMs, calls, tris, where, slow }); return }
             const p = pts[i]; const q = pts[i + 1]
             const x = p[0] + (q[0] - p[0]) * t; const z = p[1] + (q[1] - p[1]) * t
             const yaw = Math.atan2(-(q[0] - p[0]), -(q[1] - p[1]))
@@ -209,7 +214,7 @@ try {
           requestAnimationFrame(step)
         }), v.walk)
         const snap = await page.evaluate(() => window.__bonsai.debug.perf())
-        perf[n] = { worstFrameMs: Math.round(worst.worstMs * 10) / 10, calls: snap.calls, triangles: snap.triangles, frameMax: snap.frameMs.max, p99: snap.frameMs.p99 }
+        perf[n] = { worstFrameMs: Math.round(worst.worstMs * 10) / 10, slow: worst.slow, calls: snap.calls, triangles: snap.triangles, frameMax: snap.frameMs.max, p99: snap.frameMs.p99 }
         console.log(n, JSON.stringify(perf[n]))
         await page.screenshot({ path: join(out, `${n}.png`) })
       } else {

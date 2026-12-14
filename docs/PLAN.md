@@ -251,12 +251,12 @@ Landed (`collection.ts`, `stands.ts`, `treeLod.ts`): 32 trees round the
 house (benches, a stepped stand of shohin, a pine on a monkey pole, a
 willow by the pond, a tree being repotted, a nursery row in the yard at
 x -6.3..1.5, z -10.7..-13.2), merged and cheap from afar, full within
-about 3 m, each able to be carried in and kept (saved format v5). Left:
-the cheap level is toy-like beside a full tree (plain pots, flat soil);
-the moss ball and the root ball are lumps; the pole pine stands under
-the maple; the cascade barely falls; the alcove is as it was; no tree
-has been re-seeded for looks; the entrance juniper and the south
-veranda's crab apple have not been looked at.
+about 3 m, each able to be carried in and kept (saved format v5). A
+second round gave the cheap level real pots and soil, re-seeded seven
+trees, and moved the pole pine into the open across the pond. Left: the
+alcove's formal display (it belongs in `room.ts`'s vase draws, or costs
+a call at the table); the cascade falls only 12 cm below its pot; the
+south veranda's crab apple has not been properly looked at.
 
 ### 12. Things
 

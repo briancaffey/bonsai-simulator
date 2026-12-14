@@ -537,6 +537,69 @@ function buildCrown (lod: Lod) {
         S.patch(sg, { flip: true })
       })
     }
+    // From the seat, the inside of the glasshouse's frame: what faces out is not drawn from within, so the screen's
+    // frame, the A pillars and the roof rail over the doors have their own inner trim, a hand's thickness inside the
+    // skin, grey moulded plastic on the pillars and the lining's cloth along the rail. Only near: from outside it is
+    // hidden behind the paint.
+    if (near) {
+      const TRIM = '#45464a'
+      S.both(() => {
+        // The screen's sides: the pillars' faces toward the cabin, from the screen's chrome out to the edge.
+        const xa = xs.filter(s => s.t > XRF - 0.03 && s.t < XWS + 0.001)
+        const g = xa.map(s => topZ.map(f => topAt(s.t, f).add(new Vector3(0, -0.018, 0)).multiply(new Vector3(1, 1, 0.975))))
+        S.patch(g, {
+          pick: (i, j) => {
+            const x = ((xa[i] as Station).t + (xa[i + 1] as Station).t) / 2
+            const f = ((topZ[j] as number) + (topZ[j + 1] as number)) / 2
+            if (x > XRF + 0.012 && x < XWS && f > 0.9) { return { ch: CH.plastic, col: TRIM, grime: 0 } }
+            return false
+          }
+        })
+        // The sides above the belt from the pillar back to the rear door: the pillar's foot, the roof rail over the
+        // frameless glasses, the hidden B pillar's black.
+        const xb = xs.filter(s => s.t > DOOR_R - 0.01)
+        const g2 = xb.map(s => {
+          const h = Math.max(yEdge(s.t) - yG(s.t), 1e-4)
+          const lvl = [...vs, clamp(0.012 / h), clamp(1 - (band(s.t) + 0.006) / h), clamp(1 - (band(s.t) - 0.009) / h)].sort((a, b) => a - b)
+          return lvl.map(v => { const p = sideAt(s.t, v); p.z -= 0.022; return p })
+        })
+        S.patch(g2, {
+          flip: true,
+          pick: (i, j) => {
+            const x = ((xb[i] as Station).t + (xb[i + 1] as Station).t) / 2
+            const p = ((g2[i] as Vector3[])[j] as Vector3).clone().add((g2[i + 1] as Vector3[])[j + 1] as Vector3).multiplyScalar(0.5)
+            if (p.y > yEdge(x) - band(x) - 0.004) { return { ch: CH.velour, col: LINER, grime: 0 } }
+            if (x > XWS - 0.012) { return { ch: CH.plastic, col: TRIM, grime: 0 } }
+            if (x < DOOR_B + 0.002 && x > DOOR_B - 0.04) { return { ch: CH.satin, col: '#0b0b0c', grime: 0 } }
+            return false
+          }
+        })
+        // The header: the lining's front edge turned down to the screen's top.
+        const hz = stations(-0.62, 0.62, 0.1, [])
+        S.set({ ch: CH.velour, col: LINER, grime: 0 })
+        S.patch([hz.map(s => new Vector3(XRF + 0.04, yTop(XRF + 0.04) - 0.02 - 0.03 * (s.t / 0.62) ** 2, s.t * 0.97)), hz.map(s => new Vector3(XRF + 0.01, yTop(XRF + 0.01) - 0.028 - 0.03 * (s.t / 0.62) ** 2, s.t * 0.97))], { flip: true })
+        // The sun visor, folded up against the lining, its hinge rod and the clip.
+        S.set({ ch: CH.vinyl, col: '#5e5d60' })
+        S.rbox(-0.06, yTop(-0.06) - 0.042, 0.36, 0.085, 0.012, 0.19, 0.01, 2)
+        S.set({ ch: CH.chrome, col: '#ffffff', grime: 0.1 })
+        S.tube([new Vector3(0.03, yTop(0.03) - 0.03, 0.56), new Vector3(0.03, yTop(0.03) - 0.035, 0.17)], 0.004, 5)
+        S.set({ ch: CH.plastic, col: TRIM })
+        S.box(0.02, yTop(0.02) - 0.03, 0.12, 0.012, 0.008, 0.012)
+      })
+      // The door tops inside: a padded capping from the card up to the glass's foot, on each door.
+      S.both((side) => {
+        for (const [x0, x1, part] of [[DOOR_F - 0.02, DOOR_B + 0.01, side > 0 ? PART_C.doorFR : PART_C.doorFL], [DOOR_B - 0.01, DOOR_R + 0.01, side > 0 ? PART_C.doorRR : PART_C.doorRL]] as Array<[number, number, number]>) {
+          S.part = part
+          const rows = stations(x1, x0, 0.1, []).map(s => {
+            const x = s.t; const yb = yBelt(x)
+            return [new Vector3(x, yb - 0.035, 0.712), new Vector3(x, yb - 0.006, 0.716), new Vector3(x, yb + 0.004, 0.735), new Vector3(x, yb + 0.008, zG(x) - 0.004)]
+          })
+          S.set({ ch: CH.vinyl, col: '#4a4b50', grime: 0 })
+          S.patch(rows, { flip: true })
+        }
+        S.part = PART.body
+      })
+    }
   }
 
   // ------------------------------------------------------------ the face
@@ -654,7 +717,9 @@ function buildCrown (lod: Lod) {
     const tailX = (z: number) => XR + 0.004 + (-2.33 - XR - 0.004) * (z / zC(XR)) ** 4
     S.both((side) => {
       const n = far ? 3 : near ? 24 : 8
-      const lv = far ? [0.43, 0.84] : [0.43, 0.6, 0.64, 0.645, 0.69, 0.692, 0.73, 0.735, 0.74, 0.835, 0.84, 0.842, 0.86]
+      // (The recess's walls are their own thin rows, so the lenses in it stand plumb rather than slanting out to the
+      // surround: a slanted lens mirrors the ground or the sky across its whole width and reads pink.)
+      const lv = far ? [0.43, 0.84] : [0.43, 0.6, 0.64, 0.645, 0.6455, 0.69, 0.692, 0.73, 0.735, 0.74, 0.8345, 0.835, 0.84, 0.842, 0.86]
       const rows: Vector3[][] = []
       for (let i = 0; i <= n; i++) {
         const z = i / n * zC(XR)
@@ -674,6 +739,7 @@ function buildCrown (lod: Lod) {
           const z0 = i / n * zC(XR); const z1 = (i + 1) / n * zC(XR)
           if (((y > 0.64 && y < 0.645) || (y > 0.835 && y < 0.84)) && z1 > zl0) { return { ch: CH.chrome, col: '#ffffff' } }
           if (y > 0.645 && y < 0.835 && z0 < zl0 + 0.004 && z1 > zl0) { return { ch: CH.chrome, col: '#ffffff' } }
+          if (((y > 0.645 && y < 0.6455) || (y > 0.8345 && y < 0.835)) && z1 > zl0) { return { ch: CH.chrome, col: '#ffffff' } }
           if (y > 0.645 && y < 0.835) {
             if (z > zl0 && z < zl1) {
               // Red above, the bright line, an amber band, then red and the white reversing lamp inboard.
@@ -827,7 +893,7 @@ function buildCrown (lod: Lod) {
         // The shell: a rounded wedge, its nose forward.
         S.rbox(0.008, 0, 0, 0.032, 0.03, 0.052, 0.022, near ? 3 : 1)
         S.rbox(0.032, 0, 0, 0.016, 0.022, 0.044, 0.016, near ? 2 : 1)
-        S.set({ ch: CH.reflector })
+        S.set({ ch: CH.reflector, col: '#6a7276' })
         S.at(-0.025, 0, 0, () => S.face(new Vector3(0, -0.024, -0.046), new Vector3(0, -0.024, 0.046), new Vector3(0, 0.024, 0.046), new Vector3(0, 0.024, -0.046)))
       }, -0.12)
     })
@@ -933,7 +999,7 @@ function buildCrown (lod: Lod) {
     }
   }
   // From far the patch it stands on is drawn with it: one draw fewer from the air.
-  if (far) { const P = CROWN_PATCH; farPatch(S, P.cx, P.cz, P.hl, P.hw, P.seed, '#8a8072') }
+  if (far) { const P = CROWN_PATCH; farPatch(S, P.cx, P.cz, P.hl, P.hw, P.seed, '#5b574f') }
   return { opaque: S.geometry(), glass: far ? null : G.geometry() }
 }
 
@@ -1076,9 +1142,11 @@ function cabin (S: Shape, lod: Lod) {
   }
   // The dashboard, as an S120's: long and low, a padded top running the width under the screen, the binnacle's hood
   // over two big dials before the driver, the console with the radio and the heater's panel, wood along the face.
-  S.set({ ch: CH.plastic, col: DASH })
-  // (The pad starts behind the dials, so they stand clear in front of it under their hood.)
+  // The pad: padded vinyl with a fine pebble grain. (It starts behind the dials, so they stand clear in front of it
+  // under their hood.)
+  S.set({ ch: CH.vinyl, col: DASH })
   S.rbox(0.62, 0.85, 0, 0.16, 0.072, 0.7, 0.04, seg)
+  S.set({ ch: CH.plastic, col: DASH })
   S.rbox(0.4, 0.82, -0.285, 0.08, 0.04, 0.415, 0.03, seg)
   S.rbox(0.42, 0.67, 0, 0.12, 0.13, 0.69, 0.03, seg)
   S.rbox(0.35, 0.55, 0, 0.12, 0.22, 0.12, 0.02, seg)
@@ -1088,8 +1156,9 @@ function cabin (S: Shape, lod: Lod) {
   S.set({ col: DASH })
   S.rbox(GX + 0.03, GY + 0.083, 0.36, 0.06, 0.016, 0.225, 0.014, seg)
   S.rbox(GX - 0.027, GY + 0.071, 0.36, 0.008, 0.012, 0.222, 0.006, 1)
+  // The wood along the passenger's side of the face, between the outer vent and the middle ones.
   S.set({ ch: CH.wood, col: '#5d3519' })
-  S.box(0.317, 0.835, -0.3, 0.006, 0.016, 0.38)
+  S.box(0.317, 0.835, -0.385, 0.006, 0.016, 0.185)
   if (near) {
     // The dials, lit with the lamps; thin bright bezels; the small fuel and water gauges either side.
     S.set({ ch: CH.gauge, lamp: LAMP.dash })
@@ -1123,6 +1192,30 @@ function cabin (S: Shape, lod: Lod) {
     S.decal(new Vector3(0.297, 0.715, -0.02), new Vector3(0, 0, 1), new Vector3(0, 1, 0), 0.09, 0.0225, ATLAS.crownHeater)
     S.set({ ch: CH.plastic, col: '#2c2d30', lamp: LAMP.none })
     for (const z of [-0.02 - 0.073, -0.02 + 0.075]) { S.box(0.289, 0.769, z, 0.008, 0.009, 0.009) }
+    // The air vents, oblong, with their slats: two in the middle over the radio, one at each end of the face.
+    const vent = (x: number, y: number, z: number, hw: number) => {
+      S.set({ ch: CH.plastic, col: '#141518', lamp: LAMP.none })
+      S.box(x, y, z, 0.005, 0.021, hw)
+      S.set({ col: '#34353a' })
+      for (let k = 0; k < 4; k++) { S.box(x - 0.004, y - 0.0135 + k * 0.009, z, 0.003, 0.0022, hw - 0.004) }
+      S.box(x - 0.006, y, z, 0.004, 0.016, 0.003)
+    }
+    vent(0.316, 0.835, -0.075, 0.048); vent(0.316, 0.835, 0.04, 0.048)
+    vent(0.316, 0.835, -0.62, 0.042)
+    vent(0.455, 0.83, 0.635, 0.04)
+    // The glovebox's lid in the lower face before the passenger: its shut line, the lock.
+    S.set({ ch: CH.plastic, col: '#0c0c0d' })
+    for (const [y0, y1, z0, z1] of [[0.618, 0.622, -0.6, -0.25], [0.758, 0.762, -0.6, -0.25], [0.618, 0.762, -0.602, -0.598], [0.618, 0.762, -0.252, -0.248]] as Array<[number, number, number, number]>) {
+      S.box(0.299, (y0 + y1) / 2, (z0 + z1) / 2, 0.0015, (y1 - y0) / 2, (z1 - z0) / 2)
+    }
+    S.set({ ch: CH.chrome, col: '#ffffff' })
+    S.box(0.296, 0.735, -0.425, 0.003, 0.009, 0.022)
+    // The clock in the middle of the pad's face, its dark glass lit faintly green at night.
+    S.set({ ch: CH.plastic, col: '#121214' })
+    S.box(0.458, 0.893, -0.02, 0.006, 0.016, 0.042)
+    S.set({ ch: CH.lens, col: '#0b100e', lamp: LAMP.dash })
+    S.box(0.452, 0.893, -0.02, 0.001, 0.009, 0.032)
+    S.set({ lamp: LAMP.none })
     // The shift lever: the Royal Saloon's automatic, on the floor.
     S.set({ ch: CH.plastic, col: '#1c1c1d' })
     S.box(0.05, 0.44, 0, 0.1, 0.012, 0.06)
@@ -1134,7 +1227,7 @@ function cabin (S: Shape, lod: Lod) {
     S.set({ ch: CH.plastic, col: '#1b1b1c' })
     S.tube([new Vector3(0.15, yTop(0.15) - 0.015, 0.02), new Vector3(0.125, 1.27, 0.02)], 0.006, 5)
     S.rbox(0.12, 1.25, 0.02, 0.014, 0.032, 0.1, 0.01, 2)
-    S.set({ ch: CH.chrome, col: '#4a4f54' })
+    S.set({ ch: CH.reflector, col: '#7d8488' })
     S.face(new Vector3(0.105, 1.225, 0.115), new Vector3(0.105, 1.225, -0.075), new Vector3(0.105, 1.275, -0.075), new Vector3(0.105, 1.275, 0.115))
   }
   // The steering wheel, on its own pivot: a thin black rim, two spokes falling in a shallow V, the wide horn pad.
@@ -1144,6 +1237,8 @@ function cabin (S: Shape, lod: Lod) {
   {
     const cx = sx + Math.cos(tilt) * 0.075; const cy = sy - Math.sin(tilt) * 0.075
     S.rbox(cx, cy, sz, 0.045, 0.04, 0.04, 0.015, near ? 2 : 1)
+    // The column's shroud on to the dash, a tapered sleeve under the binnacle.
+    S.tube([new Vector3(sx + Math.cos(tilt) * 0.1, sy - Math.sin(tilt) * 0.1, sz), new Vector3(sx + Math.cos(tilt) * 0.24, sy - Math.sin(tilt) * 0.24, sz)], [0.038, 0.05], near ? 10 : 6)
     for (const k of [1, -1]) {
       S.tube([new Vector3(cx - 0.01, cy + 0.005, sz + k * 0.035), new Vector3(cx - 0.035, cy + 0.012, sz + k * 0.15)], 0.0055, 5)
       S.box(cx - 0.036, cy + 0.012, sz + k * 0.155, 0.008, 0.008, 0.012)

@@ -31,6 +31,7 @@ for (const vp of VIEWPOINTS.filter(v => !names.length || names.includes(v.name))
     if (e.aloft) { d.aloft(...e.aloft) }
   }, vp)
   await page.waitForTimeout(5000)
+  if (process.env.SCENE) { await page.evaluate(() => { window.__SCENE = true }) }
   const res = await page.evaluate(async () => {
     const d = window.__bonsai.debug
     const land = d.land()
@@ -40,6 +41,24 @@ for (const vp of VIEWPOINTS.filter(v => !names.length || names.includes(v.name))
       const was = c.visible; c.visible = false
       const r = await read(); c.visible = was
       out[(c.name || c.userData.info || c.type) + ':' + c.uuid.slice(0, 4)] = [out.all[0] - r[0], out.all[1] - r[1]]
+    }
+    if (window.__SCENE) {
+      // Every part of the scene, by hiding it from the camera through its layers (visibility is reset each frame).
+      const scene = land.group.parent
+      const hide = async (o) => {
+        const saved = []
+        o.traverse(x => { saved.push([x, x.layers.mask]); x.layers.set(30) })
+        const r = await read()
+        for (const [x, m] of saved) { x.layers.mask = m }
+        return [out.all[0] - r[0], out.all[1] - r[1]]
+      }
+      for (const c of scene.children) {
+        const k = (c.name || c.type) + ':' + c.uuid.slice(0, 4)
+        out['S ' + k] = await hide(c)
+        if (c.children.length > 3 && c !== land.group) {
+          for (const cc of c.children) { const v = await hide(cc); if (v[0] > 1) { out['  ' + k + '/' + (cc.name || cc.userData.info || cc.type) + ':' + cc.uuid.slice(0, 4)] = v } }
+        }
+      }
     }
     return out
   })

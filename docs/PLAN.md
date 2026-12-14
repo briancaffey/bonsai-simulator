@@ -283,6 +283,12 @@ work while a card is open; the road cannot be walked (the floor stops
 2.2 units past the gate, and floors are level rectangles while the road
 slopes and curves), which goes with driving in branch 10.
 
+Culling, landed: coming down from the air returns to the view left (so
+the table draws what it drew); the kitchen is drawn through its window
+only from near and off the wall; the tool roll and the can are drawn
+only with the bonsai room; the house's fabric answers with its room.
+Gate 133 calls, east yard 117.
+
 ### 15. Films
 
 `docs/STYLE-FILMS.md`: photograph study first, then anime and pixel once

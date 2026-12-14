@@ -129,10 +129,42 @@ try {
     await shot(`${t.name}-bark`, SEASON.summer, [t.x + ux * 1.6, t.y + 1.0, t.z + uz * 1.6], [t.x, t.y + 0.7, t.z], 40)
     // The foot and its roots from a metre and a half, looking down a little.
     await shot(`${t.name}-foot`, SEASON.summer, [t.x + ux * 3.6, t.y + 2.0, t.z + uz * 3.6], [t.x, t.y + 0.2, t.z], 40)
+    // The maple's foot and the set stone beside it, from across the water (and in it).
+    if (t.name === 'momiji') {
+      await shot('momiji-stone-water', SEASON.summer, [t.x - 6, t.y + 0.9, t.z + 4.5], [t.x - 1.2, t.y - 0.1, t.z - 0.4], 40)
+    }
     await shot(`${t.name}-leaves`, SEASON.summer, [br[0] + ux * 1.6, br[1] - 0.3, br[2] + uz * 1.6], br, 40)
     // Up through the crown, standing under it, toward the sun (the late morning sun is to the south, -x).
     await shot(`${t.name}-up`, SEASON.summer, [t.x + ux * 1.2, t.y + 1.4, t.z + uz * 1.2], [t.x - t.h * 0.3, top, t.z], 60)
     await shot(`${t.name}-up-autumn`, SEASON.autumn, [t.x + ux * 1.2, t.y + 1.4, t.z + uz * 1.2], [t.x - t.h * 0.3, top, t.z], 60)
+    // The pines' pads from 8 m, 2 m and 60 cm (20, 5 and 1.5 units): an outer pad at middle height on our side.
+    if (['matsu', 'akamatsu'].includes(t.name)) {
+      const pad = await page.evaluate(([name, ux, uz, y0, y1]) => {
+        const g = window.__bonsai.scene.getObjectByName('gardenTrees')
+        const tree = g.children.filter(c => c.isGroup && c.userData.info === name)[0]
+        const m = tree?.children.find(c => c.isInstancedMesh && c.layers.mask === 1)
+        if (!m) { return null }
+        tree.updateMatrixWorld(true)
+        const M = new m.matrixWorld.constructor()
+        let best = null; let bs = -Infinity
+        for (let i = 0; i < m.count; i++) {
+          m.getMatrixAt(i, M); M.premultiply(m.matrixWorld)
+          const e = M.elements
+          if (e[13] < y0 || e[13] > y1) { continue }
+          const s = e[12] * ux + e[14] * uz
+          if (s > bs) { bs = s; best = [e[12], e[13], e[14]] }
+        }
+        return best
+      }, [t.name, ...(t.name === 'akamatsu' ? [0.6, 0.8] : [ux, uz]), t.y + t.h * 0.3, t.y + t.h * 0.6])
+      if (pad) {
+        // The red pine is looked at from the garden side, not from among the bamboo behind it.
+        const [vx, vz] = t.name === 'akamatsu' ? [0.6, 0.8] : [ux, uz]
+        for (const [n, dist] of [['8m', 20], ['2m', 5], ['60cm', 1.5]]) {
+          const eye = [pad[0] + vx * dist, Math.max(t.y + 1.6, pad[1] - 0.3 * dist), pad[2] + vz * dist]
+          await shot(`${t.name}-pad-${n}`, SEASON.summer, eye, pad, 40)
+        }
+      }
+    }
     // The broadleaves in leaf through a summer day: none of them may turn blue.
     if (['momiji', 'kaki', 'ume'].includes(t.name)) {
       for (const [n, w] of Object.entries(HOURS)) { await shot(`${t.name}-${n}`, w, whole, mid, 40) }

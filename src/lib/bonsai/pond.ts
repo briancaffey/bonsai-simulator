@@ -185,8 +185,8 @@ const TIN_STONE = { x: -2.3, z: 10.2 }
 
 /** Stones set in groups: x, z, size, height as a share of size; `flat` ones are worn level on top. */
 const ROCKS: ReadonlyArray<{ x: number, z: number, s: number, h: number, flat?: boolean, yaw?: number }> = [
-  // The maple's: a broad stone at its foot on the water side, the tree springing from behind it; two smaller.
-  { x: 10.1, z: 11.0, s: 0.85, h: 0.62, yaw: 0.4 }, { x: 11.35, z: 11.55, s: 0.48, h: 0.5 }, { x: 9.35, z: 10.55, s: 0.34, h: 0.42, flat: true },
+  // The maple's: a broad stone along the shore from its foot, clear of the root flare; two smaller.
+  { x: 8.55, z: 9.9, s: 0.85, h: 0.62, yaw: 0.4 }, { x: 11.35, z: 11.55, s: 0.48, h: 0.5 }, { x: 9.35, z: 10.55, s: 0.34, h: 0.42, flat: true },
   // The lantern's: one tall behind it to the right, one flat before it to the left.
   { x: 6.35, z: 17.75, s: 0.62, h: 1.15, yaw: 1.2 }, { x: 4.35, z: 17.25, s: 0.46, h: 0.34, flat: true }, { x: 7.0, z: 18.5, s: 0.36, h: 0.5 },
   // Where the bridge comes ashore, either end.

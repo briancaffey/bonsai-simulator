@@ -32,7 +32,7 @@
 // shadow copy): the pond's mirror reads exactly these (pondWater.ts).
 
 import {
-  Group, Mesh, InstancedMesh, BufferGeometry, BufferAttribute, InstancedBufferAttribute, SphereGeometry, PlaneGeometry, ConeGeometry, CylinderGeometry, Box3,
+  Group, Mesh, InstancedMesh, BufferGeometry, BufferAttribute, InstancedBufferAttribute, SphereGeometry, ConeGeometry, CylinderGeometry, Box3,
   MeshStandardMaterial, Color, Vector2, Vector3, Matrix4, Quaternion, DoubleSide, type Camera, type IUniform,
   type WebGLProgramParametersWithUniforms
 } from 'three'
@@ -45,7 +45,7 @@ import type { FoliageTexture } from './textures'
 import { sprayTexture, sprayGeometry, tuftGeometry, releaseSpray, type SprayKind } from './gardenLeaves'
 import { weathered } from './precip'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { buildFall, type FallFrom, type FallShape } from './gardenFall'
+import { buildFall, type FallFrom, type FallShape, type Lying } from './gardenFall'
 
 export type GardenKind = 'momiji' | 'kaede' | 'matsu' | 'ume' | 'kaki' | 'akamatsu' | 'keyaki' | 'yamazakura' | 'konara' | 'sugi' | 'hinoki'
 
@@ -122,6 +122,10 @@ const KEEP_OUT: Box3[] = [
 let blocked: (p: Vector3) => boolean = () => false
 /** Where the black pine's longest limb wants a prop under it (model units), as grow() leaves it. */
 let propAt: Vector3 | null = null
+/** The wood of the pines' pads, as pad() makes it: thin twigs whatever the pipe model says (grow()). */
+const padWood = new Set<TNode>()
+/** How many model units a world unit is for the tree being grown (set per planting). */
+let unitK = 1
 /** The ground's height under a point in a tree's own space (model units), or null over water. */
 let groundAt: (x: number, z: number) => number | null = () => 0
 
@@ -131,9 +135,10 @@ let groundAt: (x: number, z: number) => number | null = () => 0
  * thinning as they go, one or two forking, until the moss closes over them.
  * Their radii are set here, not by the pipe model: they carry no crown.
  */
-function surfaceRoots (root: TNode, n: number, len: number, r: Rng) {
+function surfaceRoots (root: TNode, n: number, len: number, r: Rng): number[] {
   const R0 = root.radius
   const a0 = r() * TAU
+  const heads: number[] = []
   const grow1 = (from: TNode, a: number, rad: number, L: number, depth: number) => {
     const seg = 0.035
     const steps = Math.max(2, Math.round(L / seg))
@@ -142,25 +147,110 @@ function surfaceRoots (root: TNode, n: number, len: number, r: Rng) {
     for (let k = 1; k <= steps; k++) {
       const t = k / steps
       head += rand(r, -0.18, 0.18)
-      const dist = (k === 1 && depth === 0 ? R0 * 0.75 : 0) + seg
+      // Each starts inside the trunk's flare (flareFoot), where its ridge comes down to the ground.
+      const dist = (k === 1 && depth === 0 ? R0 * 1.7 : 0) + seg
       const x = p.pos.x + Math.cos(head) * dist; const z = p.pos.z + Math.sin(head) * dist
       const g = groundAt(x, z)
-      const rr = rad * Math.pow(1 - t, 1.3) + 0.004
-      // Leaving the trunk as a buttress, well out of the ground; in and out of it further on; under it at the end.
-      const out = (0.75 - 1.2 * t) + 0.3 * Math.sin(t * 9 + a * 3) + (k === 1 && depth === 0 ? 0.6 : 0)
+      const rr = rad * (1 - 0.55 * t) + 0.004
+      // Out of the flare's ridge half buried, a hump in and out of the moss further on, under it at the end.
+      const out = (0.2 - 2.6 * Math.pow(t, 1.4)) + 0.2 * Math.sin(t * 9 + a * 3)
       const y = (g ?? p.pos.y) + rr * out
       const q = new TNode(p, v3(x, y, z), v3(Math.cos(head), 0, Math.sin(head)), 1)
       q.radius = q.rt = rr; q.age = 30
       p = q
-      if (depth === 0 && k === Math.floor(steps * rand(r, 0.35, 0.6)) && r() < 0.6) {
+      if (depth === 0 && k === Math.floor(steps * rand(r, 0.25, 0.4)) && r() < 0.35) {
         grow1(q, head + (r() < 0.5 ? 1 : -1) * rand(r, 0.5, 0.9), rr * 0.6, L * (1 - t) * rand(r, 0.6, 0.9), 1)
       }
     }
   }
   for (let i = 0; i < n; i++) {
     const a = a0 + (i / n) * TAU + rand(r, -0.35, 0.35)
-    grow1(root, a, R0 * rand(r, 0.45, 0.62), len * rand(r, 0.6, 1.1), 0)
+    heads.push(a)
+    grow1(root, a, R0 * rand(r, 0.42, 0.55), len * rand(r, 0.55, 0.9), 0)
   }
+  return heads
+}
+
+/** More nodes on the trunk's foot, below `upTo`, so that the flare (flareFoot) has rings enough to curve. No randomness. */
+function fineFoot (root: TNode, upTo: number, k: number) {
+  let n = root
+  for (;;) {
+    const c = n.children[0]
+    if (!c || c.order !== 0 || n.pos.y > upTo) { return }
+    for (let s = 1; s < k; s++) {
+      const t = s / k
+      const m = new TNode(null, n.pos.clone().lerp(c.pos, t), c.dir.clone(), 0)
+      m.radius = m.rt = lerp(n.radius, c.radius, t); m.age = c.age; m.trunkT = lerp(n.trunkT, c.trunkT, t)
+      m.parent = n
+      n.children[0] = m
+      m.children.push(c)
+      c.parent = m
+      n = m
+    }
+    n = c
+  }
+}
+
+/**
+ * The maple's foot: over its lowest 40 cm the trunk widens smoothly into
+ * the root flare, and toward each surface root it swells into a ridge that
+ * runs down the trunk and out along the ground into the root, so the roots
+ * are the trunk's surface spreading and sinking, not tubes laid beside it.
+ * Moves the trunk's own vertices (model units) horizontally from its axis.
+ */
+function flareFoot (geo: BufferGeometry, nodes: TNode[], vertNode: Int32Array, root: TNode, heads: number[], H: number, seed: number) {
+  const chain = new Set<TNode>()
+  const axis: Vector3[] = []
+  for (let n: TNode | undefined = root; n && n.order === 0 && n.pos.y < H * 1.5; n = n.children[0]) { chain.add(n); axis.push(n.pos) }
+  if (axis.length < 2) { return }
+  const centre = (y: number, out: Vector3) => {
+    if (y <= (axis[0] as Vector3).y) { return out.set((axis[0] as Vector3).x, y, (axis[0] as Vector3).z) }
+    for (let i = 1; i < axis.length; i++) {
+      const a = axis[i - 1] as Vector3; const b = axis[i] as Vector3
+      if (y <= b.y || i === axis.length - 1) { return out.copy(a).lerp(b, clamp((y - a.y) / Math.max(1e-6, b.y - a.y))).setY(y) }
+    }
+    return out
+  }
+  const f = (y: number, th: number) => {
+    const u = 1 - clamp(y / H)
+    let ridge = 0
+    for (const a of heads) {
+      const d = Math.atan2(Math.sin(th - a), Math.cos(th - a))
+      const w = 0.2 + 0.22 * u
+      ridge += Math.exp(-(d / w) * (d / w))
+    }
+    const wob = 1 + 0.15 * Math.sin(3 * th + seed) + 0.1 * Math.sin(5 * th + seed * 1.7)
+    return (0.5 * Math.pow(u, 2.2) + 1.0 * ridge * Math.pow(u, 1.6)) * wob
+  }
+  // treeMesh's own lip at the soil, taken out so the flare is this one alone.
+  const lip = (y: number) => 1 + 0.5 * Math.exp(-Math.max(y, -0.03) / 0.04) * 0.64
+  const pos = geo.getAttribute('position') as BufferAttribute; const nor = geo.getAttribute('normal') as BufferAttribute
+  const c = new Vector3(); const nn = new Vector3(); const no = new Vector3()
+  const e = 0.004
+  for (let i = 0; i < pos.count; i++) {
+    const node = nodes[vertNode[i] as number] as TNode
+    if (!chain.has(node)) { continue }
+    const y = pos.getY(i)
+    if (y >= H) { continue }
+    centre(y, c)
+    const dx = pos.getX(i) - c.x; const dz = pos.getZ(i) - c.z
+    const r0 = Math.hypot(dx, dz)
+    if (r0 < 1e-6) { continue }
+    const th = Math.atan2(dz, dx)
+    const r = r0 / lip(y)
+    const k = 1 + f(y, th)
+    pos.setX(i, c.x + dx / r0 * r * k); pos.setZ(i, c.z + dz / r0 * r * k)
+    // The normal of the swollen surface: out, tipped up by how fast it widens downward, turned toward the ridge's flank.
+    const drdy = r * (f(y + e, th) - f(y - e, th)) / (2 * e)
+    const drdt = r * (f(y, th + e) - f(y, th - e)) / (2 * e) / (r * k)
+    const ct = Math.cos(th); const st = Math.sin(th)
+    nn.set(ct + drdt * st, -drdy, st - drdt * ct).normalize()
+    no.set(nor.getX(i), nor.getY(i), nor.getZ(i))
+    nn.lerp(no, smooth(0.7, 1, y / H)).normalize()
+    nor.setXYZ(i, nn.x, nn.y, nn.z)
+  }
+  pos.needsUpdate = true; nor.needsUpdate = true
+  geo.computeBoundingSphere()
 }
 
 /** A chain of nodes from `from`, heading `dir`; it stops short where it would enter the house or a wall. */
@@ -299,7 +389,7 @@ function slim (root: TNode, twig: number, target: number) {
 }
 
 /** The tree as grown: its skeleton, how tall it came out, and how it is dressed. */
-interface Grown { root: TNode, twig: number, height: number, bark: BarkId, tint: string, red: string, redFrom: number }
+interface Grown { root: TNode, twig: number, height: number, bark: BarkId, tint: string, red: string, redFrom: number, /** The surface roots' headings, where the foot flares toward them. */ heads?: number[] }
 
 const v3 = (x: number, y: number, z: number) => new Vector3(x, y, z)
 
@@ -334,7 +424,7 @@ function pad (limb: TNode[], reach: number, f: number, tall: boolean, r: Rng, ap
   // The wood the pad grows from: the limb's outer part.
   const inner = apex ? limb : limb.slice(Math.floor(limb.length * 0.45))
   const cands: TNode[] = [...inner]
-  const sp = tall ? 0.068 : 0.105
+  const sp = tall ? 0.058 : 0.092
   const tufts: Vector3[] = []
   for (let u = -Ru; u <= Ru; u += sp) {
     for (let v = -Rv; v <= Rv; v += sp * 0.9) {
@@ -348,17 +438,20 @@ function pad (limb: TNode[], reach: number, f: number, tall: boolean, r: Rng, ap
   }
   // Nearest first, so the inner forks are made before the outer ones branch from them.
   tufts.sort((p, q) => p.distanceToSquared(centre) - q.distanceToSquared(centre))
-  // The wood under the tufts lies on a low dome of its own, just beneath theirs.
+  // The wood under the tufts lies on a dome of its own just beneath theirs, so the brushes hide it.
   const floorAt = (x: number, z: number) => {
     const du = (x - centre.x) * along.x + (z - centre.z) * along.z; const dv = (x - centre.x) * across.x + (z - centre.z) * across.z
     const rho = Math.min(1, Math.hypot(du / Ru, dv / Rv))
-    return baseY + Hp * 0.55 * Math.sqrt(1 - rho * rho)
+    return baseY + Hp * 0.8 * Math.sqrt(1 - rho * rho)
   }
   const dir = new Vector3()
-  const stepL = sp * 1.1
+  const stepL = sp * 1.5
   for (const t of tufts) {
     if (blocked(t)) { continue }
-    const foot = new Vector3(t.x, Math.min(t.y - sp * 0.35, floorAt(t.x, t.z)), t.z)
+    // The shoot into a brush rises out and up from its twig, not straight up from it.
+    const outw = new Vector3(t.x - centre.x, 0, t.z - centre.z)
+    if (outw.lengthSq() > 1e-10) { outw.normalize() }
+    const foot = new Vector3(t.x - outw.x * sp * 0.4, Math.min(t.y - sp * 0.3, floorAt(t.x, t.z)), t.z - outw.z * sp * 0.4)
     let best = cands[0] as TNode; let bd = Infinity
     for (const c of cands) {
       const d = (c.pos.x - foot.x) ** 2 + (c.pos.z - foot.z) ** 2 + 4 * (c.pos.y - foot.y) ** 2
@@ -373,15 +466,17 @@ function pad (limb: TNode[], reach: number, f: number, tall: boolean, r: Rng, ap
     let ok = true
     for (let k = 1; k <= steps; k++) {
       const q = p.pos.clone().lerp(foot, 1 / (steps - k + 1))
-      if (k < steps) { q.x += rand(r, -1, 1) * sp * 0.12; q.z += rand(r, -1, 1) * sp * 0.12; q.y = lerp(q.y, floorAt(q.x, q.z), 0.6) }
+      if (k < steps) { q.x += rand(r, -1, 1) * sp * 0.15; q.z += rand(r, -1, 1) * sp * 0.15; q.y = lerp(q.y, floorAt(q.x, q.z) - sp * 0.15, 0.6) }
       if (blocked(q)) { ok = false; break }
       const nn = new TNode(p, q, dir.subVectors(q, p.pos).normalize().clone(), p.order + 1)
       cands.push(nn)
+      padWood.add(nn)
       p = nn
     }
     if (!ok) { continue }
     const tip = new TNode(p, t.clone(), dir.subVectors(t, p.pos).normalize().clone(), p.order + 1)
     tip.leafy = true
+    padWood.add(tip)
   }
 }
 
@@ -445,8 +540,9 @@ function grow (kind: GardenKind, lean: Vector3, r: Rng): Grown {
       pipe(root, h.twig, h.pipe)
       // An old garden maple four metres tall has a trunk a hand or two across, not a barrel.
       slim(root, h.twig, 0.07)
-      surfaceRoots(root, 5 + Math.floor(r() * 3), 0.5, r)
-      return { root, twig: h.twig, height: MODEL, bark: 'maple', tint: '#8e8c84', red: '#6e6a5a', redFrom: 2 }
+      const heads = surfaceRoots(root, 4 + Math.floor(r() * 2.5), 0.32, r)
+      fineFoot(root, 0.36, 3)
+      return { root, twig: h.twig, height: MODEL, bark: 'maple', tint: '#8e8c84', red: '#6e6a5a', redFrom: 2, heads }
     }
     case 'matsu':
     case 'akamatsu': {
@@ -461,7 +557,8 @@ function grow (kind: GardenKind, lean: Vector3, r: Rng): Grown {
       // is grey and plated at the foot and red-orange, thin and flaking,
       // above. The red pine is taller and lighter, its needles finer.
       const tall = kind === 'akamatsu'
-      h = { twig: 0.0048, pipe: 2.85, leafy: 1, levels: [] }
+      h = { twig: tall ? 0.0032 : 0.0048, pipe: 2.85, leafy: 1, levels: [] }
+      padWood.clear()
       const leanAmt = tall ? 0.42 : 0.85
       // The trunk moves: a lean, turns where a leader was once cut back, and the top brought back over the foot.
       const trunk = trunkTo(root, lean.clone().multiplyScalar(leanAmt).add(UP), MODEL * (tall ? 0.97 : 0.86), 0.07, { up: tall ? 0.05 : 0.3, wander: tall ? 0.07 : 0.1, kink: tall ? 0.04 : 0.09 })
@@ -499,6 +596,10 @@ function grow (kind: GardenKind, lean: Vector3, r: Rng): Grown {
         pad([top], reachT * 1.1, 1, tall, r, true)
       }
       pipe(root, h.twig, h.pipe)
+      // The wood inside a pad is twigs a finger thick or less, hidden by the needles; only the limb it grows from is stout.
+      const finger = 0.05 * unitK
+      for (const x of padWood) { x.radius = x.rt = Math.max(h.twig, Math.min(x.radius, finger * (x.children.length ? 1 : 0.6))) }
+      padWood.clear()
       // The red pine's bark turns from grey plates at the foot to thin red-orange flakes above; the black pine's stays dark grey, deeply plated.
       return tall
         ? { root, twig: h.twig, height: MODEL, bark: 'pine', tint: '#7a706a', red: '#946250', redFrom: 0.3 }
@@ -694,17 +795,17 @@ const DRESS: Record<Exclude<GardenKind, 'kaede'>, Record<Season, Dress>> = {
   // Kuromatsu, the black pine: needles in pairs, stiff, dark green, the
   // shoots' ends brushes pointing up and out; in spring the pale candles.
   matsu: {
-    spring: { spray: 'pine', hold: 'tuft', colors: ['#4a7a30', '#568638', '#427030'], hue: 0.03, twig: '#5a4a3a', accent: '#d4cfa0', size: 0.165, per: 1, fill: 1, evergreen: true },
-    summer: { spray: 'pine', hold: 'tuft', colors: ['#3e6e2a', '#487a30', '#386628'], hue: 0.03, twig: '#4a3c30', accent: '#7a8a4a', size: 0.165, per: 1, fill: 1, evergreen: true, fruit: { n: 22, color: '#6a5034', size: 0.011, long: 1.4, cone: true } },
-    autumn: { spray: 'pine', hold: 'tuft', colors: ['#3e6c2a', '#487630', '#56743a'], alt: '#9a9440', altK: 0.06, hue: 0.03, twig: '#4a3c30', accent: '#7a8a4a', size: 0.165, per: 1, fill: 1, evergreen: true, fruit: { n: 22, color: '#5a4430', size: 0.011, long: 1.4, cone: true } },
-    winter: { spray: 'pine', hold: 'tuft', colors: ['#3a6028', '#446a2e'], hue: 0.03, twig: '#4a3c30', accent: '#6a7a44', size: 0.165, per: 1, fill: 1, evergreen: true, fruit: { n: 18, color: '#5a4430', size: 0.011, long: 1.4, cone: true } }
+    spring: { spray: 'pine', hold: 'tuft', colors: ['#4a7a30', '#568638', '#427030'], hue: 0.03, twig: '#5a4a3a', accent: '#d4cfa0', size: 0.13, per: 3, fill: 1, evergreen: true },
+    summer: { spray: 'pine', hold: 'tuft', colors: ['#3e6e2a', '#487a30', '#386628'], hue: 0.03, twig: '#4a3c30', accent: '#7a8a4a', size: 0.13, per: 3, fill: 1, evergreen: true, fruit: { n: 22, color: '#6a5034', size: 0.011, long: 1.4, cone: true } },
+    autumn: { spray: 'pine', hold: 'tuft', colors: ['#3e6c2a', '#487630', '#56743a'], alt: '#9a9440', altK: 0.06, hue: 0.03, twig: '#4a3c30', accent: '#7a8a4a', size: 0.13, per: 3, fill: 1, evergreen: true, fruit: { n: 22, color: '#5a4430', size: 0.011, long: 1.4, cone: true } },
+    winter: { spray: 'pine', hold: 'tuft', colors: ['#3a6028', '#446a2e'], hue: 0.03, twig: '#4a3c30', accent: '#6a7a44', size: 0.13, per: 3, fill: 1, evergreen: true, fruit: { n: 18, color: '#5a4430', size: 0.011, long: 1.4, cone: true } }
   },
   // Akamatsu, the red pine: finer, softer, brighter needles than the black pine's.
   akamatsu: {
-    spring: { spray: 'pine', hold: 'tuft', colors: ['#5a8a38', '#68943e', '#507e32'], hue: 0.03, twig: '#7a4a32', accent: '#dcd0a0', size: 0.1, per: 1, fill: 1, evergreen: true },
-    summer: { spray: 'pine', hold: 'tuft', colors: ['#4e7e30', '#5a8a36', '#46742c'], hue: 0.03, twig: '#6a4030', accent: '#7a8a4a', size: 0.1, per: 1, fill: 1, evergreen: true, fruit: { n: 30, color: '#7a5a3a', size: 0.008, long: 1.3, cone: true } },
-    autumn: { spray: 'pine', hold: 'tuft', colors: ['#4c7a30', '#588436', '#66783a'], alt: '#a49a44', altK: 0.08, hue: 0.03, twig: '#6a4030', accent: '#7a8a4a', size: 0.1, per: 1, fill: 1, evergreen: true, fruit: { n: 30, color: '#6a4a30', size: 0.008, long: 1.3, cone: true } },
-    winter: { spray: 'pine', hold: 'tuft', colors: ['#486c2e', '#527634'], hue: 0.03, twig: '#6a4030', accent: '#6a7a44', size: 0.1, per: 1, fill: 1, evergreen: true, fruit: { n: 24, color: '#6a4a30', size: 0.008, long: 1.3, cone: true } }
+    spring: { spray: 'pine', hold: 'tuft', colors: ['#5a8a38', '#68943e', '#507e32'], hue: 0.03, twig: '#7a4a32', accent: '#dcd0a0', size: 0.062, per: 3, fill: 1, evergreen: true },
+    summer: { spray: 'pine', hold: 'tuft', colors: ['#4e7e30', '#5a8a36', '#46742c'], hue: 0.03, twig: '#6a4030', accent: '#7a8a4a', size: 0.062, per: 3, fill: 1, evergreen: true, fruit: { n: 30, color: '#7a5a3a', size: 0.008, long: 1.3, cone: true } },
+    autumn: { spray: 'pine', hold: 'tuft', colors: ['#4c7a30', '#588436', '#66783a'], alt: '#a49a44', altK: 0.08, hue: 0.03, twig: '#6a4030', accent: '#7a8a4a', size: 0.062, per: 3, fill: 1, evergreen: true, fruit: { n: 30, color: '#6a4a30', size: 0.008, long: 1.3, cone: true } },
+    winter: { spray: 'pine', hold: 'tuft', colors: ['#486c2e', '#527634'], hue: 0.03, twig: '#6a4030', accent: '#6a7a44', size: 0.062, per: 3, fill: 1, evergreen: true, fruit: { n: 24, color: '#6a4a30', size: 0.008, long: 1.3, cone: true } }
   },
   // Ume. Late winter: white or pale pink five-petalled flowers sitting on
   // the bare wood, their long stamens in a ring; then small round leaves
@@ -870,10 +971,14 @@ vec3 gtSway (vec3 p) {
  * a hand across in the world whatever the tree's size; and a fine grain.
  */
 const BARK_RELIEF = `
-vec3 barkH (vec3 m) {
+vec2 barkC (vec2 bu, float k) { return vec2(cos(6.2832 * bu.x), sin(6.2832 * bu.x)) * k; }
+vec3 barkH (vec3 m, vec2 bu) {
   vec3 w = m * uWS;
   float fz = (1.0 - smoothstep(uFissUp * 0.3, uFissUp, m.y)) * uFissure;
   float fn = woodNoise(vec3(m.x * 120.0, m.y * 5.0, m.z * 120.0)) * 0.75 + woodNoise(vec3(m.x * 300.0, m.y * 24.0, m.z * 300.0)) * 0.25;
+  // Along the wood's own length and round it (its uv: u round, a turn every bark tile; v along): fissures that
+  // run with the trunk, never contours wandering across it.
+  fn = mix(fn, woodNoise(vec3(barkC(bu, 1.3), bu.y * 0.9)) * 0.75 + woodNoise(vec3(barkC(bu, 3.1), bu.y * 3.0 + 5.0)) * 0.25, uFissUV);
   float crack = (1.0 - smoothstep(0.0, 0.045, abs(fn - 0.5))) * fz;
   float ridge = smoothstep(0.55, 0.8, fn) * fz;
   float pn = woodNoise(vec3(w.x * 6.0, w.y * 1.8, w.z * 6.0)) * 0.8 + woodNoise(vec3(w.x * 17.0, w.y * 6.0, w.z * 17.0)) * 0.2;
@@ -893,8 +998,9 @@ vec3 barkH (vec3 m) {
  * the maple is smooth but for its foot, the persimmon's blocky bark and the
  * plum's rough wood go all the way) and how strong.
  */
-const BARK_LOOK: Record<GardenKind, { streak: number, lichen: number, fissure: number, up: number, grey?: number, dark?: number, plate?: number, bump?: number, tex?: number, relief?: number }> = {
-  momiji: { streak: 0.4, lichen: 0.5, fissure: 0.9, up: 0.22, grey: 0.3, bump: 0.04, tex: 0.08, relief: 0.03 }, kaede: { streak: 0.45, lichen: 0.5, fissure: 0.9, up: 0.22, grey: 0.45 },
+const BARK_LOOK: Record<GardenKind, { streak: number, lichen: number, fissure: number, up: number, grey?: number, dark?: number, plate?: number, bump?: number, tex?: number, relief?: number, uv?: number }> = {
+  // The maple's: smooth grey-green, faint striations up it and lenticels across, fissured only in its lowest 40 cm.
+  momiji: { streak: 0.3, lichen: 0.5, fissure: 0.9, up: 0.1, grey: 0.3, bump: 0.03, tex: 0.08, relief: 0.03, uv: 1 }, kaede: { streak: 0.45, lichen: 0.5, fissure: 0.9, up: 0.22, grey: 0.45 },
   // The pines' bark in plates a hand across, split by deep dark cracks: the black pine's to the top, the red pine's at the foot.
   matsu: { streak: 0, lichen: 0.1, fissure: 0.5, up: 0.5, dark: 0.62, plate: 1, bump: 0.05 }, akamatsu: { streak: 0, lichen: 0.2, fissure: 0.6, up: 0.3, plate: 0.8, bump: 0.05 },
   ume: { streak: 0, lichen: 0.8, fissure: 0.9, up: 0.6, dark: 0.55 }, kaki: { streak: 0, lichen: 0.4, fissure: 1, up: 0.7 },
@@ -936,8 +1042,8 @@ interface Built {
   shade: InstancedMesh | null
   leafMat: MeshStandardMaterial | null
   fruit: InstancedMesh | null
-  litter: InstancedMesh | null
-  litterMat: MeshStandardMaterial | null
+  /** Its fallen leaves, lying under it (drawn with what falls, gardenFall.ts). */
+  lying: Lying[]
   u: { uPhase: IUniform<number>, uSwayAmp: IUniform<number>, uLeafOcc: IUniform<number>, uLodScale: IUniform<number> }
   level: Lod
   dress: Dress | null
@@ -970,16 +1076,16 @@ export function buildGardenTrees (assets: TreeAssets, plantings: GardenPlanting[
     const red = new Color(g.red)
     m.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
       barkShader(shader)
-      Object.assign(shader.uniforms, { uTime: wind.uTime, uBreeze: wind.uBreeze, uTreeSnow, uSky, ...u, uRed: { value: red }, uStreak: { value: look.streak }, uLichen: { value: look.lichen }, uFissure: { value: look.fissure }, uFissUp: { value: look.up * MODEL }, uGrey: { value: look.grey ?? 0 }, uFoot: { value: foot }, uDark: { value: look.dark ?? 1 }, uWS: { value: scale }, uPlate: { value: look.plate ?? 0 }, uBump: { value: look.bump ?? 0.025 }, uTexK: { value: look.tex ?? 1 } })
+      Object.assign(shader.uniforms, { uTime: wind.uTime, uBreeze: wind.uBreeze, uTreeSnow, uSky, ...u, uRed: { value: red }, uStreak: { value: look.streak }, uLichen: { value: look.lichen }, uFissure: { value: look.fissure }, uFissUp: { value: look.up * MODEL }, uGrey: { value: look.grey ?? 0 }, uFoot: { value: foot }, uDark: { value: look.dark ?? 1 }, uWS: { value: scale }, uFissUV: { value: look.uv ?? 0 }, uPlate: { value: look.plate ?? 0 }, uBump: { value: look.bump ?? 0.025 }, uTexK: { value: look.tex ?? 1 } })
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute float aLeafOcc;\nattribute float aRed;\nattribute float aBend;\nvarying float vLeafOcc;\nvarying float vRed;\nvarying vec3 vUpW;\n' + SWAY_GLSL)
+        .replace('#include <common>', '#include <common>\nattribute float aLeafOcc;\nattribute float aRed;\nattribute float aBend;\nvarying vec2 vBarkUv;\nvarying float vLeafOcc;\nvarying float vRed;\nvarying vec3 vUpW;\n' + SWAY_GLSL)
         // The trunk hardly moves; the limbs more; the twigs go with the leaves.
         // The bonsai's bark is painted for a bonsai's size: the maple's drawn twice as fine here, nearer the size real
         // bark is; the pines' plates are left at the size they are, a hand across.
-        .replace('#include <uv_vertex>', `#include <uv_vertex>\n#ifdef USE_MAP\nvMapUv *= ${uvK.toFixed(1)};\n#endif\n#ifdef USE_NORMALMAP\nvNormalMapUv *= ${uvK.toFixed(1)};\n#endif`)
+        .replace('#include <uv_vertex>', `#include <uv_vertex>\nvBarkUv = uv;\n#ifdef USE_MAP\nvMapUv *= ${uvK.toFixed(1)};\n#endif\n#ifdef USE_NORMALMAP\nvNormalMapUv *= ${uvK.toFixed(1)};\n#endif`)
         .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed += gtSway(transformed) * aBend;\nvLeafOcc = aLeafOcc;\nvRed = aRed;\nvUpW = normalize(mat3(modelMatrix) * objectNormal);')
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform float uTreeSnow;\nuniform float uLeafOcc;\nuniform float uSky;\nuniform vec3 uRed;\nuniform float uStreak;\nuniform float uLichen;\nuniform float uFissure;\nuniform float uFissUp;\nuniform float uGrey;\nuniform float uFoot;\nuniform float uDark;\nuniform float uWS;\nuniform float uPlate;\nuniform float uBump;\nuniform float uTexK;\nvarying float vLeafOcc;\nvarying float vRed;\nvarying vec3 vUpW;')
+        .replace('#include <common>', '#include <common>\nuniform float uTreeSnow;\nuniform float uLeafOcc;\nuniform float uSky;\nuniform vec3 uRed;\nuniform float uStreak;\nuniform float uLichen;\nuniform float uFissure;\nuniform float uFissUp;\nuniform float uGrey;\nuniform float uFoot;\nuniform float uDark;\nuniform float uWS;\nuniform float uFissUV;\nuniform float uPlate;\nuniform float uBump;\nuniform float uTexK;\nvarying vec2 vBarkUv;\nvarying float vLeafOcc;\nvarying float vRed;\nvarying vec3 vUpW;')
         .replace('void main() {', BARK_RELIEF + 'void main() {')
         // Relief at the bark's own scale, a centimetre or two in the world, whatever the tree's size: the cracks, the plates, the grain.
         .replace('#include <normal_fragment_maps>', [
@@ -987,7 +1093,7 @@ export function buildGardenTrees (assets: TreeAssets, plantings: GardenPlanting[
           '{',
           '  float bFade = 1.0 - smoothstep(5.0, 14.0, length(vViewPosition));',
           '  if (bFade > 0.0) {',
-          '    float bh = barkH(vWood).x * uBump * bFade;',
+          '    float bh = barkH(vWood, vBarkUv).x * uBump * bFade;',
           '    vec3 bX = dFdx(-vViewPosition); vec3 bY = dFdy(-vViewPosition);',
           '    vec3 bR1 = cross(bY, normal); vec3 bR2 = cross(normal, bX);',
           '    float bDet = dot(bX, bR1) * faceDirection;',
@@ -998,7 +1104,24 @@ export function buildGardenTrees (assets: TreeAssets, plantings: GardenPlanting[
         ].join('\n'))
         // How much of the bonsai's painted bark to wear: the maple's own is smooth, and its relief here is the shader's.
         .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = mix(diffuse * 0.6, diffuseColor.rgb, uTexK);')
-        .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, uRed * (0.45 + 0.9 * dot(diffuseColor.rgb, vec3(0.5))), vRed * 0.85);')
+        // The red pine's upper bark: thin papery flakes, red-orange, peeling off grey; between them and at their curled edges the grey shows.
+        .replace('#include <color_fragment>', [
+          '#include <color_fragment>',
+          '{',
+          '  vec3 fw = vWood * uWS;',
+          '  float fk = woodNoise(vec3(fw.x * 15.0, fw.y * 6.0, fw.z * 15.0)) * 0.7 + woodNoise(fw * 40.0) * 0.3;',
+          '  float paper = smoothstep(0.2, 0.3, fk);',
+          '  float edge = smoothstep(0.3, 0.34, fk) * (1.0 - smoothstep(0.34, 0.42, fk));',
+          '  float lumC = dot(diffuseColor.rgb, vec3(0.5));',
+          '  vec3 redC = uRed * (0.55 + 0.8 * lumC) * (0.82 + 0.36 * woodNoise(fw * 90.0));',
+          // Under the flakes, the bark is grey-brown, not the dark plates of the foot.
+          '  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.4, 0.36, 0.33) * (0.7 + 0.6 * lumC), vRed * 0.7);',
+          '  diffuseColor.rgb = mix(diffuseColor.rgb, redC, vRed * 0.92 * paper);',
+          // A flake's curled edge, paler; where one has just come away the bark under it is a fresher orange.
+          '  diffuseColor.rgb = mix(diffuseColor.rgb, uRed * vec3(1.35, 1.25, 1.1) * (0.6 + 0.6 * lumC), vRed * edge * 0.55);',
+          '  diffuseColor.rgb = mix(diffuseColor.rgb, uRed * vec3(1.25, 1.05, 0.85) * (0.55 + 0.6 * lumC), vRed * smoothstep(0.6, 0.72, fk) * 0.5);',
+          '}'
+        ].join('\n'))
         .replace('#include <emissivemap_fragment>', [
           '#include <emissivemap_fragment>',
           '{',
@@ -1006,13 +1129,16 @@ export function buildGardenTrees (assets: TreeAssets, plantings: GardenPlanting[
           // Dark barks are darkened here, after the bonsai's shader, which reads dark bark as wet and greens it.
           '  diffuseColor.rgb *= uDark;',
           // Pale striations along the young wood (the maple's grey-green, the cherry's bands are across, but read alike at a distance).
-          '  float stri = smoothstep(0.55, 0.85, woodNoise(vec3(vWood.x * 160.0, vWood.y * 7.0, vWood.z * 160.0)));',
+          '  float stri = smoothstep(0.55, 0.85, mix(woodNoise(vec3(vWood.x * 160.0, vWood.y * 7.0, vWood.z * 160.0)), woodNoise(vec3(barkC(vBarkUv, 5.0), vBarkUv.y * 0.7)), uFissUV));',
           '  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.4 + 0.025, stri * uStreak * (1.0 - smoothstep(0.0, 0.5, vMoss)));',
+          // Lenticels: short pale dashes across the smooth bark, a few millimetres long.
+          '  float lent = smoothstep(0.8, 0.86, woodNoise(vec3(barkC(vBarkUv, 3.5), vBarkUv.y * 38.0))) * uFissUV;',
+          '  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.3, 1.24, 1.12) + 0.02, lent * 0.6 * (1.0 - smoothstep(0.0, 0.5, vMoss)));',
           // Lichen: pale grey-green rosettes on the older wood, never on the twigs.
           '  float lich = smoothstep(0.68, 0.74, woodNoise(vWood * 48.0 + 7.0) * 0.65 + woodNoise(vWood * 160.0) * 0.35);',
           '  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.15, 1.22, 1.05) + vec3(0.03, 0.04, 0.02), lich * uLichen * 0.6 * smoothstep(0.2, 0.9, vLeafOcc + vMoss));',
           // Fissures: the bark of the lower trunk split into long ridges and plates, darker in the cracks.
-          '  vec3 bk = barkH(vWood);',
+          '  vec3 bk = barkH(vWood, vBarkUv);',
           '  diffuseColor.rgb *= 1.0 - (0.42 * bk.y - 0.1 * bk.z);',
           // Grey, as old bark is under its weathering: the tint alone leaves it too green.
           '  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.33))), uGrey);',
@@ -1249,6 +1375,7 @@ export function buildGardenTrees (assets: TreeAssets, plantings: GardenPlanting[
       return y === null ? null : (y - p.y) / scale
     }
     propAt = null
+    unitK = 1 / scale
     const gr = grow(p.kind, localLean, r)
     blocked = () => false
     groundAt = () => 0
@@ -1277,10 +1404,18 @@ export function buildGardenTrees (assets: TreeAssets, plantings: GardenPlanting[
     const skin = (root: TNode, bark: BarkId | undefined) => {
       const w = buildWood(root, { origin: v3(0, 0, 0), seed: p.seed, flare: true, bark })
       w.caps.dispose()
+      // The lowest 40 cm of the trunk, in the tree's own units.
+      if (gr.heads) {
+        flareFoot(w.geometry, w.nodes, w.vertNode, root, gr.heads, 1.0 / scale, p.seed)
+        // The maple's bark is the shader's, smooth: no patch of the bonsai's painted bark where a root or limb leaves the trunk.
+        const join = w.geometry.getAttribute('aJoin') as BufferAttribute | undefined
+        if (join) { for (let i = 0; i < join.count; i++) { join.setZ(i, 0) } }
+      }
       const vc = w.geometry.getAttribute('position').count
       const occ = new Float32Array(vc); const red = new Float32Array(vc); const bend = new Float32Array(vc)
       const nl = w.nodes.map(woodLight)
-      const ny = w.nodes.map(n => smooth(gr.redFrom * gr.height, gr.redFrom * gr.height + 0.5, n.pos.y))
+      // The red pine's red is on its trunk and main limbs; the thin wood is grey-brown.
+      const ny = w.nodes.map(n => smooth(gr.redFrom * gr.height, gr.redFrom * gr.height + 0.5, n.pos.y) * smooth(0.06 / scale, 0.14 / scale, n.radius))
       // How freely the wood moves in the wind: the twigs with the leaves, the trunk hardly at all.
       // (Nothing moves at the foot: the surface roots are thin at their ends but lie on the ground.)
       const nb = w.nodes.map(n => n.pos.y < 0.08 ? 0 : Math.max(0.08, 1 - smooth(gr.twig * 2, rootR * 0.6, n.radius)))
@@ -1311,7 +1446,7 @@ export function buildGardenTrees (assets: TreeAssets, plantings: GardenPlanting[
     g.add(hi, lo)
     group.add(g)
     return {
-      p, g, scale, grown: gr, hi, full, mid, lo, leafy, light, outN, leaves: null, shade: null, leafMat: null, fruit: null, litter: null, litterMat: null, u,
+      p, g, scale, grown: gr, hi, full, mid, lo, leafy, light, outN, leaves: null, shade: null, leafMat: null, fruit: null, lying: [], u,
       level: 0 as Lod, dress: null
     }
   })
@@ -1326,9 +1461,8 @@ export function buildGardenTrees (assets: TreeAssets, plantings: GardenPlanting[
       if (x) { b.g.remove(x); x.dispose() }
     }
     if (b.leaves) { b.leaves.geometry.dispose() }
-    if (b.litter) { group.remove(b.litter); b.litter.geometry.dispose(); b.litter.dispose() }
     if (b.shade) { b.g.remove(b.shade); b.shade.dispose() }
-    b.leaves = null; b.shade = null; b.fruit = null; b.litter = null
+    b.leaves = null; b.shade = null; b.fruit = null; b.lying = []
     b.u.uLeafOcc.value = d.spray && d.hold !== 'bloom' && d.spray !== 'twigs' && d.spray !== 'plumTwigs' ? d.fill : 0
     const r = makeRng(b.p.seed * 31 + season.length)
     if (d.spray) {
@@ -1350,6 +1484,7 @@ export function buildGardenTrees (assets: TreeAssets, plantings: GardenPlanting[
         const parent = n.parent ? n.parent.pos : n.pos
         const D = b.outN.get(n) as Vector3
         const lit = b.light.get(n) as number
+        const whorl = (n.id * 2.39996) % TAU
         for (let j = 0; j < d.per; j++) {
           P.copy(n.pos).lerp(parent, d.hold === 'tuft' ? rand(nr, 0, 0.15) : rand(nr, 0, 0.7))
           const sz = d.size * rand(nr, 0.8, 1.15)
@@ -1364,8 +1499,12 @@ export function buildGardenTrees (assets: TreeAssets, plantings: GardenPlanting[
             Y.normalize()
             Z.set(rand(nr, -0.35, 0.35), 1, rand(nr, -0.35, 0.35)).addScaledVector(D, maple ? 0.25 : 0.5)
           } else if (d.hold === 'tuft') {
-            // A brush of needles stands up and out of its cloud.
-            Y.set(rand(nr, -0.25, 0.25), 1, rand(nr, -0.25, 0.25)).addScaledVector(n.dir, 0.3).addScaledVector(D, 0.35).normalize()
+            // A brush of needles stands up and out of its cloud. A shoot's end carries a whorl of them, the first
+            // straight on and the rest turned out round it, each from a little way back along it.
+            const wa = whorl + j * TAU / d.per + rand(nr, -0.4, 0.4)
+            const wk = j === 0 ? rand(nr, 0, 0.15) : rand(nr, 0.35, 0.6)
+            Y.set(rand(nr, -0.2, 0.2) + Math.cos(wa) * wk, 1, rand(nr, -0.2, 0.2) + Math.sin(wa) * wk).addScaledVector(n.dir, 0.3).addScaledVector(D, 0.35).normalize()
+            if (j > 0) { P.x += Math.cos(wa) * sz * 0.12; P.z += Math.sin(wa) * sz * 0.12; P.y -= sz * 0.08 }
             Z.set(rand(nr, -1, 1), 0, rand(nr, -1, 1))
           } else if (d.hold === 'bloom') {
             // Flowers along the wood: the card runs with the shoot and faces out of the crown.
@@ -1458,21 +1597,13 @@ export function buildGardenTrees (assets: TreeAssets, plantings: GardenPlanting[
       b.fruit = mesh
       b.g.add(mesh)
     }
-    // Fallen leaves, in world space under the crown.
+    // Fallen leaves, in world space under the crown: laid with what falls, in one draw for every tree (lieDown).
     if (d.litter && b.p.litter) {
       const L = d.litter
-      const geo = new PlaneGeometry(1, 1)
-      geo.rotateX(-Math.PI / 2)
-      const tex = assets.leafTexture(L.tex)
-      if (!b.litterMat || b.litterMat.map !== tex) {
-        b.litterMat = keep(new MeshStandardMaterial({ map: tex, alphaTest: 0.42, side: DoubleSide, roughness: 0.85 }))
-        b.litterMat.customProgramCacheKey = () => 'gardenLitter'
-      }
-      const mesh = new InstancedMesh(geo, b.litterMat, L.n)
+      const shape: FallShape = L.tex === 'maple' ? 'maple' : L.tex === 'blossom' ? 'petal' : 'oval'
       const pal = L.colors.map(c => new Color(c))
       const reach = b.p.h * 0.42
-      let k = 0
-      for (let i = 0; i < L.n * 3 && k < L.n; i++) {
+      for (let i = 0; i < L.n * 3 && b.lying.length < L.n; i++) {
         // Thickest under the crown, thinning past its edge; a few blown further.
         const a = rand(r, 0, TAU); const rr = reach * Math.pow(r(), 0.7) * (r() < 0.1 ? 1.6 : 1)
         const cx = b.p.x + (b.p.lean ? Math.sin(b.p.lean.to) * b.p.lean.by * b.p.h * 0.5 : 0)
@@ -1481,17 +1612,9 @@ export function buildGardenTrees (assets: TreeAssets, plantings: GardenPlanting[
         const y = b.p.litter(x, z)
         if (y === null) { continue }
         const s = L.tex === 'blossom' ? rand(r, 0.05, 0.08) : rand(r, 0.12, 0.2)
-        Q.setFromAxisAngle(UP, rand(r, 0, TAU))
-        mesh.setMatrixAt(k, M.compose(P.set(x, y + 0.012 + k * 0.00002, z), Q, S3.set(s, 1, s)))
-        mesh.setColorAt(k, C.copy(pal[Math.floor(r() * pal.length)] as Color).multiplyScalar(rand(r, 0.7, 1.0)))
-        k++
+        const yaw = rand(r, 0, TAU)
+        b.lying.push({ at: new Vector3(x, y + 0.012 + b.lying.length * 0.00002, z), yaw, size: s, shape, color: C.copy(pal[Math.floor(r() * pal.length)] as Color).multiplyScalar(rand(r, 0.7, 1.0)).clone() })
       }
-      mesh.count = k
-      mesh.userData.info = 'ochiba'
-      mesh.computeBoundingSphere()
-      mesh.visible = view === 'out'
-      b.litter = mesh
-      group.add(mesh)
     }
   }
 
@@ -1522,6 +1645,8 @@ export function buildGardenTrees (assets: TreeAssets, plantings: GardenPlanting[
     ume: { winter: { shape: 'petal', n: 20, size: 0.055 } }
   }
   let fallKey = ''
+  /** The fallen leaves of every tree that shows, lying in the one draw. */
+  const lieDown = () => { fall.lie(view === 'out' ? built.flatMap(b => b.g.visible ? b.lying : []) : []) }
   const refall = () => {
     const near = built.filter(b => b.level === 0 && b.g.visible && view === 'out' && FALLS[b.p.kind]?.[season])
     const key = season + near.map(b => b.p.seed).join(',')
@@ -1551,6 +1676,7 @@ export function buildGardenTrees (assets: TreeAssets, plantings: GardenPlanting[
   const setSeason = (s: Season) => {
     season = s
     for (const b of built) { dressTree(b); applyLod(b, b.level) }
+    lieDown()
     refall()
     // Last season's paintings that no tree wears now are let go.
     const worn = new Set(built.map(b => b.dress?.spray))
@@ -1568,7 +1694,8 @@ export function buildGardenTrees (assets: TreeAssets, plantings: GardenPlanting[
     setSun (v: number) { uSky.value = 0.05 + 0.95 * v },
     setView (v) {
       view = v
-      for (const b of built) { b.g.visible = v !== 'room' || !!b.p.south; if (b.litter) { b.litter.visible = v === 'out' } }
+      for (const b of built) { b.g.visible = v !== 'room' || !!b.p.south }
+      lieDown()
       fall.mesh.visible = v === 'out' && fall.mesh.count > 0
       for (const x of props) { x.m.visible = v !== 'room' || !!x.p.south }
     },
@@ -1597,8 +1724,8 @@ export function buildGardenTrees (assets: TreeAssets, plantings: GardenPlanting[
     },
     dispose () {
       for (const b of built) {
-        for (const x of [b.leaves, b.fruit, b.litter]) { x?.dispose() }
-        b.leaves?.geometry.dispose(); b.litter?.geometry.dispose(); b.shade?.dispose(); b.leafMat?.dispose()
+        for (const x of [b.leaves, b.fruit]) { x?.dispose() }
+        b.leaves?.geometry.dispose(); b.shade?.dispose(); b.leafMat?.dispose()
       }
       fall.dispose()
       for (const d of disposables) { d.dispose() }

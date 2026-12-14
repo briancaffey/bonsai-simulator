@@ -200,37 +200,42 @@ function paintMaple (cv: Canvas, r: Rng, aspect: number) {
 
 /**
  * Pine (Pinus thunbergii, P. densiflora): needles in pairs, 8-15 cm (black)
- * or 7-12 (red), stiff and a little twisted, crowded on the last year or two
- * of a shoot and pointing forward and up, so a shoot's end is a brush with a
- * pale bud (in spring a candle) at its centre; bare brown wood behind.
+ * or 7-12 (red), stiff, straight and fine, crowded on the last part of a
+ * shoot and pointing forward and up, so a shoot's end is a brush: hundreds of
+ * thin straight lines radiating from the shoot, dense and dark where they
+ * leave it, separate at their ends with sky between them; a pale bud (in
+ * spring a candle) at the tip; bare dark wood behind.
  */
 function paintPine (cv: Canvas, r: Rng, aspect: number) {
-  twig(cv, [[0, 0, 0.02], [0.004, 0.3, 0.017], [0, 0.5, 0.014]], aspect, r)
-  // The candle: the new shoot rising from the tip, pale.
-  twig(cv, [[0, 0.48, 0.017], [0.002, 0.62, 0.013], [0, 0.68, 0.006]], aspect, r, 0.5)
-  for (let i = 0; i < 300; i++) {
-    // Each fascicle leaves the last part of the shoot; its pair of needles spreads out all round, most forward and up,
-    // the older ones lower down splaying wide, so the shoot's end is a brush, not a fan.
-    const t = Math.pow(r(), 0.7)
-    const by = 0.16 + t * 0.36
+  // The shoot: dark, under the needles, its tip just showing.
+  twig(cv, [[0, 0, 0.015], [0.003, 0.17, 0.012], [0, 0.33, 0.009]], aspect, r)
+  const half = aspect / 2 - 0.012
+  for (let i = 0; i < 75; i++) {
+    // A fascicle anywhere along the shoot's needled part; its pair of needles leaves it forward and out, the
+    // lowest splaying widest, those near the tip close along the shoot.
+    const t = r()
+    const by = 0.03 + t * 0.3
     const side = r() < 0.5 ? -1 : 1
-    const a = side * Math.pow(r(), 0.8) * (2.1 - t * 1.4)
-    const len = rand(r, 0.3, 0.44) * (1 - 0.3 * Math.abs(a) / 2.1)
+    const a = side * (0.06 + Math.pow(r(), 0.8) * (1.2 - 0.6 * t))
+    let len = rand(r, 0.5, 0.66) * (1 - 0.2 * t)
+    // Kept inside the card.
+    len = Math.min(len, half / Math.max(0.05, Math.abs(Math.sin(a))), (0.985 - by) / Math.max(0.05, Math.cos(a)))
+    const tone = rand(r, 0.72, 1)
     const nid = r()
-    const bend = rand(r, -0.2, 0.2) - a * 0.08
-    const tone = rand(r, 0.7, 1) * (0.8 + 0.2 * t)
     for (let k = 0; k < 2; k++) {
-      const a2 = a + (k ? 1 : -1) * rand(r, 0.02, 0.09)
-      let px = 0; let py = by
-      for (let s = 1; s <= 4; s++) {
-        const f = s / 4
-        const aa = a2 + bend * f
-        const qx = Math.sin(aa) * len * f; const qy = by + Math.cos(aa) * len * f
-        needle(cv, [px, py, 0.0032 * (1 - (f - 0.25) * 0.7)], [qx, qy, 0.0032 * (1 - f * 0.7)], aspect, nid, tone)
+      // Straight: a needle hardly bends. Dark where it leaves the shoot, in the brush's shade, lit toward its point.
+      const a2 = a + (k ? 1 : -1) * rand(r, 0.012, 0.045)
+      let px = Math.sin(a2) * 0.008; let py = by
+      for (let s = 1; s <= 3; s++) {
+        const f = s / 3
+        const qx = Math.sin(a2) * len * f; const qy = by + Math.cos(a2) * len * f
+        needle(cv, [px, py, 0.0026 * (1 - (f - 1 / 3) * 0.6)], [qx, qy, 0.0026 * (1 - f * 0.6)], aspect, nid, tone * (0.3 + 0.7 * f))
         px = qx; py = qy
       }
     }
   }
+  // The bud at the shoot's tip, among the needles' bases (in spring the shader makes it the pale candle).
+  bud(cv, 0.002, 0.33, 0.007, aspect)
 }
 
 function needle (cv: Canvas, a: [number, number, number], b: [number, number, number], aspect: number, id: number, tone: number) {
@@ -627,21 +632,23 @@ export function sprayGeometry (aspect: number, fold: number, droop: number, cros
 
 /**
  * A pine's tuft: the needles of one shoot's end, spreading from it like a
- * shaving brush. Four cards crossed about the shoot, each wearing the painted
- * brush and leaning a little out, and two more splayed wider, so from the
- * side it is a brush whose edge breaks into separate points against the sky,
- * and from below its cards are edge-on and the shoot and its branch show.
+ * shaving brush. Three cards crossed about the shoot, each wearing the painted
+ * brush, and three more leaning out between them, so from any side it is a
+ * brush whose edge breaks into separate needles against the sky, and from
+ * below the shoot and its branch show through.
  * Normals face out of the tuft.
  */
+const TAU3 = Math.PI * 2 / 3
+
 export function tuftGeometry (aspect: number): BufferGeometry {
   const pos: number[] = []; const nor: number[] = []; const uv: number[] = []; const idx: number[] = []
   const card = (turn: number, lean: number, w: number, h: number) => {
     const base = pos.length / 3
     const c = Math.cos(turn); const s = Math.sin(turn)
     const cl = Math.cos(lean); const sl = Math.sin(lean)
-    for (const y of [0, 0.5, 1]) {
+    for (const y of [0, 1]) {
       for (const x of [-0.5, 0.5]) {
-        // In the card's own frame: x across, y along, bent a little outward toward the tip.
+        // In the card's own frame: x across, y along, leaning a little further out at the tip.
         const px = x * aspect * w; const py = y * h; const pz = 0.08 * y * y
         // Lean the card out (about its own x axis), then turn it about the shoot.
         const ly = py * cl - pz * sl; const lz = py * sl + pz * cl
@@ -652,13 +659,11 @@ export function tuftGeometry (aspect: number): BufferGeometry {
         uv.push(x + 0.5, y)
       }
     }
-    for (let j = 0; j < 2; j++) {
-      const a = base + j * 2
-      idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2)
-    }
+    idx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2)
   }
-  for (let k = 0; k < 4; k++) { card(k * Math.PI / 4, 0.15 * (k % 2 ? 1 : -1), 1, 1) }
-  for (let k = 0; k < 2; k++) { card(k * Math.PI + 0.4, 0.75, 0.9, 0.8) }
+  // Three upright, a third of a turn apart (each shows the brush both ways), and three leaning out between them.
+  for (let k = 0; k < 3; k++) { card(k * Math.PI / 3, 0.08 * (k - 1), 1, 1) }
+  for (let k = 0; k < 3; k++) { card(k * TAU3 + Math.PI / 6, 0.6, 0.85, 0.85) }
   const g = new BufferGeometry()
   g.setAttribute('position', new Float32BufferAttribute(pos, 3))
   g.setAttribute('normal', new Float32BufferAttribute(nor, 3))

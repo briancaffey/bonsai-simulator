@@ -14,6 +14,7 @@ briancaffey.github.io.
   themselves on CI. The flags that reach the card on each system are in
   `scripts/chrome.mjs`; what is true of the desktop is in `docs/A2.md`.
 - `npm run check` runs lint, build and tests in turn. All must pass.
+- `npm run measure` (after `npm run build`, on the desktop) measures frame time, draw calls and triangles at fixed viewpoints: `docs/MEASURE.md`.
 - Tests run one at a time on purpose: several WebGL pages at once starve
   each other and time out.
 

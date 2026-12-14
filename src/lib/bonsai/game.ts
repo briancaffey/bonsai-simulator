@@ -322,6 +322,8 @@ export class BonsaiGame {
   private bending: { spec: Specimen, node: TNode, grab: Vector3, plane: Plane, total: number, drawn: number } | null = null
   /** On foot: where the walker stands, where they look, and which way they are moving. */
   private feet = { x: 0.2, z: 2.9, yaw: 0, pitch: -0.12, fwd: 0, side: 0, y: FLOOR, eye: EYE, vx: 0, vz: 0 }
+  /** Which way the feet were last turned to get round something: -1, 0 or 1. */
+  private steer = 0
   /** The hand is empty: the tool in use lies in the roll and nothing can be cut. */
   private empty = false
   private looking: { x: number, y: number } | null = null
@@ -3006,6 +3008,43 @@ export class BonsaiGame {
     if (kind === 'gate') { this.audio.gate(opening) } else if (kind === 'shoji' || kind === 'fusuma') { this.audio.screen(kind, opening) } else { this.audio.door(kind, opening) }
   }
 
+  /**
+   * As much of a step (dx, dz) as the feet can take. Blocked, they go along a
+   * wall by the part of the step that runs with it, or are turned off the
+   * step a little at a time (up to 80 degrees, with the step shortened to
+   * what is left of it in the way wanted) until they are clear: so the round
+   * end of a jamb, a post or a stone steers the walker past it rather than
+   * stopping him dead. Each place tried is checked whole, so nothing is ever
+   * passed through, a shut screen included.
+   */
+  private slide (dx: number, dz: number, from: number): [number, number] {
+    const f = this.feet
+    if (this.clear(f.x + dx, f.z + dz, from)) { return [dx, dz] }
+    const len2 = dx * dx + dz * dz
+    // Each way to try with how much of the step it keeps; along the axes first, as most walls run.
+    const ways: Array<{ x: number, z: number, gain: number, side: number }> = [
+      { x: dx, z: 0, gain: dx * dx / len2, side: 0 },
+      { x: 0, z: dz, gain: dz * dz / len2, side: 0 }
+    ]
+    for (let deg = 8; deg <= 80; deg += 8) {
+      const a = deg * Math.PI / 180; const c = Math.cos(a); const s = Math.sin(a)
+      for (const side of [-1, 1]) {
+        ways.push({ x: (dx * c - dz * s * side) * c, z: (dz * c + dx * s * side) * c, gain: c * c, side })
+      }
+    }
+    // The way turned to last is kept to when it does about as well, so the eye does not dither at a post.
+    const score = (w: { gain: number, side: number }) => w.gain + (w.side !== 0 && w.side === this.steer ? 0.03 : 0)
+    ways.sort((a, b) => score(b) - score(a))
+    for (const w of ways) {
+      if (w.gain < 0.02) { break }
+      if (this.clear(f.x + w.x, f.z + w.z, from)) {
+        if (w.side) { this.steer = w.side }
+        return [w.x, w.z]
+      }
+    }
+    return [0, 0]
+  }
+
   private stepWalk (dt: number) {
     const f = this.feet
     const kneel = this.state.kneel
@@ -3029,9 +3068,10 @@ export class BonsaiGame {
     const from = under?.y ?? f.y
     if (f.vx || f.vz) {
       const dx = f.vx * dt; const dz = f.vz * dt
-      // Slide along whatever is in the way.
-      if (this.clear(f.x + dx, f.z, from)) { f.x += dx } else { f.vx = 0 }
-      if (this.clear(f.x, f.z + dz, from)) { f.z += dz } else { f.vz = 0 }
+      // Slide along whatever is in the way, or round it; what the way does not allow is not walked.
+      const [mx, mz] = this.slide(dx, dz, from)
+      f.x += mx; f.z += mz
+      if (mx !== dx || mz !== dz) { f.vx = mx / dt; f.vz = mz / dt }
       // A footstep each stride, of whatever is underfoot.
       const pace = Math.hypot(f.vx, f.vz)
       this.stepGone += pace * dt

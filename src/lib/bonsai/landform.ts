@@ -123,7 +123,8 @@ export function along (l: Line, s: number): { x: number, z: number, dx: number, 
 
 /** The road's centre line, past both edges of the land. A car and a truck will drive on it. */
 export const ROAD = spline([
-  [66, -100], [58, -82], [49, -63], [39.5, -44], [33.2, -27], [30.9, -10], [30.7, 6], [30.5, 22], [29.9, 40], [29.2, 58], [28.7, 76], [28.6, 96], [28.7, 106]
+  [98, -77], [84, -74], [71, -70], [59, -65], [48, -57], [39.5, -44], [33.2, -27], [30.9, -10], [30.7, 6], [30.5, 22], [29.9, 40], [30.4, 54],
+  [32.6, 65], [37.5, 75], [45, 83.5], [55, 90], [67, 95], [80, 99], [95, 103]
 ], 1.5)
 /** Its width, kerb to kerb: 4 m, one lane with room to pass. */
 export const ROAD_WIDTH = 10
@@ -147,7 +148,7 @@ export function wallHeight (s: number): number {
 /** Where the gutter runs: along the house and the yard, on the south side. [from, to] along the road. */
 export const GUTTER: [number, number] = [nearest(ROAD, 30, -47).s, nearest(ROAD, 30, 24.5).s]
 /** Where the guard rail runs, on the valley side above the paddies. */
-export const RAIL: [number, number] = [nearest(ROAD, 30, 26).s, nearest(ROAD, 30, 96).s]
+export const RAIL: [number, number] = [nearest(ROAD, 30, 26).s, nearest(ROAD, 36, 73).s]
 
 // ---------------------------------------------------------------- the paddies
 // Three terraces stepping down westward toward the stream, each a level field
@@ -197,11 +198,11 @@ function floorAt (x: number, z: number): number {
 // It comes out of a pipe under the road west of the terraces and runs south,
 // in its own little ravine, to the land's south edge.
 export const STREAM = spline([
-  [25.2, 71.6], [19, 72.2], [9, 73.4], [-4, 72.6], [-17, 73.6], [-30, 75.6], [-44, 76.4], [-58, 75.2], [-72, 77.6], [-96, 79.4]
+  [28, 72.4], [22, 72.6], [14, 73.2], [9, 73.4], [-4, 72.6], [-17, 73.6], [-30, 75.6], [-44, 76.4], [-58, 75.2], [-72, 77.6], [-96, 79.4]
 ], 1.5)
 /** The bed: just under the pipe's mouth at the top, falling to the edge. */
 export function bedAt (s: number): number {
-  return roadY(nearest(ROAD, 25.2, 71.6).s) - 1.75 - 3.8 * (s / STREAM.total)
+  return roadY(nearest(ROAD, 28, 72.4).s) - 1.75 - 3.8 * (s / STREAM.total)
 }
 /** The stream's own valley: a narrow bed, then banks that steepen. */
 const banks = (d: number) => 0.22 * Math.max(0, d - 1.0) + 0.016 * d * d

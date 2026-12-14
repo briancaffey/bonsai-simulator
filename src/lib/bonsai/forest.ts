@@ -301,15 +301,18 @@ function drawAtlas (seed: number): Uint8Array {
       }
     }
   })
-  // Sasa: broad leaves on short stems, margins that whiten in winter (blue).
+  // Sasa: broad leaves on short stems, margins that whiten in winter (blue); the stems in a low dome, so the
+  // card reads as a ragged cluster of leaves rising from the ground, never as its square.
   cell(CELL.sasa, (x, r) => {
-    for (let k = 0; k < 9; k++) {
-      const x0 = rand(r, 30, 226); const top = rand(r, 30, 120)
+    for (let k = 0; k < 14; k++) {
+      const u = rand(r, -1, 1); const x0 = 128 + u * 92
+      const dome = Math.sqrt(Math.max(0, 1 - u * u))
+      const top = 254 - (60 + 130 * dome) * rand(r, 0.65, 1)
       stroke(x, 0.4, 0, 0.3, 2.2); x.beginPath(); x.moveTo(x0, 254); x.lineTo(x0 + rand(r, -10, 10), top); x.stroke()
-      const n = 3 + Math.floor(r() * 3)
+      const n = 2 + Math.floor(r() * 3)
       for (let j = 0; j < n; j++) {
-        const a = -Math.PI / 2 + (j - (n - 1) / 2) * 0.8 + rand(r, -0.25, 0.25)
-        const len = rand(r, 70, 100); const wd = rand(r, 22, 30)
+        const a = -Math.PI / 2 + u * 0.5 + (j - (n - 1) / 2) * 0.9 + rand(r, -0.3, 0.3)
+        const len = rand(r, 44, 70) * (0.7 + 0.3 * dome); const wd = len * rand(r, 0.26, 0.32)
         fill(x, 0.4, 0, 1); leaf(x, x0, top, len, wd, a, 0, 0.5)
         fill(x, 0.3 + 0.5 * r(), 0, 0.2); leaf(x, x0, top, len * 0.96, wd * 0.72, a, 0, 0.5)
       }
@@ -895,9 +898,10 @@ function mound (seed: number, cell: number, part: number, n: number, spread: num
   const r = makeRng(seed)
   for (let i = 0; i < n; i++) {
     const a = rand(r, 0, TAU); const d = Math.sqrt(r()) * spread
-    const y = size * 0.9 + rand(r, 0, 1 - size * 1.8) * (1 - d / spread * 0.6)
+    // The lowest clumps sit into the ground, and the foot of the mound is in its own shade.
+    const y = size * 0.7 + rand(r, 0, 1 - size * 1.7) * (1 - d / spread * 0.6)
     const c = V(Math.cos(a) * d, y, Math.sin(a) * d)
-    s.clump(c, size * rand(r, 0.8, 1.2), crownN(Math.cos(a) * d / spread, Math.sin(a) * d / spread, 0.9), cell, part, clamp(y), 0.25 * (1 - d / spread), rand(r, 0, TAU), 2, 0.3)
+    s.clump(c, size * rand(r, 0.8, 1.2), crownN(Math.cos(a) * d / spread, Math.sin(a) * d / spread, 0.9), cell, part, clamp(y), clamp(0.25 * (1 - d / spread) + 0.45 * (1 - y / 0.6)), rand(r, 0, TAU), 2, 0.3)
   }
   return s.geometry()
 }
@@ -923,8 +927,10 @@ function tuft (cell: number, part: number, k: number, lie = 0, w = 0.5): BufferG
     const across = V(Math.cos(a) * w, 0, Math.sin(a) * w)
     const nrm = V(-Math.sin(a), 0, Math.cos(a))
     const up = V(0, Math.cos(lie) * 0.5, 0).addScaledVector(nrm, Math.sin(lie) * 0.5 * (j % 2 ? 1 : -1))
-    const c = up.clone()
-    s.v(c.clone().sub(across).sub(up), V(0, 1, 0), 0, 0, cell, part, 0, 0); s.v(c.clone().add(across).sub(up), V(0, 1, 0), 1, 0, cell, part, 0, 0)
+    // Set a little into the ground, so it stands on a slope rather than over it; dark at its foot.
+    const c = up.clone().setY(up.y - 0.06)
+    const foot = lie > 0.5 ? 0.15 : 0.7
+    s.v(c.clone().sub(across).sub(up), V(0, 1, 0), 0, 0, cell, part, 0, foot); s.v(c.clone().add(across).sub(up), V(0, 1, 0), 1, 0, cell, part, 0, foot)
     s.v(c.clone().add(across).add(up), V(0, 1, 0), 1, 1, cell, part, 1, 0); s.v(c.clone().sub(across).add(up), V(0, 1, 0), 0, 1, cell, part, 1, 0)
     const i = s.n - 4
     s.idx.push(i, i + 1, i + 2, i, i + 2, i + 3)
@@ -1006,8 +1012,15 @@ function broadleafNear (seed: number, sp: Habit): BufferGeometry {
     const path = [from.clone()]; const radii = [rad]
     const d = dir0.clone()
     const tip = order === 3 ? rad * 0.3 : rad * 0.55
+    // Wood grows in elbows, not straight: where a bud died the limb turned to the next, two or three times along a limb.
+    const elbows = new Set<number>()
+    for (let k = order === 0 ? 1 : order === 3 ? 1 : 3; k > 0; k--) { elbows.add(1 + Math.floor(r() * segs)) }
     for (let i = 1; i <= segs; i++) {
       d.x += rand(r, -0.16, 0.16); d.z += rand(r, -0.16, 0.16); d.y += rand(r, -0.08, 0.08)
+      if (elbows.has(i)) {
+        const k = order === 0 ? 0.16 : rand(r, 0.35, 0.6)
+        d.x += rand(r, -1, 1) * k; d.z += rand(r, -1, 1) * k; d.y += rand(r, -0.5, 0.6) * k
+      }
       if (order === 0) { d.y += 0.3 } else if (order === 1) { d.y += sp.rise * 0.18 } else { d.y -= sp.droop * 0.22 }
       d.normalize()
       path.push((path[i - 1] as Vector3).clone().addScaledVector(d, len / segs))

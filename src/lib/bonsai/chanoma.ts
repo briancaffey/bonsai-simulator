@@ -1,38 +1,60 @@
-// The living room (茶の間), through the painted fusuma: six mats, a round
-// low table, a long wooden brazier with an iron kettle on it, a tea chest
-// against the north wall, a low board where one tree can be shown, closets
-// behind plain fusuma, and shoji onto the west veranda. Someone has been
-// sitting here: the cushion is pressed down, the tea in the cup is still
-// warm, the paper is open where it was being read, the glasses are on it.
+// The living room (茶の間), through the painted fusuma: six mats and the
+// sunken hearth let into them where a half mat would be (irori.ts), a round
+// low table by the veranda with the lamp over it, a tea chest of drawers
+// with iron fittings in the corner, a porcelain brazier by the go board, a
+// low board where one tree can be shown, closets behind plain fusuma, and
+// shoji onto the west veranda. Someone has been sitting here: the cushion
+// at the table is pressed down, the tea in the cup is still warm, the paper
+// is open where it was being read, the glasses are on it; the kettle on the
+// hook murmurs over the coals.
 //
-// Made of the room's own timber, plaster, mats and paper (`HouseKit`).
+// What such a room is, from photographs of farmhouse living rooms of the
+// 1970s and 80s: the hearth in the mats with its kettle on the hook, the
+// beam over it brown-black with smoke; the round folding table (ちゃぶ台)
+// with a pendant lamp over it, a paper or frosted shade on a cord with a
+// pull-string; a pendulum clock on the post between the doors and the
+// day-by-day calendar under it; the tea chest (茶箪笥) of keyaki with its
+// iron drawer pulls; flat cushions, sat thin. The frame is the bonsai room's
+// (roomsFrame.ts): the same posts, grooved sills and lintels, head rail,
+// earth plaster set back and boarded ceiling, so the doorway shows no seam.
 
 import {
-  Group, Mesh, PlaneGeometry, CylinderGeometry, TorusGeometry, SphereGeometry, CircleGeometry,
-  MeshStandardMaterial, MeshPhysicalMaterial, MeshBasicMaterial, PointsMaterial, Points, BufferGeometry, Float32BufferAttribute,
-  Color, Vector2, Vector3, Matrix4, DoubleSide, CatmullRomCurve3, AdditiveBlending,
+  Group, Mesh, PlaneGeometry, CylinderGeometry, TorusGeometry, CircleGeometry,
+  MeshStandardMaterial, MeshPhysicalMaterial, PointsMaterial, Points, BufferGeometry, Float32BufferAttribute,
+  Color, Vector2, Vector3, DoubleSide,
   type Material, type Object3D
 } from 'three'
-import { makeRng, rand, lerp } from './rng'
+import { makeRng, rand, lerp, smooth } from './rng'
 import { canvas, tex } from './textures'
 import { clothSurface } from './roomTextures'
-import { woodBox, merge, at, uvMap, tube, lathe, teacup, kyusu, type Part, type WoodOpts } from './roomParts'
+import { merge, at, uvMap, tube, lathe, kyusu, tint, type Part } from './roomParts'
+import { eased } from './roomFabric'
+import { surface } from './surfaces'
 import { FLOOR, CEIL, BEAM, type HouseKit } from './room'
 import { SlidingDoor, type DoorPlan } from './doors'
 import { buildWarmth, GOBAN } from './chanomaWarmth'
+import { buildIrori } from './irori'
+import { RoomFrame, Shades, houseStuff, KH } from './roomsFrame'
 
 export const CHANOMA = { x0: 5, x1: 12.5, z0: -5, z1: 5 }
 const X0 = CHANOMA.x0; const X1 = CHANOMA.x1; const Z0 = CHANOMA.z0; const Z1 = CHANOMA.z1
 const XM = (X0 + X1) / 2
 const SH = BEAM - FLOOR
-const H = CEIL - FLOOR
+
+/** The inner faces of the posts: south (the bonsai room's posts), north, east, west. */
+const SF = 5.04; const NF = 12.31; const EF = -4.74; const WF = 4.76
+/** The plaster, a centimetre and more behind them. */
+const SP = 5.07; const NP = 12.34; const EP = -4.77; const WP = 4.79
 
 /** Where the things in the room stand. */
-const TABLE_AT = { x: 8.25, z: -0.55, r: 1.12, top: FLOOR + 0.78 }
-const BRAZIER = { x: 10.3, z: 1.05, len: 2.2, depth: 1.05, h: 0.86 }
-const CHEST = { x: 11.98, z: -3.74, w: 1.96, d: 0.92, h: 2.55 }
+export const HEARTH = { x: 8.75, z: -1.25, size: 2.46 }
+const TABLE_AT = { x: 9.45, z: 2.6, r: 1.12, top: FLOOR + 0.78 }
+const HIBACHI = { x: 7.62, z: 4.15, r: 0.36 }
+const CHEST = { x: 11.85, z: -3.74, w: 1.96, d: 0.88, h: 2.45 }
 /** The board where one tree is shown (地板): its middle, size and thickness. */
 export const BOARD = { x: 6.85, z: -4.32, w: 2.1, d: 0.82, h: 0.1 }
+/** The closets: from the post at x = CLOSET to the north wall. */
+const CLOSET = 7.95
 
 /** The shoji onto the west veranda: four panels between the corner posts, the middle two sliding. */
 const SW = 1.8
@@ -45,10 +67,11 @@ export const CHANOMA_DOORS: DoorPlan[] = [
 /** What a walker goes round. */
 export const CHANOMA_SOLIDS = [
   { x: TABLE_AT.x, z: TABLE_AT.z, r: TABLE_AT.r },
-  { x0: BRAZIER.x - BRAZIER.depth / 2, x1: BRAZIER.x + BRAZIER.depth / 2, z0: BRAZIER.z - BRAZIER.len / 2, z1: BRAZIER.z + BRAZIER.len / 2 },
+  { x0: HEARTH.x - HEARTH.size / 2, x1: HEARTH.x + HEARTH.size / 2, z0: HEARTH.z - HEARTH.size / 2, z1: HEARTH.z + HEARTH.size / 2 },
   { x0: CHEST.x - CHEST.d / 2, x1: X1, z0: CHEST.z - CHEST.w / 2, z1: CHEST.z + CHEST.w / 2 },
   { x0: BOARD.x - BOARD.w / 2, x1: BOARD.x + BOARD.w / 2, z0: Z0, z1: BOARD.z + BOARD.d / 2 },
-  { x: GOBAN.x, z: GOBAN.z, r: 0.62 }
+  { x: GOBAN.x, z: GOBAN.z, r: 0.62 },
+  { x: HIBACHI.x, z: HIBACHI.z, r: HIBACHI.r }
 ]
 
 export interface Chanoma {
@@ -65,20 +88,17 @@ function newspaperTexture (seed: number) {
   const { c, ctx } = canvas(W, Ht)
   const r = makeRng(seed)
   ctx.fillStyle = '#e9e3d2'; ctx.fillRect(0, 0, W, Ht)
-  // Paper yellows at the edges.
   const edge = ctx.createRadialGradient(W / 2, Ht / 2, Ht * 0.3, W / 2, Ht / 2, W * 0.62)
   edge.addColorStop(0, 'rgba(0,0,0,0)'); edge.addColorStop(1, 'rgba(120,90,40,0.16)')
   ctx.fillStyle = edge; ctx.fillRect(0, 0, W, Ht)
   for (const page of [0, 1]) {
     const x0 = page * W / 2 + 26; const x1 = (page + 1) * W / 2 - 26
-    // Japanese type runs top to bottom, the columns right to left; the page is set in bands.
     const bands = [[24, 170], [182, 330], [342, 488]] as const
     bands.forEach(([y0, y1], b) => {
       const photo = page === 0 && b === 0
       const head = (page === 1 && b === 0) || r() < 0.3
       let x = x1
       if (head) {
-        // A headline: a few heavy characters in a column of their own.
         ctx.fillStyle = 'rgba(28,24,20,0.85)'
         for (let k = 0; k < 4 + Math.floor(r() * 3); k++) { ctx.fillRect(x - 22, y0 + 4 + k * 24, 18, 18 - (r() < 0.3 ? 6 : 0)) }
         x -= 34
@@ -105,7 +125,6 @@ function newspaperTexture (seed: number) {
       ctx.fillStyle = 'rgba(40,36,30,0.5)'; ctx.fillRect(x0, y1 + 5, x1 - x0, 1.5)
     })
   }
-  // The fold down the middle.
   const fold = ctx.createLinearGradient(W / 2 - 14, 0, W / 2 + 14, 0)
   fold.addColorStop(0, 'rgba(0,0,0,0)'); fold.addColorStop(0.5, 'rgba(60,40,20,0.22)'); fold.addColorStop(1, 'rgba(0,0,0,0)')
   ctx.fillStyle = fold; ctx.fillRect(W / 2 - 14, 0, 28, Ht)
@@ -122,14 +141,26 @@ function puffTexture () {
   return tex(c, { repeat: false })
 }
 
-/**
- * Build the living room. `wall` is the group of the shoji onto the veranda
- * (shown from either side), the rest goes in the returned group.
- */
+/** The furniture's wood: keyaki, oiled and rubbed, each piece its own (vertex colour for the kind of wood and what hands did). */
+export function furnitureWood (kit: HouseKit) {
+  const m = surface('cypressNew', { seed: kit.seed + 1201, age: 0.6, variation: 'attribute', tint: '#a8805e', grey: 0.3, matte: 0.35 })
+  m.vertexColors = true
+  return m
+}
+
+/** Glazed ware, white, its colour in the vertex colour: cups, a caddy, porcelain. */
+export function glazeWare (kit: HouseKit) {
+  return kit.keep(new MeshPhysicalMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.22, clearcoat: 0.7, clearcoatRoughness: 0.15, map: kit.speckle.map }))
+}
+
 export function buildChanoma (kit: HouseKit): Chanoma {
   const g = new Group()
   const { keep } = kit
   const r = makeRng(kit.seed + 200)
+  const stuff = houseStuff(kit)
+  const wood = furnitureWood(kit)
+  const ware = glazeWare(kit)
+  const shades = new Shades()
 
   const part = (info: string, parent: Object3D = g) => { const x = new Group(); x.userData.info = info; parent.add(x); return x }
   const add = (parent: Object3D, geo: BufferGeometry, mat: Material, x = 0, y = 0, z = 0, o: { cast?: boolean, receive?: boolean, ry?: number, rx?: number, rz?: number } = {}) => {
@@ -140,110 +171,109 @@ export function buildChanoma (kit: HouseKit): Chanoma {
     return m
   }
   const ghost = <T extends Object3D>(m: T): T => { m.raycast = () => {}; return m }
-  const batch = () => {
-    const parts: Part[] = []
-    return {
-      put (geo: BufferGeometry, m?: Matrix4) { parts.push({ geo, m }) },
-      box (w: number, h: number, d: number, x: number, y: number, z: number, o: WoodOpts & { ry?: number, rx?: number, rz?: number } = {}) {
-        parts.push({ geo: woodBox(w, h, d, { off: r(), ...o }), m: at(x, y, z, o.ry, o.rx, o.rz) })
-      },
-      get empty () { return parts.length === 0 },
-      build (parent: Object3D, mat: Material, o: { cast?: boolean, receive?: boolean } = {}) { return add(parent, merge(parts), mat, 0, 0, 0, o) }
-    }
-  }
-  const shadeGeo = keep(new PlaneGeometry(1, 1))
-  const shade = (x: number, y: number, z: number, w: number, d: number, strength = 0.6, shape: 'rect' | 'round' = 'rect', ry = 0, parent: Object3D = g) => {
-    const m = ghost(new Mesh(shadeGeo, kit.shade(shape, strength)))
-    m.position.set(x, y, z); m.rotation.set(-Math.PI / 2, 0, ry); m.scale.set(w, d, 1)
-    m.renderOrder = 1
-    parent.add(m)
-    return m
-  }
+  /** A coloured piece: geometry with every vertex the given colour (for merged things of one material). */
+  const hue = (geo: BufferGeometry, c: [number, number, number] | ((p: Vector3) => [number, number, number])) => tint(geo, typeof c === 'function' ? c : () => c)
 
-  // Keyaki for the furniture: the post timber, oiled and polished warmer.
-  const keyaki = keep(new MeshPhysicalMaterial({
-    map: kit.woods.post.map, normalMap: kit.woods.post.normalMap, normalScale: new Vector2(0.4, 0.4), color: '#ffcfa8', roughness: 0.42, clearcoat: 0.35, clearcoatRoughness: 0.35
-  }))
-  const iron = keep(new MeshStandardMaterial({ color: '#2b2724', roughness: 0.62, metalness: 0.55, normalMap: kit.speckle.normalMap, normalScale: new Vector2(1.6, 1.6) }))
-  const brass = keep(new MeshStandardMaterial({ color: '#8a6a34', roughness: 0.35, metalness: 0.9 }))
+  // ------------------------------------------------------------ the frame
+  // Smoke from the hearth has browned the ceiling and the beam over it, darkest straight above, and greyed the frieze a little everywhere.
+  const smoke = (p: Vector3) => {
+    const d2 = (p.x - HEARTH.x) ** 2 + (p.z - HEARTH.z) ** 2 * 0.7
+    const up = smooth(BEAM - 0.8, CEIL, p.y)
+    const k = 1 - up * (0.62 * Math.exp(-d2 / 1.6) + 0.1)
+    return [k, k * 0.97, k * 0.92] as [number, number, number]
+  }
+  const F = new RoomFrame(kit.seed + 210, { tone: smoke })
+  // Mats: five and a half, laid so no four corners meet, round the hearth's half mat.
+  for (const [x0, x1, z0, z1] of [[5, 10, -5, -2.5], [10, 12.5, -5, 0], [5, 7.5, -2.5, 2.5], [7.5, 12.5, 0, 2.5], [5, 10, 2.5, 5], [10, 12.5, 2.5, 5]] as const) {
+    F.mat(x0, x1, z0, z1, (p) => { const sun = Math.exp(-(Z1 - p.z) / 3); return [1 + 0.05 * sun, 1 + 0.01 * sun, 1 - 0.08 * sun] })
+  }
+  // A path worn into the mats from the kitchen door to the hearth.
+  stuff.rush.surface.wear(3, [12.3, 1.3], [10.4, -0.6], 0.7)
 
-  // ------------------------------------------------------------ floor
-  // Six mats, laid so that no four corners meet (祝儀敷き).
-  const floor = part('chanoma')
-  const t = kit.tatami()
-  const mats: Part[] = []; const edges: Part[] = []
-  for (const [x0, x1, z0, z1] of [[5, 10, -5, -2.5], [10, 12.5, -5, 0], [5, 7.5, -2.5, 2.5], [7.5, 10, -2.5, 2.5], [10, 12.5, 0, 5], [5, 10, 2.5, 5]] as const) {
-    const along = x1 - x0 > z1 - z0
-    const m = at((x0 + x1) / 2, FLOOR, (z0 + z1) / 2, along ? 0 : Math.PI / 2)
-    mats.push({ geo: t.mat.clone(), m }); edges.push({ geo: t.heri.clone(), m })
-  }
-  t.mat.dispose(); t.heri.dispose()
-  add(floor, merge(mats), kit.mat)
-  add(floor, merge(edges), kit.heri)
+  // Posts: the north corners and the closet's; the south corners are the bonsai room's.
+  const H = CEIL - FLOOR
+  F.post(NF + 0.13, EF - 0.13, FLOOR, H)
+  F.post(CLOSET, EF - 0.13, FLOOR, H)
+  // On the north wall: by the entrance door, and between the two doors, where the clock hangs.
+  F.post(NF + 0.13, -2.63, FLOOR, H)
+  F.post(NF + 0.13, -0.1, FLOOR, H, 0.26, 0.3)
+  // Jamb strips either side of that post to the door openings.
+  F.box(0.2, SH, 0.04, NF + 0.1, FLOOR + SH / 2, -0.33, { grain: 1, r: 0.006, color: [1, 0.98, 0.95] })
+  F.box(0.2, SH, 0.13, NF + 0.1, FLOOR + SH / 2, 0.12, { grain: 1, r: 0.006, color: [1, 0.98, 0.95] })
 
-  // ------------------------------------------------------------ walls and ceiling
-  // Plaster above the lintels all round, the closet wall's open end, and the
-  // north wall beside the doors to the kitchen. One mesh.
-  const plaster: Part[] = []
-  const wall = (w: number, h: number, x: number, y: number, z: number, ry: number) => plaster.push({ geo: kit.plasterPlane(w, h), m: at(x, y, z, ry) })
-  const FR = CEIL - BEAM
-  wall(Z1 - Z0, FR, X0 + 0.005, BEAM + FR / 2, 0, Math.PI / 2)
-  wall(Z1 - Z0, FR, X1, BEAM + FR / 2, 0, -Math.PI / 2)
-  wall(X1 - X0, FR, XM, BEAM + FR / 2, Z0, 0)
-  wall(X1 - X0, FR, XM, BEAM + FR / 2, Z1, Math.PI)
-  const CLOSET = 7.95
-  wall(CLOSET - X0, SH, (X0 + CLOSET) / 2, FLOOR + SH / 2, Z0, 0)
-  const KITCHEN = 0.2
-  // Either side of the door to the entrance (genkan.ts), which slides into this wall behind the chest.
-  wall(-2.5 - Z0, SH, X1, FLOOR + SH / 2, (Z0 - 2.5) / 2, -Math.PI / 2)
-  wall(KITCHEN + 0.4, SH, X1, FLOOR + SH / 2, (KITCHEN - 0.4) / 2, -Math.PI / 2)
-  // The short lengths of wall either side of the painted fusuma, on this side.
-  for (const s of [-1, 1]) { wall(0.36, SH, X0 + 0.03, FLOOR + SH / 2, s * 4.6, Math.PI / 2) }
-  add(part('plaster'), merge(plaster), kit.plaster)
-
-  const frame = batch()
-  // Corner posts on the east; those on the west stand in the veranda wall.
-  for (const x of [X0 + 0.12, X1 - 0.12]) { frame.box(0.24, H, 0.24, x, FLOOR + H / 2, Z0 + 0.12, { r: 0.02, grain: 'y' }) }
-  // A post where the closet starts, and where the kitchen doors start.
-  frame.box(0.12, SH, 0.12, CLOSET, FLOOR + SH / 2, Z0 + 0.06, { r: 0.01, grain: 'y' })
-  frame.box(0.12, SH, 0.12, X1 - 0.06, FLOOR + SH / 2, KITCHEN, { r: 0.01, grain: 'y' })
-  // Jambs beside the painted fusuma.
-  for (const s of [-1, 1]) { frame.box(0.1, SH, 0.06, X0 + 0.05, FLOOR + SH / 2, s * 4.43, { grain: 'y' }) }
-  // Lintels, the rail above them, and the tracks the doors run on.
-  for (const [x, z, ry, len] of [[X0 + 0.08, 0, Math.PI / 2, Z1 - Z0], [X1 - 0.08, 0, Math.PI / 2, Z1 - Z0], [XM, Z0 + 0.08, 0, X1 - X0]] as const) {
-    frame.box(len, 0.2, 0.16, x, BEAM + 0.1, z, { ry, r: 0.012, grain: 'x' })
+  // South: the painted fusuma's sill and lintel continued on this face, the jambs, short walls either side.
+  F.box(SP - 5.02 + 0.02, 0.065, WF * 2, (5.02 + SP + 0.02) / 2, FLOOR - 0.0275, 0, { grain: 2, r: 0.004, color: [0.92, 0.89, 0.85] })
+  F.box(SP - 5.02 + 0.02, KH, WF * 2, (5.02 + SP + 0.02) / 2, BEAM + KH / 2, 0, { grain: 2, r: 0.004, color: [0.84, 0.81, 0.78] })
+  for (const s of [-1, 1]) {
+    F.box(SP - 5.02 + 0.01, SH, 0.06, (5.02 + SP) / 2, FLOOR + SH / 2, s * 4.43, { grain: 1, r: 0.006, color: [1, 0.98, 0.95] })
+    F.wall('z', SP, 1, s * 4.46, s * WF, FLOOR, BEAM)
   }
-  for (const [x, z, ry, len] of [[X0 + 0.185, 0, Math.PI / 2, Z1 - Z0 - 0.5], [X1 - 0.185, 0, Math.PI / 2, Z1 - Z0 - 0.5], [XM, Z0 + 0.185, 0, X1 - X0 - 0.5]] as const) {
-    frame.box(len, 0.15, 0.06, x, BEAM + 0.215, z, { ry, r: 0.01, grain: 'x' })
-  }
-  frame.box(X1 - CLOSET - 0.1, 0.05, 0.16, (CLOSET + X1) / 2, FLOOR + 0.025, Z0 + 0.08, { r: 0.006, grain: 'x' })
-  frame.box(0.16, 0.05, Z1 - KITCHEN - 0.25, X1 - 0.08, FLOOR + 0.025, (KITCHEN + Z1) / 2, { r: 0.006, grain: 'z' })
-  // The ceiling: cedar boards on battens, as in the next room, and a rail round its edge.
-  for (let i = -4; i <= 4; i++) { frame.box(X1 - X0, 0.07, 0.09, XM, CEIL - 0.035, i * 1.1, { r: 0.008, grain: 'x' }) }
-  for (const [x, z, ry, len] of [[XM, Z0 + 0.05, 0, X1 - X0], [XM, Z1 - 0.05, 0, X1 - X0], [X0 + 0.05, 0, Math.PI / 2, Z1 - Z0], [X1 - 0.05, 0, Math.PI / 2, Z1 - Z0]] as const) {
-    frame.box(len, 0.12, 0.1, x, CEIL - 0.06, z, { ry, r: 0.01, grain: 'x' })
-  }
-  const beams = part('beams')
-  frame.build(beams, kit.post)
-  const ceil = new PlaneGeometry(X1 - X0, Z1 - Z0)
-  {
-    // The ceiling material is scaled for the room's plane, 14 by 11.
-    const uv = ceil.getAttribute('uv')
-    for (let i = 0; i < uv.count; i++) { uv.setXY(i, uv.getX(i) * (X1 - X0) / 14, uv.getY(i) * (Z1 - Z0) / 11) }
-  }
-  add(beams, ceil, kit.ceiling, XM, CEIL, 0, { rx: Math.PI / 2, cast: true })
-  // Shade where the mats meet the walls.
+  // North: the kitchen's fusuma run in grooves; the entrance door's sill and lintel on this face; plaster to the east of it.
+  F.grooved('z', 0.2, WF, [X1 - 0.115, X1 - 0.065], 0.046, NF, X1, FLOOR, 1)
+  F.grooved('z', 0.2, WF, [X1 - 0.115, X1 - 0.065], 0.046, NF, X1, BEAM, -1)
+  F.box(0.15, 0.065, 2.1, NF + 0.075, FLOOR - 0.0275, -1.45, { grain: 2, r: 0.004, color: [0.92, 0.89, 0.85] })
+  F.box(0.15, KH, 2.1, NF + 0.075, BEAM + KH / 2, -1.45, { grain: 2, r: 0.004, color: [0.84, 0.81, 0.78] })
+  F.wall('z', NP, -1, EF, -2.76, FLOOR, BEAM)
+  F.falseLintel('z', EF, -2.76, NP, -1, BEAM)
+  // East: plaster behind the board for a tree; the closets' fusuma in their grooves.
+  F.wall('x', EP, 1, SF, CLOSET - 0.13, FLOOR, BEAM)
+  F.falseLintel('x', SF, CLOSET - 0.13, EP, 1, BEAM)
+  F.footStrip('x', SF, CLOSET - 0.13, EP, 1)
+  F.grooved('x', CLOSET + 0.13, NF, [-4.935, -4.885], 0.046, Z0 + 0.01, EF, FLOOR, 1)
+  F.grooved('x', CLOSET + 0.13, NF, [-4.935, -4.885], 0.046, Z0 + 0.01, EF, BEAM, -1)
+  // Above the lintels: the head rail round all four walls, and plaster to the ceiling rail.
+  const NY = BEAM + KH - 0.02
+  F.nageshi('z', EF, WF, SF, 1, NY)
+  F.nageshi('z', EF, WF, NF, -1, NY)
+  F.nageshi('x', SF, NF, EF, 1, NY)
+  F.nageshi('x', SF, NF, WF, -1, NY)
+  F.wall('z', SP, 1, EP, WP, BEAM + KH, CEIL)
+  F.wall('z', NP, -1, EP, WP, BEAM + KH, CEIL)
+  F.wall('x', EP, 1, SP, NP, BEAM + KH, CEIL)
+  F.wall('x', WP, -1, SP, NP, BEAM + KH, CEIL)
+  F.ceilingRail('z', EP, WP, SP, 1, CEIL)
+  F.ceilingRail('z', EP, WP, NP, -1, CEIL)
+  F.ceilingRail('x', SP, NP, EP, 1, CEIL)
+  F.ceilingRail('x', SP, NP, WP, -1, CEIL)
+  F.ceiling(SP, NP, EP, WP, CEIL)
   for (const [x, z, ry, len] of [[XM, Z0 + 0.3, 0, X1 - X0], [XM, Z1 - 0.3, 0, X1 - X0], [X0 + 0.3, 0, Math.PI / 2, Z1 - Z0], [X1 - 0.3, 0, Math.PI / 2, Z1 - Z0]] as const) {
-    shade(x, FLOOR + 0.003, z, len + 1.2, 1.3, 0.34, 'rect', ry)
+    shades.flat(x, FLOOR + 0.003, z, len + 1.2, 1.3, 0.3, 'rect', ry)
   }
 
-  // Closets behind plain fusuma on the east. They stay shut.
+  // ------------------------------------------------------------ the hearth
+  // Beside it the brazier by the go board; its ash and coals are drawn with the hearth's.
+  const hib = part('hibachi')
+  const hAsh: Part[] = []; const hCoal: Part[] = []
+  {
+    // A round brazier of blue-and-white porcelain, a pine painted round its belly, ash to near the rim, three coals.
+    const H0 = 0.62; const R = HIBACHI.r
+    const bowl = lathe([[0, 0.02], [R * 0.62, 0.02], [R * 0.66, 0], [R * 0.76, 0], [R * 0.8, 0.03], [R * 0.97, 0.2], [R, 0.36], [R * 0.95, 0.52], [R * 0.86, 0.6], [R * 0.84, H0], [R * 0.82, H0], [R * 0.78, H0 - 0.08], [0, H0 - 0.08]], 40, 30)
+    hue(bowl, (p) => {
+      const a = Math.atan2(p.z, p.x)
+      const band = Math.abs(p.y - 0.58) < 0.015 || Math.abs(p.y - 0.06) < 0.012
+      const pine = p.y > 0.18 && p.y < 0.46 && Math.sin(a * 3 + Math.sin(p.y * 20) * 0.8) > 0.55 && Math.sin(p.y * 60 + a * 9) > -0.2
+      return band || pine ? [0.28, 0.36, 0.62] : [0.96, 0.96, 0.93]
+    })
+    add(hib, bowl, ware, HIBACHI.x, FLOOR, HIBACHI.z)
+    const ash = new CircleGeometry(R * 0.8, 24); ash.rotateX(-Math.PI / 2)
+    hue(ash, (p) => { const k = 0.9 - 0.3 * Math.exp(-(p.x * p.x + p.z * p.z) / 0.01); return [k, k * 0.98, k * 0.95] })
+    hAsh.push({ geo: ash, m: at(HIBACHI.x, FLOOR + H0 - 0.08, HIBACHI.z) })
+    for (let i = 0; i < 3; i++) {
+      const c = hue(lathe([[0, -0.03], [0.04, -0.02], [0.045, 0.02], [0, 0.03]], 7), [0.2, 0.19, 0.18])
+      hCoal.push({ geo: c, m: at(HIBACHI.x + Math.cos(i * 2.1) * 0.05, FLOOR + H0 - 0.075, HIBACHI.z + Math.sin(i * 2.1) * 0.05, i, 0.3, 1.3).multiply(at(0, 0, 0).makeScale(1, 1, 1.6)) })
+    }
+    shades.flat(HIBACHI.x, FLOOR + 0.004, HIBACHI.z, R * 3, R * 3, 0.55, 'round')
+  }
+  const hearth = buildIrori(kit, F, { x: HEARTH.x, z: HEARTH.z, size: HEARTH.size, beam: CEIL - 0.34, ash: hAsh, ember: hCoal })
+  g.add(hearth.group)
+  shades.flat(HEARTH.x, FLOOR + 0.003, HEARTH.z, HEARTH.size + 0.9, HEARTH.size + 0.9, 0.35, 'rect')
+
+  // ------------------------------------------------------------ closets and the doors to the kitchen
   const fus = part('oshiire')
   kit.fusumaSet([
-    { x: CLOSET + 1.1, z: Z0 + 0.065, ry: Math.PI / 2, w: 2.2, pull: -0.82 },
-    { x: X1 - 0.12 - 1.1, z: Z0 + 0.115, ry: Math.PI / 2, w: 2.2, pull: 0.82 }
+    { x: CLOSET + 0.13 + 1.08, z: -4.935, ry: Math.PI / 2, w: 2.2, pull: -0.82 },
+    { x: NF - 1.08, z: -4.885, ry: Math.PI / 2, w: 2.2, pull: 0.82 }
   ], fus)
-  // The doors to the kitchen: two plain fusuma in two tracks, the nearer one slides.
   const kitchenPlan = CHANOMA_DOORS[1] as DoorPlan
   const kitchenDoors = new Group()
   kitchenDoors.userData.info = 'fusuma'
@@ -257,16 +287,13 @@ export function buildChanoma (kit: HouseKit): Chanoma {
   const kitchenDoor = new SlidingDoor(kitchenPlan, kitchenDoors, kfus)
 
   // ------------------------------------------------------------ the west wall: shoji onto the veranda
-  // Its posts, lintel and track stand in the door's group, seen from the veranda too.
+  // Its post, sill and lintel stand in the door's group, seen from the veranda too.
   const westWall = new Group()
   westWall.userData.info = 'shoji'
-  const wf = batch()
-  for (const x of [X0 + 0.12, X1 - 0.12]) { wf.box(0.24, H, 0.24, x, FLOOR + H / 2, Z1 - 0.12, { r: 0.02, grain: 'y' }) }
-  for (const s of [-1, 1]) { wf.box(0.06, SH, 0.1, XM + s * (2 * SW + 0.03), FLOOR + SH / 2, Z1 - 0.05, { grain: 'y' }) }
-  wf.box(X1 - X0 - 0.48, 0.2, 0.16, XM, BEAM + 0.1, Z1 - 0.08, { r: 0.012, grain: 'x' })
-  wf.box(X1 - X0 - 0.5, 0.15, 0.06, XM, BEAM + 0.215, Z1 - 0.185, { r: 0.01, grain: 'x' })
-  wf.box(X1 - X0 - 0.48, 0.05, 0.2, XM, FLOOR - 0.012, Z1 - 0.08, { r: 0.006, grain: 'x' })
-  wf.build(westWall, kit.post).userData.info = 'hikido'
+  const WFr = new RoomFrame(kit.seed + 230)
+  WFr.post(NF + 0.13, WF + 0.13, FLOOR, H)
+  for (const [y, up] of [[FLOOR, 1], [BEAM, -1]] as const) { WFr.grooved('x', SF, NF, [Z1 - 0.105, Z1 - 0.035], 0.05, Z1 + 0.02, WF, y, up) }
+  WFr.build(westWall, kit, { wood: stuff.timber, plaster: stuff.earth, ceil: stuff.ceiling }, { wood: 'hikido' })
   const plan = CHANOMA_DOORS[0] as DoorPlan
   kit.shojiSet([{ x: XM - 1.5 * SW + 0.06, z: Z1 - 0.035, ry: Math.PI, w: SW }, { x: XM + 1.5 * SW - 0.06, z: Z1 - 0.035, ry: Math.PI, w: SW }], westWall)
   const moving = [0, 1].map(i => {
@@ -279,304 +306,196 @@ export function buildChanoma (kit: HouseKit): Chanoma {
   const door = new SlidingDoor(plan, westWall, moving)
 
   // ------------------------------------------------------------ the low table
-  // A round table that folds: a turned top on a square apron, four straight legs.
+  // A round table that folds: a top of one board with a rounded edge, a square apron, four legs that fold flat.
   const table = part('chabudai')
   const T = TABLE_AT
-  const top = uvMap(lathe([[0, 0], [T.r - 0.03, 0], [T.r - 0.005, 0.006], [T.r, 0.022], [T.r, 0.05], [T.r - 0.008, 0.066], [T.r - 0.03, 0.072], [0, 0.072]], 72), p => [p.x / 0.9, p.z / 2.6])
-  const tp: Part[] = [{ geo: top, m: at(0, -0.072, 0) }]
-  const ap = 0.62
-  for (const s of [-1, 1]) {
-    tp.push({ geo: woodBox(ap * 2, 0.11, 0.05, { r: 0.008, grain: 'x', off: r() }), m: at(0, -0.072 - 0.055, s * ap) })
-    tp.push({ geo: woodBox(0.05, 0.11, ap * 2, { r: 0.008, grain: 'z', off: r() }), m: at(s * ap, -0.072 - 0.055, 0) })
+  {
+    const top = uvMap(lathe([[0, 0], [T.r - 0.03, 0], [T.r - 0.005, 0.006], [T.r, 0.022], [T.r, 0.05], [T.r - 0.008, 0.066], [T.r - 0.03, 0.072], [0, 0.072]], 72), p => [p.x, p.z])
+    const tp: Part[] = [{ geo: hue(top, [0.72, 0.6, 0.52]), m: at(0, -0.072, 0) }]
+    const ap = 0.6
+    for (const s of [-1, 1]) {
+      tp.push({ geo: hue(eased(ap * 2, 0.1, 0.045, { grain: 0, r: 0.012 }), [0.7, 0.6, 0.52]), m: at(0, -0.122, s * ap) })
+      tp.push({ geo: hue(eased(0.045, 0.1, ap * 2, { grain: 2, r: 0.012 }), [0.7, 0.6, 0.52]), m: at(s * ap, -0.122, 0) })
+    }
+    const legH = T.top - FLOOR - 0.072
+    for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
+      // Each leg a little in from the apron's corner, its hinge block at the top.
+      tp.push({ geo: hue(eased(0.075, legH - 0.002, 0.075, { grain: 1, r: 0.012 }), [0.7, 0.6, 0.52]), m: at(sx * (ap - 0.08), -0.072 - legH / 2 - 0.001, sz * (ap - 0.08)) })
+    }
+    add(table, merge(tp), wood, T.x, T.top, T.z, { cast: true, ry: 0.3 })
+    shades.flat(T.x, FLOOR + 0.004, T.z, T.r * 2 + 1.0, T.r * 2 + 1.0, 0.45, 'round')
   }
-  const legH = T.top - FLOOR - 0.072
-  for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
-    tp.push({ geo: woodBox(0.085, legH, 0.085, { r: 0.012, grain: 'y', off: r() }), m: at(sx * (ap - 0.02), -0.072 - legH / 2, sz * (ap - 0.02)) })
-  }
-  add(table, merge(tp), keyaki, T.x, T.top, T.z, { cast: true, ry: 0.3 })
-  shade(T.x, FLOOR + 0.004, T.z, T.r * 2 + 1.1, T.r * 2 + 1.1, 0.5, 'round')
-  for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
-    const a = 0.3; const lx = sx * (ap - 0.02); const lz = sz * (ap - 0.02)
-    shade(T.x + lx * Math.cos(a) + lz * Math.sin(a), FLOOR + 0.005, T.z - lx * Math.sin(a) + lz * Math.cos(a), 0.36, 0.36, 0.5, 'round')
-  }
-
-  // A cup of tea, half drunk, by the place where someone sits.
+  // A cup of tea, half drunk, by the place where someone sits, and the pot.
   const cup = part('yunomi', table)
-  cup.position.set(T.x + 0.35, T.top, T.z + 0.62)
-  const tall = lathe([
-    [0, 0.006], [0.03, 0.006], [0.033, 0], [0.042, 0], [0.045, 0.008], [0.047, 0.05], [0.05, 0.12], [0.053, 0.19], [0.0535, 0.205], [0.051, 0.207],
-    [0.0495, 0.19], [0.0465, 0.12], [0.0435, 0.05], [0.04, 0.018], [0, 0.016]
-  ], 32, 30)
-  add(cup, tall, kit.celadon, 0, 0, 0, { cast: true })
-  const teaMat = keep(new MeshPhysicalMaterial({ color: '#7d8c2e', roughness: 0.06, clearcoat: 1, transparent: true, opacity: 0.92 }))
-  add(cup, new CircleGeometry(0.047, 28), teaMat, 0, 0.1, 0, { rx: -Math.PI / 2 })
-  shade(cup.position.x, T.top + 0.002, cup.position.z, 0.2, 0.2, 0.5, 'round')
-  // Its steam: a breath, nearly nothing.
-  const cupSteam = { x: cup.position.x, y: T.top + 0.21, z: cup.position.z }
-
+  const cupAt = new Vector3(T.x - 0.5, T.top, T.z + 0.45)
+  {
+    const tall = lathe([
+      [0, 0.006], [0.03, 0.006], [0.033, 0], [0.042, 0], [0.045, 0.008], [0.047, 0.05], [0.05, 0.12], [0.053, 0.19], [0.0535, 0.205], [0.051, 0.207],
+      [0.0495, 0.19], [0.0465, 0.12], [0.0435, 0.05], [0.04, 0.018], [0, 0.016]
+    ], 28, 26)
+    hue(tall, (p) => p.y > 0.2 || p.y < 0.01 ? [0.82, 0.78, 0.66] : [0.66, 0.74, 0.62])
+    const tea = new CircleGeometry(0.046, 20); tea.rotateX(-Math.PI / 2)
+    hue(tea, [0.32, 0.36, 0.1])
+    add(cup, merge([{ geo: tall }, { geo: tea, m: at(0, 0.11, 0) }]), ware, cupAt.x, cupAt.y, cupAt.z)
+    shades.flat(cupAt.x, T.top + 0.002, cupAt.z, 0.2, 0.2, 0.5, 'round')
+    add(part('teaset', table), kyusu(), kit.clay, T.x - 0.25, T.top, T.z + 0.8, { ry: 2.4 })
+    shades.flat(T.x - 0.25, T.top + 0.002, T.z + 0.8, 0.4, 0.4, 0.5, 'round')
+  }
   // The newspaper, opened out and folded back on itself, where it was put down.
   const paper = part('shinbun', table)
-  const newsTex = keep(newspaperTexture(kit.seed + 210))
-  const newsMat = keep(new MeshStandardMaterial({ map: newsTex, roughness: 0.92, side: DoubleSide }))
   {
-    // Two pages, the far one lifting a little at its edge, the fold soft.
+    const newsMat = keep(new MeshStandardMaterial({ map: keep(newspaperTexture(kit.seed + 210)), roughness: 0.92, side: DoubleSide }))
     const W2 = 1.15; const D = 0.82
     const geo = new PlaneGeometry(W2, D, 24, 6)
     geo.rotateX(-Math.PI / 2)
     const p = geo.getAttribute('position')
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i) / (W2 / 2); const z = p.getZ(i) / (D / 2)
-      const lift = 0.004 + 0.012 * Math.pow(Math.max(0, x), 3) + 0.006 * Math.exp(-x * x * 60) + 0.004 * Math.pow(Math.abs(z), 4)
-      p.setY(i, lift)
+      p.setY(i, 0.003 + 0.012 * Math.pow(Math.max(0, x), 3) + 0.006 * Math.exp(-x * x * 60) + 0.004 * Math.pow(Math.abs(z), 4))
     }
     geo.computeVertexNormals()
-    add(paper, geo, newsMat, 0, 0, 0, { cast: true })
+    add(paper, geo, newsMat, T.x + 0.12, T.top, T.z - 0.1, { ry: 0.22 + Math.PI / 2 })
+    shades.flat(T.x + 0.12, T.top + 0.001, T.z - 0.1, 0.95, 1.25, 0.3, 'rect', 0.22)
   }
-  paper.position.set(T.x - 0.15, T.top, T.z + 0.15)
-  paper.rotation.y = 0.22 + Math.PI / 2
-  shade(paper.position.x, T.top + 0.001, paper.position.z, 0.95, 1.25, 0.32, 'rect', 0.22)
-
-  // Reading glasses, folded, on the paper: two round lenses on a thin wire bridge.
+  // Reading glasses, folded, on the paper: two round lenses of plain glass in thin gilt wire.
   const specs = part('megane', table)
   {
     const wire: Part[] = []
     const R = 0.042
     for (const s of [-1, 1]) {
-      wire.push({ geo: new TorusGeometry(R, 0.0032, 6, 32), m: at(s * 0.052, 0, 0, 0, Math.PI / 2 - 0.12) })
-      // The temples, folded behind the lenses.
+      wire.push({ geo: new TorusGeometry(R, 0.0032, 6, 28), m: at(s * 0.052, 0, 0, 0, Math.PI / 2 - 0.12) })
       wire.push({ geo: tube([new Vector3(s * 0.093, 0.004, 0.004), new Vector3(s * 0.08, 0.008, -0.03), new Vector3(-s * 0.03, 0.011, -0.04), new Vector3(-s * 0.075, 0.012, -0.03)], () => 0.0028, 5) })
     }
     wire.push({ geo: tube([new Vector3(-0.012, 0.004, 0.003), new Vector3(0, 0.009, 0.005), new Vector3(0.012, 0.004, 0.003)], () => 0.0028, 5) })
-    add(specs, merge(wire), brass, 0, 0, 0, { cast: true })
-    const glassMat = keep(new MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.02, transmission: 0, transparent: true, opacity: 0.22, depthWrite: false, envMapIntensity: 1.5 }))
-    for (const s of [-1, 1]) { add(specs, new CircleGeometry(R - 0.002, 28), glassMat, s * 0.052, 0, 0, { rx: -Math.PI / 2 + 0.12 }) }
+    add(specs, merge(wire), keep(new MeshStandardMaterial({ color: '#a8823e', roughness: 0.3, metalness: 0.9 })))
+    // Glass by its reflection only: no transmission (it would draw the room twice).
+    const glassMat = keep(new MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.03, transmission: 0, transparent: true, opacity: 0.16, depthWrite: false, envMapIntensity: 1.6, clearcoat: 1 }))
+    const lenses = merge([-1, 1].map(s => ({ geo: new CircleGeometry(R - 0.002, 24), m: at(s * 0.052, 0, 0, 0, -Math.PI / 2 + 0.12) })))
+    add(specs, lenses, glassMat, 0, 0, 0, { receive: false })
+    specs.position.set(T.x - 0.1, T.top + 0.03, T.z + 0.05)
+    specs.rotation.y = -0.5
   }
-  specs.position.set(T.x - 0.3, T.top + 0.03, T.z + 0.3)
-  specs.rotation.y = -0.5
 
   // ------------------------------------------------------------ cushions
-  // One pressed flat where someone has been sitting, a little askew; one plump, put straight.
+  // All of one cloth, each its own colour: at the table one pressed thin
+  // where someone sat, a little askew, one plump; at the hearth the master's
+  // place, sat in; and the two by the go board.
   const cushions = part('zabuton')
-  const pressed = kit.pad.body.clone()
   {
-    const p = pressed.getAttribute('position')
-    for (let i = 0; i < p.count; i++) {
-      const x = p.getX(i); const z = p.getZ(i); const y = p.getY(i)
-      // The seat sinks where the weight was, a little behind the middle.
-      const d = Math.exp(-((x * x) / 0.16 + ((z - 0.08) * (z - 0.08)) / 0.12))
-      p.setY(i, y * (1 - 0.5 * d) * 0.9)
-    }
-    pressed.computeVertexNormals()
-    keep(pressed)
-  }
-  const cushion = (geo: BufferGeometry, x: number, z: number, ry: number, base: string, ink: string, pattern: 'kasuri' | 'stripe', seed: number) => {
-    const cloth = clothSurface(base, ink, pattern, seed)
+    const cloth = clothSurface('#ffffff', '#5a5652', 'kasuri', kit.seed + 220)
     keep(cloth.map); keep(cloth.normalMap)
-    const mat = keep(new MeshStandardMaterial({ map: cloth.map, normalMap: cloth.normalMap, normalScale: new Vector2(0.8, 0.8), roughness: 0.96 }))
-    for (const [gm, m] of [[geo, mat], [kit.pad.trim, kit.tuft]] as const) {
-      const mesh = new Mesh(gm, m)
-      mesh.position.set(x, FLOOR, z); mesh.rotation.y = ry; mesh.castShadow = true; mesh.receiveShadow = true
-      cushions.add(mesh)
+    const mat = keep(new MeshStandardMaterial({ map: cloth.map, normalMap: cloth.normalMap, normalScale: new Vector2(0.8, 0.8), roughness: 0.96, vertexColors: true }))
+    const list: Part[] = []
+    const one = (x: number, z: number, ry: number, col: [number, number, number], press: number, thin = 1) => {
+      const b = kit.pad.body.clone()
+      const p = b.getAttribute('position')
+      for (let i = 0; i < p.count; i++) {
+        const px = p.getX(i); const pz = p.getZ(i); const y = p.getY(i)
+        // The seat sinks where the weight was, a little behind the middle, and the filling is pushed out to the sides.
+        const d = Math.exp(-((px * px) / 0.14 + ((pz - 0.08) * (pz - 0.08)) / 0.1))
+        p.setY(i, y * (1 - press * d) * thin)
+        const out = 1 + 0.04 * press * (1 - d)
+        p.setX(i, px * out); p.setZ(i, pz * out)
+      }
+      b.computeVertexNormals()
+      hue(b, col)
+      const t = hue(kit.pad.trim.clone(), [col[0] * 0.45, col[1] * 0.45, col[2] * 0.45])
+      const m = at(x, FLOOR, z, ry)
+      list.push({ geo: b, m }, { geo: t, m: m.clone() })
+      shades.flat(x, FLOOR + 0.004, z, 1.8, 1.8, 0.5, 'rect', ry)
     }
-    shade(x, FLOOR + 0.004, z, 1.85, 1.85, 0.6, 'rect', ry)
+    one(T.x - 1.75, T.z + 0.15, Math.PI / 2 + 0.16, [0.42, 0.5, 0.4], 0.55, 0.85)
+    one(T.x + 1.78, T.z + 0.3, Math.PI / 2 - 0.05, [0.62, 0.42, 0.24], 0)
+    one(HEARTH.x + HEARTH.size / 2 + 0.8, HEARTH.z - 0.1, -Math.PI / 2 + 0.07, [0.38, 0.32, 0.4], 0.45, 0.8)
+    one(GOBAN.x - 0.05, GOBAN.z + 1.3, 0.1, [0.5, 0.3, 0.34], 0.12)
+    one(GOBAN.x - 0.05, GOBAN.z - 1.35, -0.15, [0.48, 0.28, 0.32], 0.5, 0.85)
+    add(cushions, merge(list), mat)
   }
-  cushion(pressed, T.x + 0.1, T.z + 1.85, 0.18, '#4a5a48', '#1e2a1e', 'stripe', kit.seed + 220)
-  cushion(kit.pad.body, T.x - 1.78, T.z - 0.15, Math.PI / 2 - 0.04, '#7a5a2c', '#2e1e0e', 'kasuri', kit.seed + 221)
-
-  // ------------------------------------------------------------ the long brazier
-  // A naga-hibachi: a box of keyaki with a copper-lined pit of ash at one
-  // end and a board over the other, drawers in its side, an iron kettle
-  // on a trivet over the charcoal.
-  const hib = part('hibachi')
-  const B = BRAZIER
-  hib.position.set(B.x, FLOOR, B.z)
-  const hx = B.depth / 2; const hz = B.len / 2
-  const hb = batch()
-  // Sides and ends, a broad rim round the top, a plinth at the foot.
-  hb.box(B.depth, B.h - 0.12, 0.06, 0, 0.06 + (B.h - 0.12) / 2, -hz + 0.03, { r: 0.008, grain: 'x' })
-  hb.box(B.depth, B.h - 0.12, 0.06, 0, 0.06 + (B.h - 0.12) / 2, hz - 0.03, { r: 0.008, grain: 'x' })
-  for (const s of [-1, 1]) { hb.box(0.06, B.h - 0.12, B.len - 0.12, s * (hx - 0.03), 0.06 + (B.h - 0.12) / 2, 0, { r: 0.008, grain: 'z' }) }
-  for (const s of [-1, 1]) { hb.box(B.depth + 0.04, 0.06, 0.13, 0, B.h - 0.03, s * (hz - 0.045), { r: 0.012, grain: 'x' }) }
-  for (const s of [-1, 1]) { hb.box(0.13, 0.06, B.len - 0.12, s * (hx - 0.045), B.h - 0.03, 0, { r: 0.012, grain: 'z' }) }
-  for (const s of [-1, 1]) { hb.box(B.depth + 0.02, 0.06, 0.08, 0, 0.03, s * (hz - 0.03), { r: 0.01, grain: 'x' }) }
-  for (const s of [-1, 1]) { hb.box(0.08, 0.06, B.len, s * (hx - 0.03), 0.03, 0, { r: 0.01, grain: 'z' }) }
-  // The board over the end without the pit (猫板), and the drawers below it facing the sitter.
-  const PIT = -0.25
-  hb.box(B.depth - 0.2, 0.04, hz - PIT - 0.12, 0, B.h - 0.02, (PIT + hz) / 2 - 0.02, { r: 0.008, grain: 'z' })
-  hb.box(B.depth - 0.18, 0.04, 0.06, 0, B.h - 0.035, PIT, { grain: 'x' })
-  const drawers: Matrix4[] = []
-  for (const [y, h, z0, z1] of [[0.62, 0.17, PIT + 0.06, hz - 0.08], [0.4, 0.17, PIT + 0.06, hz - 0.08], [0.16, 0.2, PIT + 0.06, hz - 0.08]] as const) {
-    hb.box(0.025, h - 0.02, z1 - z0 - 0.02, -hx - 0.008, y, (z0 + z1) / 2, { r: 0.004, grain: 'z', u: 0.5 })
-    drawers.push(at(-hx - 0.03, y, (z0 + z1) / 2))
-  }
-  hb.build(hib, keyaki, { cast: true })
-  // Ring pulls on the drawers.
-  const rings: Part[] = drawers.map(m => ({ geo: new TorusGeometry(0.03, 0.005, 6, 18), m: m.clone().multiply(at(0, -0.02, 0, Math.PI / 2)) }))
-  for (const m of drawers) { rings.push({ geo: new CylinderGeometry(0.008, 0.008, 0.02, 8), m: m.clone().multiply(at(0.008, 0.008, 0, 0, 0, Math.PI / 2)) }) }
-  add(hib, merge(rings), brass, 0, 0, 0)
-  // The copper lining of the pit and the ash in it.
-  const pitX = hx - 0.11; const pitZ0 = -hz + 0.11; const pitZ1 = PIT - 0.03
-  const copper = keep(new MeshStandardMaterial({ color: '#9a5a32', roughness: 0.42, metalness: 0.85, normalMap: kit.speckle.normalMap, normalScale: new Vector2(0.5, 0.5) }))
-  const lining: Part[] = []
-  const depth = 0.2
-  for (const s of [-1, 1]) {
-    lining.push({ geo: new PlaneGeometry(pitZ1 - pitZ0, depth), m: at(s * pitX, B.h - depth / 2, (pitZ0 + pitZ1) / 2, -s * Math.PI / 2) })
-  }
-  lining.push({ geo: new PlaneGeometry(pitX * 2, depth), m: at(0, B.h - depth / 2, pitZ0, 0) })
-  lining.push({ geo: new PlaneGeometry(pitX * 2, depth), m: at(0, B.h - depth / 2, pitZ1, Math.PI) })
-  add(hib, merge(lining), copper)
-  const ashY = B.h - depth + 0.03
-  const ashMat = keep(new MeshStandardMaterial({ color: '#b5ada0', roughness: 1, map: kit.speckle.map, normalMap: kit.speckle.normalMap, normalScale: new Vector2(1.2, 1.2) }))
-  {
-    // Ash is smoothed into a shallow bowl round the fire, with lines drawn in it.
-    const ash = new PlaneGeometry(pitX * 2, pitZ1 - pitZ0, 24, 30)
-    ash.rotateX(-Math.PI / 2)
-    const p = ash.getAttribute('position')
-    const fz = (pitZ0 + pitZ1) / 2
-    for (let i = 0; i < p.count; i++) {
-      const x = p.getX(i); const z = p.getZ(i) - fz
-      const bowl = -0.05 * Math.exp(-(x * x + z * z) / 0.05)
-      const lines = 0.003 * Math.sin(Math.hypot(x, z) * 90)
-      p.setY(i, bowl + lines * (Math.hypot(x, z) > 0.2 ? 1 : 0))
-    }
-    ash.computeVertexNormals()
-    const uv = ash.getAttribute('uv')
-    for (let i = 0; i < uv.count; i++) { uv.setXY(i, uv.getX(i) * 2, uv.getY(i) * 2.5) }
-    add(hib, ash, ashMat, 0, ashY, fz)
-  }
-  // Charcoal, and the embers under it.
-  const fireZ = (pitZ0 + pitZ1) / 2
-  const coal = keep(new MeshStandardMaterial({ color: '#1a1816', roughness: 0.95, normalMap: kit.speckle.normalMap, normalScale: new Vector2(2, 2) }))
-  const ember = keep(new MeshStandardMaterial({ color: '#3a1a0e', emissive: new Color('#ff5a1a'), emissiveIntensity: 1.4, roughness: 0.9, map: kit.speckle.map }))
-  const lumps: Part[] = []; const glows: Part[] = []
-  for (let i = 0; i < 6; i++) {
-    const a = i / 6 * Math.PI * 2 + rand(r, -0.3, 0.3)
-    const d = i === 0 ? 0 : rand(r, 0.06, 0.12)
-    const geo = new CylinderGeometry(rand(r, 0.028, 0.04), rand(r, 0.03, 0.042), rand(r, 0.08, 0.14), 7)
-    const m = at(Math.cos(a) * d, ashY - 0.03, fireZ + Math.sin(a) * d, rand(r, 0, 3), rand(r, 1.2, 1.9), rand(r, -0.4, 0.4))
-    ;(i % 2 ? glows : lumps).push({ geo, m })
-  }
-  add(hib, merge(lumps), coal)
-  add(hib, merge(glows), ember)
-  // The trivet: an iron ring on three legs, standing in the ash.
-  const trivet: Part[] = [{ geo: new TorusGeometry(0.15, 0.011, 6, 30), m: at(0, ashY + 0.1, fireZ, 0, Math.PI / 2) }]
-  for (let i = 0; i < 3; i++) {
-    const a = i / 3 * Math.PI * 2 + 0.4
-    trivet.push({ geo: tube([new Vector3(Math.cos(a) * 0.15, ashY + 0.1, fireZ + Math.sin(a) * 0.15), new Vector3(Math.cos(a) * 0.17, ashY + 0.02, fireZ + Math.sin(a) * 0.17), new Vector3(Math.cos(a) * 0.18, ashY - 0.06, fireZ + Math.sin(a) * 0.18)], () => 0.009, 5) })
-    trivet.push({ geo: tube([new Vector3(Math.cos(a) * 0.15, ashY + 0.1, fireZ + Math.sin(a) * 0.15), new Vector3(Math.cos(a) * 0.11, ashY + 0.13, fireZ + Math.sin(a) * 0.11)], () => 0.008, 5) })
-  }
-  add(hib, merge(trivet), iron, 0, 0, 0, { cast: true })
-  // The kettle: a squat iron body, cast with hail-stone bumps, a lid, a spout and a bail.
-  const kettle = new Group()
-  kettle.position.set(0, ashY + 0.12, fireZ)
-  kettle.rotation.y = -0.6
-  kettle.userData.info = 'tetsubin'
-  hib.add(kettle)
-  const body = lathe([[0, 0], [0.09, 0], [0.15, 0.015], [0.19, 0.05], [0.205, 0.09], [0.2, 0.13], [0.17, 0.17], [0.12, 0.195], [0.085, 0.2], [0.08, 0.205]], 40, 26)
-  {
-    // The bumps: a lattice of small domes over the body.
-    const p = body.getAttribute('position')
-    for (let i = 0; i < p.count; i++) {
-      const x = p.getX(i); const y = p.getY(i); const z = p.getZ(i)
-      const a = Math.atan2(z, x); const rr = Math.hypot(x, z)
-      if (rr < 0.1 || y < 0.03) { continue }
-      const bump = 1 + 0.03 * Math.pow(Math.max(0, Math.sin(a * 22) * Math.sin(y * 150)), 2)
-      p.setX(i, x * bump); p.setZ(i, z * bump)
-    }
-    body.computeVertexNormals()
-  }
-  const lid = lathe([[0.082, 0.2], [0.08, 0.215], [0.06, 0.225], [0.02, 0.228], [0.016, 0.235], [0.02, 0.25], [0.012, 0.262], [0, 0.264]], 28, 16)
-  const spoutPts = new CatmullRomCurve3([new Vector3(0.17, 0.1, 0), new Vector3(0.23, 0.12, 0), new Vector3(0.27, 0.15, 0), new Vector3(0.29, 0.175, 0)]).getPoints(10)
-  const spout = tube(spoutPts, k => 0.032 - 0.016 * k, 12, { lip: 0.01 })
-  const bailPts: Vector3[] = []
-  for (let i = 0; i <= 16; i++) {
-    const a = i / 16 * Math.PI
-    bailPts.push(new Vector3(0, 0.2 + 0.03 + Math.sin(a) * 0.16, Math.cos(a) * 0.185).applyAxisAngle(new Vector3(0, 0, 1), -0.9))
-  }
-  const bail = tube(bailPts, () => 0.008, 6)
-  add(kettle, merge([{ geo: body }, { geo: lid }, { geo: spout }, { geo: bail }]), iron, 0, 0, 0, { cast: true })
-  // The spout's tip, where the steam comes from, in the room's frame.
-  kettle.updateMatrix(); hib.updateMatrix()
-  const spoutTip = (spoutPts[spoutPts.length - 1] as Vector3).clone().applyMatrix4(kettle.matrix).applyMatrix4(hib.matrix)
-  // Fire tongs stuck in the ash.
-  const tongs: Part[] = []
-  for (const s of [-1, 1]) {
-    tongs.push({ geo: new CylinderGeometry(0.007, 0.005, 0.62, 6), m: at(pitX - 0.08 + s * 0.012, ashY + 0.22, pitZ0 + 0.1, 0, 0.18, -0.32) })
-  }
-  add(hib, merge(tongs), brass, 0, 0, 0, { cast: true })
-  // A teapot on the board, made from the kettle.
-  add(hib, kyusu(), kit.clay, 0.05, B.h, hz - 0.35, { cast: true, ry: 2.4 })
-  shade(B.x + 0.05, FLOOR + B.h + 0.002, B.z + hz - 0.35, 0.36, 0.36, 0.5, 'round')
-  shade(B.x, FLOOR + 0.004, B.z, B.depth + 0.7, B.len + 0.7, 0.6)
-  // The brazier warms what is near it.
-  const glowMat = keep(new MeshBasicMaterial({ color: '#ff7a30', transparent: true, opacity: 0.22, blending: AdditiveBlending, depthWrite: false }))
-  ghost(add(hib, new SphereGeometry(0.1, 12, 8), glowMat, 0, ashY + 0.02, fireZ, { receive: false })).scale.set(1.3, 0.5, 1.3)
 
   // ------------------------------------------------------------ the tea chest
-  // A chadansu: a cupboard below, an open shelf with two half shelves at
-  // different heights (違い棚), and a small cupboard at the top.
+  // A chadansu of keyaki: a column of drawers on the left, small sliding
+  // doors at the top on the right over an open shelf with staggered half
+  // shelves, two drawers below it; iron bail pulls on every drawer, an iron
+  // escutcheon on the doors, iron corner plates at the top.
   const chest = part('chadansu')
-  const C = CHEST
-  chest.position.set(C.x, FLOOR, C.z)
-  const cb = batch()
-  const cw = C.w / 2; const cd = C.d / 2
-  for (const s of [-1, 1]) { cb.box(C.d, C.h, 0.05, 0, C.h / 2, s * (cw - 0.025), { r: 0.006, grain: 'y' }) }
-  cb.box(C.d + 0.03, 0.05, C.w + 0.03, -0.015, C.h - 0.025, 0, { r: 0.01, grain: 'z' })
-  cb.box(C.d, 0.06, C.w - 0.1, 0, 0.09, 0, { grain: 'z' })
-  cb.box(0.03, C.h - 0.1, C.w - 0.1, cd - 0.015, C.h / 2, 0, { grain: 'y', u: 1.2 })
-  // A plinth set back under the cupboard.
-  cb.box(C.d - 0.08, 0.06, C.w - 0.08, 0.02, 0.03, 0, { grain: 'z' })
-  const LOW = 0.95; const MID = 1.85
-  for (const y of [LOW, MID]) { cb.box(C.d - 0.04, 0.04, C.w - 0.1, 0.0, y, 0, { r: 0.004, grain: 'z' }) }
-  // Two sliding doors on the cupboard below, and two smaller ones at the top.
-  for (const [y0, y1, n] of [[0.12, LOW - 0.02, 2], [MID + 0.02, C.h - 0.05, 2]] as const) {
-    for (let i = 0; i < n; i++) {
-      const w = (C.w - 0.1) / n + 0.02
-      const z = -cw + 0.05 + w / 2 + i * (w - 0.04)
-      cb.box(0.025, y1 - y0, w, -cd - 0.0125 + (i % 2) * 0.03, (y0 + y1) / 2, z, { r: 0.004, grain: 'y', u: 0.6 })
+  {
+    const C = CHEST
+    const cw = C.w / 2; const cd = C.d / 2
+    const body: Part[] = []; const iron: Part[] = []
+    const fx = -cd - 0.012
+    const box = (w: number, h: number, d: number, x: number, y: number, z: number, col: [number, number, number], grain = 1) =>
+      body.push({ geo: hue(eased(w, h, d, { grain, r: Math.min(0.01, Math.min(w, h, d) / 3) }), col), m: at(x, y, z) })
+    const carcass: [number, number, number] = [0.5, 0.4, 0.32]; const front: [number, number, number] = [0.66, 0.48, 0.34]
+    for (const s of [-1, 1]) { box(C.d, C.h - 0.06, 0.05, 0, (C.h - 0.06) / 2 + 0.06, s * (cw - 0.025), carcass) }
+    box(C.d + 0.03, 0.05, C.w + 0.04, -0.015, C.h - 0.025, 0, carcass, 2)
+    box(C.d - 0.06, 0.06, C.w - 0.06, 0.03, 0.03, 0, [0.4, 0.34, 0.3], 2)
+    box(0.03, C.h - 0.12, C.w - 0.1, cd - 0.015, C.h / 2, 0, carcass, 1)
+    // The left column: five drawers, deeper below.
+    const colZ = -cw + 0.05; const colW = 0.8
+    const drawer = (y0: number, y1: number, z0: number, z1: number) => {
+      const h = y1 - y0; const w = z1 - z0; const y = (y0 + y1) / 2; const z = (z0 + z1) / 2
+      box(0.035, h - 0.012, w - 0.012, fx + 0.01, y, z, front, 2)
+      // The pull: a bail on two lugs, hanging; behind it a plate.
+      iron.push({ geo: eased(0.006, 0.07, 0.17, { lod: 'far' }), m: at(fx - 0.01, y + 0.005, z) })
+      const bail: Vector3[] = []
+      for (let i = 0; i <= 8; i++) { const a = Math.PI * (i / 8); bail.push(new Vector3(fx - 0.024 - Math.sin(a) * 0.014, y + 0.025 - Math.sin(a) * 0.06, z - Math.cos(a) * 0.075)) }
+      iron.push({ geo: tube(bail, () => 0.006, 5) })
     }
+    const rows = [0.12, 0.52, 0.92, 1.32, 1.82, C.h - 0.07]
+    for (let i = 0; i < rows.length - 1; i++) { drawer(rows[i] as number, rows[i + 1] as number, colZ, colZ + colW) }
+    box(C.d - 0.02, C.h - 0.12, 0.03, 0, C.h / 2, colZ + colW + 0.015, carcass)
+    const rz0 = colZ + colW + 0.03; const rz1 = cw - 0.05
+    // Right: two drawers below, the open shelf, two small doors on top.
+    drawer(0.12, 0.47, rz0, (rz0 + rz1) / 2); drawer(0.12, 0.47, (rz0 + rz1) / 2, rz1)
+    box(C.d - 0.04, 0.03, rz1 - rz0, 0.0, 0.485, (rz0 + rz1) / 2, carcass, 2)
+    box(C.d - 0.04, 0.03, rz1 - rz0, 0.0, 1.62, (rz0 + rz1) / 2, carcass, 2)
+    const SH1 = 0.92; const SH2 = 1.18
+    box(C.d - 0.12, 0.025, (rz1 - rz0) / 2 + 0.02, 0.03, SH1, rz0 + (rz1 - rz0) / 4, carcass, 2)
+    box(C.d - 0.12, 0.025, (rz1 - rz0) / 2 + 0.02, 0.03, SH2, rz1 - (rz1 - rz0) / 4, carcass, 2)
+    for (let i = 0; i < 2; i++) {
+      const w = (rz1 - rz0) / 2 + 0.02
+      const z = rz0 + w / 2 - 0.01 + i * (w - 0.04)
+      box(0.025, C.h - 0.07 - 1.64, w, fx + 0.005 + (i % 2) * 0.025, (1.64 + C.h - 0.07) / 2, z, front, 1)
+      iron.push({ geo: new CylinderGeometry(0.022, 0.022, 0.008, 14), m: at(fx - 0.012 + (i % 2) * 0.025, (1.64 + C.h) / 2, z + (i ? -1 : 1) * (w / 2 - 0.08), 0, 0, Math.PI / 2) })
+    }
+    // Iron corner plates at the top of the front.
+    for (const s of [-1, 1]) { iron.push({ geo: eased(0.006, 0.1, 0.12, { lod: 'far' }), m: at(fx - 0.004, C.h - 0.06, s * (cw - 0.06)) }) }
+    const chestRoot = new Group(); chestRoot.position.set(C.x, FLOOR, C.z); chest.add(chestRoot)
+    add(chestRoot, merge(body), wood, 0, 0, 0, { cast: true })
+    add(chestRoot, merge(iron), keep(new MeshStandardMaterial({ color: '#2a2622', roughness: 0.5, metalness: 0.6, map: kit.speckle.map })))
+    // On the open shelf: a tea caddy, two cups, a tin; and on top, a radio's worth of nothing but a small box of matches.
+    const things: Part[] = []
+    things.push({ geo: hue(lathe([[0, 0], [0.07, 0], [0.072, 0.01], [0.072, 0.17], [0.074, 0.175], [0.074, 0.22], [0.06, 0.228], [0, 0.23]], 24), [0.14, 0.1, 0.08]), m: at(0.05, SH1 + 0.013, rz0 + 0.2) })
+    for (const [x, z, y] of [[0.02, rz1 - 0.15, SH2 + 0.013], [0.06, rz1 - 0.34, SH2 + 0.013], [0.04, rz0 + 0.45, 0.5]] as const) {
+      things.push({ geo: hue(lathe([[0, 0.006], [0.02, 0.006], [0.025, 0], [0.03, 0], [0.034, 0.011], [0.042, 0.024], [0.048, 0.045], [0.052, 0.07], [0.052, 0.09], [0.048, 0.085], [0.047, 0.068], [0.043, 0.042], [0.035, 0.022], [0, 0.011]], 20), [0.86, 0.84, 0.76]), m: at(x, y, z) })
+    }
+    add(chestRoot, merge(things), ware)
+    shades.flat(C.x - 0.05, FLOOR + 0.004, C.z, C.d + 0.6, C.w + 0.5, 0.55)
+    shades.upright(X1 - 0.17, FLOOR + C.h / 2, C.z, C.w + 0.4, C.h + 0.3, 0.25, -Math.PI / 2)
   }
-  // The staggered shelves in the open middle, and the post between them.
-  const SH1 = LOW + 0.38; const SH2 = LOW + 0.56
-  cb.box(C.d - 0.12, 0.03, cw - 0.05, 0.03, SH1, -cw / 2 + 0.02, { r: 0.004, grain: 'z' })
-  cb.box(C.d - 0.12, 0.03, cw - 0.05, 0.03, SH2, cw / 2 - 0.02, { r: 0.004, grain: 'z' })
-  cb.box(0.03, SH2 - SH1 + 0.03, 0.03, -0.1, (SH1 + SH2) / 2, 0.02, { grain: 'y' })
-  cb.build(chest, keyaki, { cast: true })
-  // Pulls let into the doors.
-  const pullParts: Part[] = []
-  for (const [y, zs] of [[LOW * 0.5, [-0.25, 0.25]], [(MID + C.h) / 2, [-0.25, 0.25]]] as const) {
-    for (const z of zs) { pullParts.push({ geo: new CylinderGeometry(0.025, 0.025, 0.01, 18), m: at(-cd - 0.02 + (z > 0 ? 0.03 : 0), y, z, 0, 0, Math.PI / 2) }) }
-  }
-  add(chest, merge(pullParts), kit.dark)
-  // On the shelves: a tea caddy, a cup turned over to dry, a small tin.
-  const caddy = keep(new MeshPhysicalMaterial({ color: '#1c1410', roughness: 0.3, clearcoat: 0.8, map: kit.speckle.map }))
-  add(chest, lathe([[0, 0], [0.07, 0], [0.072, 0.01], [0.072, 0.17], [0.074, 0.175], [0.074, 0.22], [0.06, 0.228], [0, 0.23]], 28), caddy, 0.05, SH1 + 0.015, -cw / 2 + 0.02, { cast: true })
-  add(chest, teacup(), kit.celadon, 0.02, SH2 + 0.015 + 0.092, cw / 2 - 0.1, { cast: true, rx: Math.PI })
-  add(chest, teacup(), kit.celadon, 0.04, LOW + 0.02, 0.32, { cast: true, ry: 1 })
-  add(chest, new CylinderGeometry(0.06, 0.06, 0.12, 24), brass, 0.1, LOW + 0.08, -0.42, { cast: true })
-  shade(C.x - 0.05, FLOOR + 0.004, C.z, C.d + 0.6, C.w + 0.5, 0.6)
 
   // ------------------------------------------------------------ the board for a tree
-  // A thick slab with its natural edge left on the front: where one tree is
-  // brought in and shown, alone, for a while.
+  // A thick slab with its natural edge left on the front: where one tree is brought in and shown, alone, for a while.
   const board = part('jiita')
-  const BD = BOARD
-  const slab = woodBox(BD.w, BD.h, BD.d, { r: 0.02, seg: 2, grain: 'x', u: 1.2, off: r() })
   {
-    // The front edge follows the tree it was cut from.
+    const BD = BOARD
+    const slab = eased(BD.w, BD.h, BD.d, { grain: 0, r: 0.02, lod: 'mid', cuts: [[-0.7, -0.35, 0, 0.35, 0.7], [], []] })
     const p = slab.getAttribute('position')
     for (let i = 0; i < p.count; i++) {
       if (p.getZ(i) > BD.d / 2 - 0.05) { p.setZ(i, p.getZ(i) - 0.04 * (1 + Math.sin(p.getX(i) * 2.3 + 1) * 0.6 + Math.sin(p.getX(i) * 6.1) * 0.2)) }
     }
     slab.computeVertexNormals()
+    hue(slab, [0.95, 0.78, 0.6])
+    add(board, slab, wood, BD.x, FLOOR + BD.h / 2 + 0.005, BD.z)
+    shades.flat(BD.x, FLOOR + 0.004, BD.z, BD.w + 0.5, BD.d + 0.45, 0.6)
   }
-  const boardMat = keep(new MeshPhysicalMaterial({ map: kit.woods.cedar.map, normalMap: kit.woods.cedar.normalMap, normalScale: new Vector2(0.4, 0.4), color: '#c89a70', roughness: 0.4, clearcoat: 0.4, clearcoatRoughness: 0.3 }))
-  add(board, slab, boardMat, BD.x, FLOOR + BD.h / 2 + 0.005, BD.z, { cast: true })
-  shade(BD.x, FLOOR + 0.004, BD.z, BD.w + 0.5, BD.d + 0.45, 0.62)
 
   // ------------------------------------------------------------ the things of the house
-  // The clock and the calendar between the doors, the ink pine over the lintel, the lamp over the table, a game of go.
-  const warmth = buildWarmth(kit, g, { table: TABLE_AT })
+  // The clock and the calendar on the post between the doors, the ink pine over the fusuma, the lamp over the table, a game of go.
+  const warmth = buildWarmth(kit, g, shades, wood, { table: TABLE_AT })
+  F.build(part('beams'), kit, { wood: stuff.timber, plaster: stuff.earth, ceil: stuff.ceiling, mats: stuff.rush, heri: stuff.cloth }, { mats: 'chanoma' })
+  // The ash and coals in the brazier answer to the hearth's meshes; say so for the brazier itself.
+  shades.build(g, kit)
 
   // ------------------------------------------------------------ steam
   // A thread of steam from the kettle's spout, and a breath of it from the cup.
@@ -591,6 +510,8 @@ export function buildChanoma (kit: HouseKit): Chanoma {
   steam.frustumCulled = false
   g.add(steam)
   const seeds = Array.from({ length: N }, () => r())
+  const cupSteam = { x: cupAt.x, y: cupAt.y + 0.21, z: cupAt.z }
+  const spoutTip = hearth.spout
   let sun = 1
 
   return {
@@ -599,23 +520,22 @@ export function buildChanoma (kit: HouseKit): Chanoma {
     setSun (v: number) {
       sun = v
       warmth.setSun(v)
-      ember.emissiveIntensity = lerp(2.4, 1.1, v)
-      glowMat.opacity = lerp(0.45, 0.16, v)
+      hearth.setSun(v)
     },
     update (time: number) {
       warmth.update(time)
-      // Each puff rises, drifts and spreads, and fades; the kettle's in a thin curling thread, the cup's barely there.
+      hearth.update(time)
       for (let i = 0; i < N; i++) {
         const fromCup = i >= N - 8
-        const life = fromCup ? 3.4 : 2.6
+        const life = fromCup ? 3.4 : 2.8
         const k = ((time + (seeds[i] as number) * life) % life) / life
         const o = fromCup ? cupSteam : spoutTip
-        const rise = k * (fromCup ? 0.32 : 0.75)
+        const rise = k * (fromCup ? 0.32 : 0.8)
         const sway = Math.sin(time * 0.9 + k * 5 + (seeds[i] as number) * 2) * 0.03 * k
-        sp[i * 3] = o.x + sway + (fromCup ? 0 : k * 0.06)
+        sp[i * 3] = o.x + sway + (fromCup ? 0 : k * 0.08)
         sp[i * 3 + 1] = o.y + rise
         sp[i * 3 + 2] = o.z + Math.cos(time * 0.7 + k * 4) * 0.025 * k
-        const a = Math.sin(Math.PI * Math.min(1, k * 1.2)) * (fromCup ? 0.1 : 0.32) * lerp(0.7, 1, sun)
+        const a = Math.sin(Math.PI * Math.min(1, k * 1.2)) * (fromCup ? 0.1 : 0.3) * lerp(0.7, 1, sun)
         sc[i * 4] = sc[i * 4 + 1] = sc[i * 4 + 2] = 1; sc[i * 4 + 3] = a
       }
       steamGeo.getAttribute('position').needsUpdate = true
@@ -624,3 +544,4 @@ export function buildChanoma (kit: HouseKit): Chanoma {
   }
 }
 
+export type { Color }

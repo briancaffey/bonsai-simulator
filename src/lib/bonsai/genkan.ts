@@ -9,20 +9,30 @@
 // its peg, and a low lamp is lit at dusk. Outside on the post, the family's
 // name on a board, weathered past reading.
 //
+// From photographs of entrances of the period: the earth floor of tataki goes
+// darker and glossier along the line feet take from the door to the step; the
+// step stone is a dressed block of granite, its top worn a little hollow; the
+// walls are earth plaster set back between posts that stand proud of it, a
+// dark board skirting where umbrellas knock; the hall is boarded and its
+// ceiling is long boards on battens.
+//
 // Made of the house's own timber, plaster and paper (`HouseKit`).
 
 import {
   Group, Mesh, PlaneGeometry, CylinderGeometry, TorusGeometry, SphereGeometry, BoxGeometry,
   MeshStandardMaterial, MeshPhysicalMaterial, MeshBasicMaterial, Color, Vector2, Vector3,
-  DoubleSide, AdditiveBlending, type BufferGeometry
+  DoubleSide, AdditiveBlending, Float32BufferAttribute, type BufferGeometry
 } from 'three'
-import { lerp } from './rng'
-import { woodBox, merge, at, lathe, tube, blossom, leaf, type Part } from './roomParts'
+import { lerp, noise3 } from './rng'
+import { woodBox, merge, at, lathe, tube, blossom, leaf, tint, type Part } from './roomParts'
+import { eased } from './roomFabric'
+import { surface } from './surfaces'
+import { RoomFrame, houseStuff, KH } from './roomsFrame'
 import { FLOOR, CEIL, BEAM, type HouseKit } from './room'
 import { SlidingDoor, type DoorPlan } from './doors'
 import type { Floor, Solid, Wall } from './plan'
 import type { Season } from './species'
-import { NORTH, IN, DOMA, STEP_X, BOARD_Y, PART, maker, flatStone, sandal, boardDoor, namePlateTexture, glowTexture, matte } from './hearth'
+import { NORTH, IN, DOMA, STEP_X, BOARD_Y, PART, maker, sandal, boardDoor, namePlateTexture, glowTexture, matte } from './hearth'
 
 export const GENKAN = { x0: NORTH.x0, x1: IN.line, z0: NORTH.z0, z1: NORTH.mid }
 /** The hall's wall toward the living room; the living room's own face of it is at x = 12.5, and a door slides inside it. */
@@ -103,13 +113,13 @@ export function buildGenkan (kit: HouseKit): Genkan {
   const g = new Group()
   g.userData.info = 'genkan'
   const M = maker(kit, kit.seed + 700, g)
-  const { r, keep, part, add, ghost, batch, shade, wallShade, finishShade, wall, finishWalls } = M
+  const { r, keep, part, add, ghost, batch, shade, wallShade, finishShade } = M
 
   const keyaki = keep(new MeshPhysicalMaterial({
-    map: kit.woods.post.map, normalMap: kit.woods.post.normalMap, normalScale: new Vector2(0.4, 0.4), color: '#ffcfa8', roughness: 0.4, clearcoat: 0.4, clearcoatRoughness: 0.3
+    map: kit.woods.post.map, normalMap: kit.woods.post.normalMap, normalScale: new Vector2(0.4, 0.4), color: '#e8c4a4', roughness: 0.4, clearcoat: 0.4, clearcoatRoughness: 0.3
   }))
-  const cedar = keep(new MeshStandardMaterial({ map: kit.woods.cedar.map, normalMap: kit.woods.cedar.normalMap, normalScale: new Vector2(0.5, 0.5), color: '#e8c8a0', roughness: 0.7 }))
-  const tataki = matte(kit, '#958b7c', { roughness: 0.97, normalScale: new Vector2(1.6, 1.6) })
+  const cedar = keep(new MeshStandardMaterial({ map: kit.woods.cedar.map, normalMap: kit.woods.cedar.normalMap, normalScale: new Vector2(0.5, 0.5), color: '#d2bea6', roughness: 0.7 }))
+  const tataki = matte(kit, '#958b7c', { roughness: 0.97, normalScale: new Vector2(1.6, 1.6), vertexColors: true })
   const stone = matte(kit, '#b9b6ac', { roughness: 0.82, normalScale: new Vector2(1.4, 1.4) })
 
   // ------------------------------------------------------------ floors
@@ -122,53 +132,86 @@ export function buildGenkan (kit: HouseKit): Genkan {
     for (let i = 0; i < uv.count; i++) { uv.setXY(i, uv.getX(i) * w / 1.9, uv.getY(i) * d / 14 * 6.4) }
   }
   add(floors, hall, kit.boards, (NORTH.x0 + STEP_X) / 2, BOARD_Y, (IN.z0 - PART) / 2, { rx: -Math.PI / 2 })
-  // The earth floor, beaten hard (三和土, tataki).
-  const earth = new PlaneGeometry(IN.x1 - STEP_X + 0.06, -PART - IN.z0)
+  // The earth floor, beaten hard (三和土, tataki): trodden darker and smoother on the line from the door to the step.
+  const earth = new PlaneGeometry(IN.x1 - STEP_X + 0.06, -PART - IN.z0, 24, 36)
   {
-    const uv = earth.getAttribute('uv')
-    for (let i = 0; i < uv.count; i++) { uv.setXY(i, uv.getX(i) * 2.2, uv.getY(i) * 3.8) }
+    const uv = earth.getAttribute('uv'); const p = earth.getAttribute('position')
+    const col = new Float32Array(p.count * 3)
+    const cx = (STEP_X + IN.x1 + 0.06) / 2; const cz = (IN.z0 - PART) / 2
+    for (let i = 0; i < uv.count; i++) {
+      uv.setXY(i, uv.getX(i) * 2.2, uv.getY(i) * 3.8)
+      const x = cx + p.getX(i); const z = cz - p.getY(i)
+      // The line: from between the lattice leaves to the step stone, and along the step.
+      const ax = IN.x1; const az = (KOSHI.z0 + KOSHI.z1) / 2; const bx = SHOE.x + 0.4; const bz = SHOE.z
+      const t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / ((bx - ax) ** 2 + (bz - az) ** 2)))
+      const d = Math.hypot(x - ax - (bx - ax) * t, z - az - (bz - az) * t)
+      const step = Math.exp(-Math.pow((x - STEP_X - 0.3) / 0.35, 2)) * 0.5
+      const trod = Math.min(1, Math.exp(-Math.pow(d / 0.5, 2)) + step)
+      const k = (1 - 0.2 * trod) * (0.95 + 0.07 * noise3(x * 1.4, 1, z * 1.4, 3))
+      col[i * 3] = k; col[i * 3 + 1] = k * 0.98; col[i * 3 + 2] = k * 0.95
+    }
+    earth.setAttribute('color', new Float32BufferAttribute(col, 3))
   }
   add(floors, earth, tataki, (STEP_X + IN.x1 + 0.06) / 2, DOMA, (IN.z0 - PART) / 2, { rx: -Math.PI / 2 })
   // The step up: one board of keyaki along the edge, polished by feet.
   const kamachi = part('agarikamachi')
   add(kamachi, woodBox(0.24, BOARD_Y - DOMA, -PART - IN.z0, { r: 0.012, seg: 2, grain: 'z', u: 1.4, off: r() }), keyaki, STEP_X - 0.06, (BOARD_Y + DOMA) / 2 - 0.001, (IN.z0 - PART) / 2, { cast: true })
   shade(STEP_X + 0.25, DOMA + 0.003, (IN.z0 - PART) / 2, 0.7, -PART - IN.z0, 0.5)
-  // The shoe stone: broad and flat, a step between the earth and the board.
+  // The step stone: a dressed block of granite between the earth and the board, its top worn a little hollow.
   const shoe = part('kutsunugi')
-  const shoeStone = add(shoe, flatStone(kit.seed + 701, 0.13, 3), stone, SHOE.x, SHOE.top - 0.13 * 0.62, SHOE.z, { receive: true })
-  shoeStone.scale.set(SHOE.rx * 1.15, 1, SHOE.rz * 1.1)
-  shoeStone.rotation.y = 0.08
+  {
+    const sw = SHOE.rx * 2.1; const sd = SHOE.rz * 2.1; const sh = SHOE.top - DOMA + 0.04
+    const block = eased(sw, sh, sd, { r: 0.03 })
+    const p = block.getAttribute('position')
+    for (let i = 0; i < p.count; i++) {
+      if (p.getY(i) > sh / 2 - 0.001) { p.setY(i, p.getY(i) - 0.012 * Math.exp(-((p.getX(i) / (sw * 0.3)) ** 2 + (p.getZ(i) / (sd * 0.3)) ** 2))) }
+    }
+    block.computeVertexNormals()
+    const granite = surface('granite', { seed: kit.seed + 702, age: 0.5 })
+    add(shoe, block, granite, SHOE.x, DOMA - 0.04 + sh / 2, SHOE.z, { receive: true, ry: 0.02 })
+  }
   shade(SHOE.x, DOMA + 0.004, SHOE.z, SHOE.rx * 3, SHOE.rz * 2.8, 0.55, 'round')
 
   // ------------------------------------------------------------ walls and ceiling
-  const H = CEIL - DOMA
-  // East: one face from the earth up; the hall's floor hides its foot there.
-  wall(IN.x1 - NORTH.x0, H, (NORTH.x0 + IN.x1) / 2, DOMA + H / 2, IN.z0, 0)
-  // North, round the lattice door.
+  const stuff = houseStuff(kit)
+  const F = new RoomFrame(kit.seed + 710, { floor: DOMA })
   const jamb = 0.12
-  wall(KOSHI.z0 - jamb - IN.z0, H, IN.x1, DOMA + H / 2, (IN.z0 + KOSHI.z0 - jamb) / 2, -Math.PI / 2)
-  wall(-PART - KOSHI.z1 - jamb, H, IN.x1, DOMA + H / 2, (KOSHI.z1 + jamb - PART) / 2, -Math.PI / 2)
-  wall(KOSHI.z1 - KOSHI.z0 + jamb * 2, CEIL - HEAD - 0.15, IN.x1, (HEAD + 0.15 + CEIL) / 2, (KOSHI.z0 + KOSHI.z1) / 2, -Math.PI / 2)
+  // Posts in the corners and either side of the doors, standing proud of the plaster.
+  F.post(HALL_X - 0.04, IN.z0 - 0.0, BOARD_Y - 0.1, CEIL - BOARD_Y + 0.1, 0.16, 0.18)
+  F.post(IN.x1, IN.z0, DOMA, CEIL - DOMA, 0.18, 0.18)
+  F.post(IN.x1, -PART + 0.03, DOMA, CEIL - DOMA, 0.18, 0.18)
+  F.post(STEP_X, -PART + 0.03, DOMA, CEIL - DOMA, 0.2, 0.18)
+  F.post(IN.x1, KOSHI.z0 - jamb / 2 - 0.02, DOMA, CEIL - DOMA, 0.18, jamb + 0.04)
+  F.post(IN.x1, KOSHI.z1 + jamb / 2 + 0.02, DOMA, CEIL - DOMA, 0.18, jamb + 0.04)
+  // East: one face from the earth up.
+  F.wall('x', IN.z0, 1, NORTH.x0, IN.x1, DOMA, CEIL)
+  // North, round the lattice door.
+  F.wall('z', IN.x1, -1, IN.z0, KOSHI.z0 - jamb, DOMA, CEIL)
+  F.wall('z', IN.x1, -1, KOSHI.z1 + jamb, -PART, DOMA, CEIL)
+  F.wall('z', IN.x1, -1, KOSHI.z0 - jamb, KOSHI.z1 + jamb, HEAD + 0.15, CEIL)
   // West, the hollow wall to the kitchen, round its door.
-  wall(IN.x1 - 14.45, H, (14.45 + IN.x1) / 2, DOMA + H / 2, -PART, Math.PI)
-  wall(14.45 - HALL_X, CEIL - BEAM, (HALL_X + 14.45) / 2, (BEAM + CEIL) / 2, -PART, Math.PI)
-  // South, toward the living room, round its door; the hall's floor is the foot of it.
-  const SH = CEIL - BOARD_Y
-  wall(-2.5 - IN.z0, SH, HALL_X, BOARD_Y + SH / 2, (IN.z0 - 2.5) / 2, Math.PI / 2)
-  wall(-0.4 + PART, SH, HALL_X, BOARD_Y + SH / 2, (-0.4 - PART) / 2, Math.PI / 2)
-  wall(2.1, CEIL - BEAM, HALL_X, (BEAM + CEIL) / 2, -1.45, Math.PI / 2)
-  finishWalls(part('plaster'))
+  F.wall('x', -PART, -1, 14.45, IN.x1, DOMA, CEIL)
+  F.wall('x', -PART, -1, HALL_X, 14.45, BEAM + KH, CEIL)
+  // South, toward the living room, round its door.
+  F.wall('z', HALL_X, 1, IN.z0, -2.5, BOARD_Y, CEIL)
+  F.wall('z', HALL_X, 1, -0.4, -PART, BOARD_Y, CEIL)
+  F.wall('z', HALL_X, 1, -2.5, -0.4, BEAM + KH, CEIL)
+  // The lintels' line carried round the walls, and the rail where the walls meet the ceiling.
+  F.falseLintel('x', HALL_X, IN.x1, IN.z0, 1, BEAM)
+  F.falseLintel('x', HALL_X, IN.x1, -PART, -1, BEAM)
+  F.falseLintel('z', IN.z0, -PART, HALL_X, 1, BEAM)
+  F.ceilingRail('x', HALL_X, IN.x1, IN.z0, 1, CEIL)
+  F.ceilingRail('x', HALL_X, IN.x1, -PART, -1, CEIL)
+  F.ceilingRail('z', IN.z0, -PART, HALL_X, 1, CEIL)
+  F.ceilingRail('z', IN.z0, -PART, IN.x1, -1, CEIL)
+  F.ceiling(HALL_X, IN.x1, IN.z0, -PART, CEIL)
+  F.footStrip('x', HALL_X, STEP_X, IN.z0, 1, BOARD_Y)
+  F.build(part('beams'), kit, { wood: stuff.timber, plaster: stuff.earth, ceil: stuff.ceiling })
   for (const [x, z, ry, len] of [[(NORTH.x0 + IN.x1) / 2, IN.z0 + 0.25, 0, IN.x1 - NORTH.x0], [IN.x1 - 0.25, (IN.z0 - PART) / 2, Math.PI / 2, -PART - IN.z0], [(STEP_X + IN.x1) / 2, -PART - 0.25, 0, IN.x1 - STEP_X]] as const) {
     shade(x, DOMA + 0.003, z, len + 0.6, 0.9, 0.3, 'rect', ry)
   }
   shade((NORTH.x0 + STEP_X) / 2, BOARD_Y + 0.003, IN.z0 + 0.25, STEP_X - NORTH.x0 + 0.4, 0.9, 0.3)
   shade(HALL_X + 0.25, BOARD_Y + 0.003, (IN.z0 - PART) / 2, 0.9, 5.2, 0.3)
-
-  const frame = batch()
-  // Posts in the corners and either side of the doors.
-  for (const [x, z] of [[HALL_X + 0.06, IN.z0 + 0.06], [IN.x1 - 0.06, IN.z0 + 0.06], [IN.x1 - 0.06, -PART - 0.06], [HALL_X + 0.06, -PART - 0.06]] as const) {
-    frame.box(0.14, CEIL - DOMA, 0.14, x, (DOMA + CEIL) / 2, z, { r: 0.012, grain: 'y' })
-  }
   // A dark board wainscot round the earth floor, where wet umbrellas and boots knock the wall.
   const skirt = batch()
   skirt.box(IN.x1 - STEP_X, 0.46, 0.02, (STEP_X + IN.x1) / 2, DOMA + 0.23, IN.z0 + 0.01, { grain: 'x', u: 0.6 })
@@ -176,20 +219,6 @@ export function buildGenkan (kit: HouseKit): Genkan {
   skirt.box(0.02, 0.46, KOSHI.z0 - jamb - IN.z0, IN.x1 - 0.01, DOMA + 0.23, (IN.z0 + KOSHI.z0 - jamb) / 2, { grain: 'z', u: 0.6 })
   skirt.box(0.02, 0.46, -PART - KOSHI.z1 - jamb, IN.x1 - 0.01, DOMA + 0.23, (KOSHI.z1 + jamb - PART) / 2, { grain: 'z', u: 0.6 })
   skirt.build(part('beams'), kit.dark)
-  // A rail at the height of the lintels all round, and the rail where the walls meet the ceiling.
-  for (const [x, z, ry, len] of [[(NORTH.x0 + IN.x1) / 2, IN.z0 + 0.03, 0, IN.x1 - NORTH.x0], [(NORTH.x0 + IN.x1) / 2, -PART - 0.03, 0, IN.x1 - NORTH.x0], [HALL_X + 0.03, (IN.z0 - PART) / 2, Math.PI / 2, -PART - IN.z0], [IN.x1 - 0.03, (IN.z0 - PART) / 2, Math.PI / 2, -PART - IN.z0]] as const) {
-    frame.box(len, 0.1, 0.08, x, CEIL - 0.05, z, { ry, r: 0.008, grain: 'x' })
-    if (x !== IN.x1 - 0.03) { frame.box(len, 0.16, 0.05, x, BEAM + 0.08, z, { ry, r: 0.008, grain: 'x' }) }
-  }
-  // Ceiling: cedar boards on battens.
-  for (let z = IN.z0 + 0.55; z < -PART - 0.3; z += 1.1) { frame.box(IN.x1 - HALL_X, 0.07, 0.09, (HALL_X + IN.x1) / 2, CEIL - 0.035, z, { r: 0.008, grain: 'x' }) }
-  frame.build(part('beams'), kit.post)
-  {
-    const ceil = new PlaneGeometry(IN.x1 - HALL_X, -PART - IN.z0)
-    const uv = ceil.getAttribute('uv')
-    for (let i = 0; i < uv.count; i++) { uv.setXY(i, uv.getX(i) * (IN.x1 - HALL_X) / 14, uv.getY(i) * (-PART - IN.z0) / 11) }
-    add(part('beams'), ceil, kit.ceiling, (HALL_X + IN.x1) / 2, CEIL, (IN.z0 - PART) / 2, { rx: Math.PI / 2, cast: true })
-  }
 
   // ------------------------------------------------------------ the shoe shelf
   // A cupboard on the earth floor against the east wall: two sliding doors,
@@ -238,9 +267,8 @@ export function buildGenkan (kit: HouseKit): Genkan {
       one.sole.dispose(); one.thong.dispose()
     }
     const sandals = part('geta')
-    add(sandals, merge(soles), cedar, 0, 0, 0, { cast: true })
-    add(sandals, merge(rush), matte(kit, '#c8b48a', { roughness: 0.95 }), 0, 0, 0, { cast: true })
-    add(sandals, merge(thongs), matte(kit, '#3a2026', { roughness: 0.85 }), 0, 0, 0)
+    const all = [...soles.map(q => ({ geo: tint(q.geo, () => [0.78, 0.66, 0.52]), m: q.m })), ...rush.map(q => ({ geo: tint(q.geo, () => [0.78, 0.71, 0.54]), m: q.m })), ...thongs.map(q => ({ geo: tint(q.geo, () => [0.23, 0.13, 0.15]), m: q.m }))]
+    add(sandals, merge(all), matte(kit, '#ffffff', { roughness: 0.9, vertexColors: true }))
     shade(15.73, DOMA + 0.004, -0.77, 0.9, 0.9, 0.45, 'round')
   }
   shade(gx, DOMA + 0.004, gz + 0.1, gw + 0.5, gd + 0.6, 0.6)

@@ -155,7 +155,13 @@ const en: Record<string, Thing> = {
   himekuri: { name: 'Tear-off calendar', native: '日めくり', text: 'A calendar of one leaf a day, torn off each morning. Sundays are printed in red.' },
   suibokuga: { name: 'Ink painting', native: '水墨画', text: 'A pine in ink and wash, framed over the lintel. The pine is the tree of long life, and the shape every bonsai remembers.' },
   denki: { name: 'Hanging lamp', native: '電灯', text: 'One bulb under a paper shade over the table. It is put on at dusk and the family gathers under it.' },
-  goban: { name: 'Go board', native: '碁盤', text: 'A thick block of kaya wood on four legs, with a game left half played. The legs are carved like gardenia fruit, kuchinashi: "no mouth", for the onlooker who must not comment.' }
+  goban: { name: 'Go board', native: '碁盤', text: 'A thick block of kaya wood on four legs, with a game left half played. The legs are carved like gardenia fruit, kuchinashi: "no mouth", for the onlooker who must not comment.' },
+  crown: { name: 'Toyota Crown', native: 'クラウン', text: 'A Crown four-door hardtop of the mid 1980s, the seventh of the name. Its advertisements said "itsuka wa Crown": some day, a Crown. A man bought one when he had arrived, and kept it washed for twenty years. The door glass has no frames, and the steering wheel is on the right, as Japan drives on the left.' },
+  keitora: { name: 'Kei truck', native: '軽トラ', text: 'A Suzuki Carry, the smallest class of truck: under the rules of its day no more than 3.2 m long, 1.4 m wide and 550 cc. The cab sits over the front wheels, so the bed is long for the size. Its three sides drop flat for loading. Every farm had one.' },
+  fendermirror: { name: 'Fender mirror', native: 'フェンダーミラー', text: 'Mirrors out on the front wings. Until 1983 the rules allowed no other place. The driver sees them without turning his head, so taxis and some large saloons kept them long after.' },
+  numberplate: { name: 'Number plate', native: 'ナンバープレート', text: 'The place it is registered, a class number, a kana and up to four figures. White with green letters for a private car; yellow with black for a kei. An aluminium seal over the rear plate\'s left bolt shows it was fixed by the transport office.' },
+  lace: { name: 'Lace covers', native: 'レースのカバー', text: 'White lace over the headrests and the seat backs, and a lace cover on the box of tissues on the shelf. In the Showa years a kept car, like a taxi, wore them.' },
+  crates: { name: 'Crates', native: '木箱', text: 'Slatted wooden crates for pots and for vegetables, roped to the truck\'s hooks when it goes on the road.' }
 }
 
 const ja: Record<string, Thing> = {
@@ -306,7 +312,13 @@ const ja: Record<string, Thing> = {
   himekuri: { name: '日めくり', text: '一日一枚の暦。毎朝一枚破ります。日曜は赤。' },
   suibokuga: { name: '水墨画', text: '墨の松を鴨居の上に。松は長寿の木で、どの盆栽も思い出す姿です。' },
   denki: { name: '電灯', text: '卓の上の紙の笠の電灯。夕方に点けると、家族がその下に集まります。' },
-  goban: { name: '碁盤', text: '榧の厚い盤に四つの脚。打ちかけの碁がそのままに。脚は梔子の実の形、口無し:見ている者は口を出すなということ。' }
+  goban: { name: '碁盤', text: '榧の厚い盤に四つの脚。打ちかけの碁がそのままに。脚は梔子の実の形、口無し:見ている者は口を出すなということ。' },
+  crown: { name: 'クラウン', text: '1980年代半ばの4ドアハードトップ、7代目。広告の言葉は「いつかはクラウン」。ひと仕事を終えた人が買い、二十年洗って乗り続けました。ドアガラスに枠がなく、ハンドルは右。' },
+  keitora: { name: '軽トラ', text: 'スズキ・キャリイ。いちばん小さな区分のトラックで、当時の規格は長さ3.2m、幅1.4m、550ccまで。運転席が前輪の上にあるので、荷台が長くとれます。三方の煽りが倒れて荷を積みやすい。どの農家にも一台ありました。' },
+  fendermirror: { name: 'フェンダーミラー', text: '前のフェンダーに立つミラー。1983年までは、ほかの場所は認められていませんでした。首を回さずに見えるので、タクシーや大きな車は長く使い続けました。' },
+  numberplate: { name: 'ナンバープレート', text: '地名、分類番号、ひらがな、四桁までの数字。自家用は白地に緑、軽は黄色地に黒。後ろのプレートの左のボルトには、陸運局のアルミの封印が掛かっています。' },
+  lace: { name: 'レースのカバー', text: 'ヘッドレストと背もたれに白いレース、棚のティッシュの箱にもレースのカバー。昭和の大事にされた車は、タクシーのようにこれを掛けていました。' },
+  crates: { name: '木箱', text: '鉢や野菜を運ぶ板の木箱。道を走るときは、荷台のフックにロープで縛ります。' }
 }
 
 const zh: Record<string, Thing> = {
@@ -457,7 +469,13 @@ const zh: Record<string, Thing> = {
   himekuri: { name: '日历', native: '日めくり', text: '一天一页的日历,每天早上撕一页。星期天印成红色。' },
   suibokuga: { name: '水墨画', native: '水墨画', text: '门楣上方镶框的水墨松树。松是长寿之树,也是每一盆盆景心中的样子。' },
   denki: { name: '吊灯', native: '電灯', text: '桌子上方一盏纸罩电灯。傍晚点亮,一家人聚在灯下。' },
-  goban: { name: '棋盘', native: '碁盤', text: '厚厚的榧木棋盘,四只脚,一盘下到一半的棋。脚雕成栀子果的样子,"栀子"谐音"无口":观棋不语。' }
+  goban: { name: '棋盘', native: '碁盤', text: '厚厚的榧木棋盘,四只脚,一盘下到一半的棋。脚雕成栀子果的样子,"栀子"谐音"无口":观棋不语。' },
+  crown: { name: '丰田皇冠', native: 'クラウン', text: '1980年代中期的四门硬顶轿车,第七代皇冠。当年的广告语是“总有一天开上皇冠”。人到了这个位置才买一辆,洗洗擦擦开二十年。车门玻璃没有窗框;日本靠左行驶,方向盘在右边。' },
+  keitora: { name: '轻型卡车', native: '軽トラ', text: '铃木Carry,最小一级的卡车:当时的规定是长不过3.2米、宽不过1.4米、排量不过550毫升。驾驶室压在前轮上方,所以车斗显得很长。三面栏板都能放平装货。家家农户都有一辆。' },
+  fendermirror: { name: '翼子板后视镜', native: 'フェンダーミラー', text: '立在前翼子板上的后视镜。1983年以前,日本只允许装在这里。司机不用转头就能看到,所以出租车和一些大轿车一直沿用了很久。' },
+  numberplate: { name: '车牌', native: 'ナンバープレート', text: '登记地名、分类号、一个假名和最多四位数字。私家车白底绿字,轻型车黄底黑字。后牌左边的螺栓上压着运输局的铝封。' },
+  lace: { name: '蕾丝座套', native: 'レースのカバー', text: '头枕和靠背上罩着白色蕾丝,后窗台上的纸巾盒也套着蕾丝。昭和年代用心保养的车,像出租车一样都这样装点。' },
+  crates: { name: '木箱', native: '木箱', text: '装花盆和蔬菜的板条木箱,上路时用绳子绑在车斗的挂钩上。' }
 }
 
 export const THINGS: Record<Lang, Record<string, Thing>> = { en, ja, zh }

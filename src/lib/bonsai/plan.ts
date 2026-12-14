@@ -20,7 +20,7 @@ import { DAIDOKORO_DOORS, DAIDOKORO_FLOORS, DAIDOKORO_WALLS, DAIDOKORO_SOLIDS } 
 import { KADO_DOORS, KADO_FLOORS, KADO_WALLS, KADO_SOLIDS } from './kado'
 import { heightAt, woodAt, nearest, along, ROAD, ROAD_HALF, halfAt, BAYS, RAIL, YARD, PLOT, LAND } from './landform'
 import { roadPosts } from './road'
-import { PLACES, OUTDOOR_BOXES, LINK_BOXES, OPENED, OUTDOOR as OUTDOOR_LIST, OUTDOOR_LIKE, DOORS as WING_SPECS, PLOT_WALL } from './layout'
+import { PLACES, OUTDOOR_BOXES, LINK_BOXES, OPENED, OUTDOOR as OUTDOOR_LIST, OUTDOOR_LIKE, PLOT_WALL } from './layout'
 import { WING_PLANS } from './wing'
 import { HIGASHI_FLOORS, HIGASHI_WALLS, HIGASHI_SOLIDS } from './engawaEast'
 import { TORITSUGI_FLOORS, TORITSUGI_WALLS, TORITSUGI_SOLIDS } from './toritsugi'
@@ -57,7 +57,7 @@ export interface Zone {
   box: { x0: number, x1: number, z0: number, z1: number }
 }
 /** Two zones that see each other: through a door, or through open air (`box`, x0 x1 y0 y1 z0 z1). */
-export interface Link { a: ZoneId, b: ZoneId, door?: string, box?: readonly [number, number, number, number, number, number] }
+export interface Link { a: ZoneId, b: ZoneId, door?: string, box?: readonly [number, number, number, number, number, number], glazed?: boolean }
 
 /** How close a walker's centre comes to a wall. */
 export const WALL_GAP = 0.28
@@ -126,7 +126,6 @@ export const WALLS: Wall[] = [
   W(g.wallX - 1, gz1, -5 + 0.1, gz1),
   // The house's east end, beyond the bonsai room's corner: a post either side of the glazed door into corridor A, the wicket into the court.
   ...OPENED.southEastWall.keep.map(([a, b]) => W(-5, a, -5, b)),
-  ...WING_SPECS.filter(d => d.shut && d.id === 'higashiS').map(d => W(-5, d.span[0], -5, d.span[1])),
   // The west garden's walls, and the far side of the dry garden's.
   ...ENGAWA.walls.map(([ax, az, bx, bz]) => W(ax, az, bx, bz)),
   // The entrance, the kitchen and the approach.
@@ -208,7 +207,7 @@ export const LINKS: Link[] = [
   // Round the corner of the veranda, in the open air, between the house and the dry garden's wall.
   { a: 'south', b: 'west', box: [-5.05, -4.95, GROUND, 4.6, ENGAWA.z0, g.z1 + 0.2] },
   // Through the veranda's glass, over the court's fence, along the north strip (layout.ts).
-  ...LINK_BOXES.filter(l => !(l.a === 'higashi' && l.b === 'naka' && WING_SPECS.find(d => d.id === 'higashiNaka')?.shut)).map(l => ({ a: l.a as ZoneId, b: l.b as ZoneId, box: l.box })),
+  ...LINK_BOXES.map(l => ({ a: l.a as ZoneId, b: l.b as ZoneId, box: l.box, glazed: l.glazed })),
   // From the road over the plot wall's run east, and in at the drive-in.
   { a: 'north', b: 'yard', box: [PLOT_WALL.extend.line - 0.1, PLOT_WALL.extend.line + 0.1, GROUND, 6, PLOT_WALL.driveIn.span[0], PLOT_WALL.extend.to] }
 ]

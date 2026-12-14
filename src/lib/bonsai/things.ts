@@ -337,7 +337,15 @@ const en: Record<string, Thing> = {
   kotatsu: { name: 'Kotatsu', native: '炬燵', text: 'A low table with a heater under it and a quilt between the frame and the top. In winter you sit with your legs under the quilt; the rest of the room can stay cold.' },
   mikan: { name: 'Mandarins', native: '蜜柑', text: 'Small, sweet winter mandarins, bought by the box and kept in a basket on the kotatsu. They peel by hand, and many are eaten in an evening.' },
   konsento: { name: 'Socket', native: 'コンセント', text: 'A wall socket, low by the floor. Houses of this age have few, so one long cord often runs across the mats to it.' },
-  torinoko: { name: 'Torinoko paper', native: '鳥の子紙', text: 'A smooth cream paper of gampi and paper-mulberry fibre, named for the colour of an egg. The painted doors are backed with it plain, on the altar room\'s side.' }
+  torinoko: { name: 'Torinoko paper', native: '鳥の子紙', text: 'A smooth cream paper of gampi and paper-mulberry fibre, named for the colour of an egg. The painted doors are backed with it plain, on the altar room\'s side.' },
+  koshiita: { name: 'Skirting boards', native: '腰板', text: 'Upright boards along the foot of a wall, where feet, brooms and the wet cloth would wear plaster away. Along this corridor they are the bonsai room\'s old outer wall, kept as it was when the veranda was built round it.' },
+  oriShinbun: { name: 'Folded newspaper', native: '畳んだ新聞', text: 'Yesterday\'s paper, folded small with the front page out, the way it is read sitting down. It came out here with the tea and was left by the cushion.' },
+  enLamp: { name: 'Ceiling light', native: '縁側の灯り', text: 'A milk-glass bowl under a round steel base, fixed to the veranda\'s soffit, switched by its pull cord. At night it lights the boards between the rooms and the dark glass.' },
+  nanbuFurin: { name: 'Iron wind bell', native: '南部風鈴', text: 'A small bell of cast iron from Morioka, a paper strip hung from its striker to catch the air. Behind shut glass it hangs still; it moves only when the door to the court is open.' },
+  sandaru: { name: 'Garden sandals', native: '突っ掛け', text: 'Vinyl sandals with one broad band over the foot, stepped into without bending down. They wait on the stone below the door for whoever goes out to the trees.' },
+  nekoguchi: { name: 'Cat door', native: '猫の出入口', text: 'A square cut low in the shutter box, a flap of board hung over it. The cat comes and goes by it, and sleeps on the stacked shutters out of the rain.' },
+  senbei: { name: 'Rice crackers', native: '煎餅', text: 'Crisp crackers of rice, grilled and brushed with soy sauce. Two wait on a small dish beside the tea.' },
+  hanten: { name: 'Padded jacket', native: '半纏', text: 'A short cotton jacket quilted with wadding, worn over everything at home in winter. It was taken off when the sun through the glass grew warm, and left by the cushion.' }
 }
 
 const ja: Record<string, Thing> = {
@@ -667,7 +675,15 @@ const ja: Record<string, Thing> = {
   kotatsu: { name: '炬燵', text: '下にヒーターを付け、やぐらと天板の間に布団をはさんだ低い机。冬は布団に足を入れて座り、部屋の他の所は寒いままでも構いません。' },
   mikan: { name: '蜜柑', text: '小さくて甘い冬のみかん。箱で買い、こたつの上のかごに盛っておきます。手でむけるので、一晩にいくつも食べます。' },
   konsento: { name: 'コンセント', text: '床近くの低い所にある壁のコンセント。この年代の家には数が少なく、長いコードが畳を横切ってつながれることがよくあります。' },
-  torinoko: { name: '鳥の子紙', text: '雁皮と楮で漉いた、卵の殻の色をしたなめらかな紙。絵襖の裏、仏間の側には、この紙を無地のまま張ります。' }
+  torinoko: { name: '鳥の子紙', text: '雁皮と楮で漉いた、卵の殻の色をしたなめらかな紙。絵襖の裏、仏間の側には、この紙を無地のまま張ります。' },
+  koshiita: { name: '腰板', text: '壁の足もとに縦に張った板。足や箒や雑巾で土壁が傷まないようにします。この廊下の腰板は、縁側を回す前の座敷の外壁がそのまま残ったものです。' },
+  oriShinbun: { name: '畳んだ新聞', text: '一面を外にして小さく畳んだ昨日の新聞。座って読むときの畳み方です。お茶と一緒に持って来て、座布団のそばに置いたままです。' },
+  enLamp: { name: '縁側の灯り', text: '丸い鉄の台に乳白ガラスの笠をつけ、軒裏にじかに付けた灯り。引き紐で点けます。夜は部屋と暗いガラスのあいだの板を照らします。' },
+  nanbuFurin: { name: '南部風鈴', text: '盛岡の鋳物の小さな風鈴で、舌の下に短冊を下げて風を受けます。ガラス戸が閉まっていれば動かず、中庭への戸が開いた時だけ揺れます。' },
+  sandaru: { name: '突っ掛け', text: '甲に幅広の帯が一本ある、ビニールのサンダル。かがまずに足を入れられます。戸の下の石の上で、木を見に出る人を待っています。' },
+  nekoguchi: { name: '猫の出入口', text: '戸袋の下の方を四角く切り、板の蓋を吊るしたもの。猫はここから出入りし、雨の日は積んだ雨戸の上で眠ります。' },
+  senbei: { name: '煎餅', text: '米を焼いて醤油を塗った堅い煎餅。お茶のそばの小皿に二枚あります。' },
+  hanten: { name: '半纏', text: '綿を入れて刺した短い上着で、冬の家の中で一番上に羽織ります。ガラス越しの日が暖かくなって脱ぎ、座布団のそばに置いてあります。' }
 }
 
 const zh: Record<string, Thing> = {
@@ -997,7 +1013,15 @@ const zh: Record<string, Thing> = {
   kotatsu: { name: '被炉', native: '炬燵', text: '下面装着取暖器、架子和桌板之间夹一床被子的矮桌。冬天把腿伸进被子里坐着,屋里其他地方冷着也无妨。' },
   mikan: { name: '蜜柑', native: '蜜柑', text: '小而甜的冬季橘子,整箱买来,盛在被炉上的篮子里。用手就能剥,一晚上能吃好几个。' },
   konsento: { name: '插座', native: 'コンセント', text: '靠近地面的墙上插座。这个年代的房子插座很少,常有一根长电线横过榻榻米接过去。' },
-  torinoko: { name: '鸟之子纸', native: '鳥の子紙', text: '用雁皮和楮皮抄成的光滑乳白色纸,因颜色像蛋壳而得名。画拉门的背面,朝佛间的一侧,就素糊这种纸。' }
+  torinoko: { name: '鸟之子纸', native: '鳥の子紙', text: '用雁皮和楮皮抄成的光滑乳白色纸,因颜色像蛋壳而得名。画拉门的背面,朝佛间的一侧,就素糊这种纸。' },
+  koshiita: { name: '护墙板', native: '腰板', text: '竖着钉在墙脚的木板,免得脚、扫帚和抹布磨坏土墙。这条走廊边的护墙板,是缘侧围过来之前盆栽室的旧外墙,原样留着。' },
+  oriShinbun: { name: '折好的报纸', native: '畳んだ新聞', text: '昨天的报纸,头版朝外折得小小的,是坐着读报的折法。和茶一起拿来,就放在坐垫旁边。' },
+  enLamp: { name: '缘侧的灯', native: '縁側の灯り', text: '圆形铁底座下一只乳白玻璃灯罩,直接装在檐下顶板上,拉绳开关。夜里照亮房间与漆黑玻璃之间的木板。' },
+  nanbuFurin: { name: '铁风铃', native: '南部風鈴', text: '盛冈出产的小铸铁风铃,铃舌下挂一张纸条迎风。玻璃门关着时它一动不动,只有通往中庭的门开着时才摇。' },
+  sandaru: { name: '拖鞋', native: '突っ掛け', text: '脚背上只有一条宽带的塑料凉拖,不用弯腰就能穿上。它们在门下的石头上,等着出去看树的人。' },
+  nekoguchi: { name: '猫洞', native: '猫の出入口', text: '在雨户箱下部切出的方洞,挂着一块木板当帘子。猫从这里进出,下雨时就睡在叠起的雨户上。' },
+  senbei: { name: '煎饼', native: '煎餅', text: '把米饼烤脆、刷上酱油的硬煎饼。茶旁的小碟里放着两片。' },
+  hanten: { name: '棉袄', native: '半纏', text: '絮了棉花、绗过线的短上衣,冬天在家里罩在最外面。玻璃透进的太阳晒暖了,便脱下来放在坐垫旁。' }
 }
 
 export const THINGS: Record<Lang, Record<string, Thing>> = { en, ja, zh }
@@ -1046,6 +1070,7 @@ export const READINGS: Record<string, string> = {
   kamimaki: 'かみまきき', karenda: 'かれんだー', ichirinzashi: 'いちりんざし', furogama: 'せきゆふろがま', toyutanku: 'とうゆたんく', kemuri: 'けむり', mengoshi: 'めんごうし',
   ranma: 'らんま', sansui: 'さんすいがのふすま', karakami: 'からかみ', hikite: 'ひきて', yukimiShoji: 'ゆきみしょうじ', tatamiYake: 'ひやけしたたたみ',
   oritatami: 'おりたたみざたく', kyakuZabuton: 'きゃくようざぶとん', washiLamp: 'わふうしょうめい', bonsaiShojo: 'しょうじょう', kotatsu: 'こたつ', mikan: 'みかん', konsento: 'こんせんと', torinoko: 'とりのこがみ',
+  koshiita: 'こしいた', oriShinbun: 'たたんだしんぶん', enLamp: 'えんがわのあかり', nanbuFurin: 'なんぶふうりん', sandaru: 'つっかけ', nekoguchi: 'ねこのでいりぐち', senbei: 'せんべい', hanten: 'はんてん',
   'species:pine': 'くろまつ', 'species:maple': 'もみじ', 'species:juniper': 'しんぱく', 'species:sakura': 'さくら', 'species:elm': 'にれ',
   'species:willow': 'やなぎ', 'species:ginkgo': 'いちょう', 'species:azalea': 'さつき', 'species:wisteria': 'ふじ', 'species:cedar': 'すぎ',
   'species:ficus': 'がじゅまる'

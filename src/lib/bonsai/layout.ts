@@ -283,9 +283,9 @@ export interface DoorSpec {
  * air start behind storm shutters (`shut`); gates do not.
  */
 export const DOORS: DoorSpec[] = [
-  { id: 'higashiS', kind: 'garasu', axis: 'z', line: -5, span: [-6.85, -5.15], zones: ['south', 'higashi'], open: false, shut: true, owner: 'engawaEast.ts', what: 'from the south veranda into corridor A' },
+  { id: 'higashiS', kind: 'garasu', axis: 'z', line: -5, span: [-6.85, -5.15], zones: ['south', 'higashi'], open: false, shut: false, owner: 'engawaEast.ts', what: 'from the south veranda into corridor A' },
   { id: 'shiori2', kind: 'gate', axis: 'z', line: -5, span: [-9.0, -7.15], zones: ['south', 'naka'], open: false, shut: false, owner: 'naka.ts', what: 'a wicket from the dry garden\'s gravel into the court' },
-  { id: 'higashiNaka', kind: 'garasu', axis: 'x', line: EN.z, span: [-1, 1], zones: ['naka', 'higashi'], open: false, shut: true, owner: 'engawaEast.ts', what: 'from corridor A down a stone into the court' },
+  { id: 'higashiNaka', kind: 'garasu', axis: 'x', line: EN.z, span: [-1, 1], zones: ['naka', 'higashi'], open: false, shut: false, owner: 'engawaEast.ts', what: 'from corridor A down a stone into the court' },
   { id: 'higashiToritsugi', kind: 'shoji', axis: 'z', line: 4.94, span: [EN.z, -5.15], zones: ['higashi', 'toritsugi'], open: true, shut: false, owner: 'toritsugi.ts', what: 'from the passage onto the veranda, the guests\' way to the bonsai room' },
   { id: 'shikidai', kind: 'shoji', axis: 'x', line: -5.06, span: [15.15, 17.35], zones: ['roka', 'genkan'], open: false, shut: false, owner: 'toritsugi.ts', what: 'from the earth floor up the shikidai onto the landing (genkan.ts makes the opening, step 3)' },
   { id: 'toritsugiRoka', kind: 'shoji', axis: 'z', line: 15.06, span: [-9.8, -5.3], zones: ['toritsugi', 'roka'], open: false, shut: false, owner: 'toritsugi.ts', what: 'from the landing south into the hall' },
@@ -364,9 +364,10 @@ export const OPENED = {
  * anything new (its round window is paper), and none from `south` but
  * through the two doors.
  */
-export const LINK_BOXES: Array<{ a: AnyZoneId, b: AnyZoneId, box: readonly [number, number, number, number, number, number], what: string }> = [
-  { a: 'higashi', b: 'naka', box: [-5, EN.x, LEVEL.tatami, 3.6, EN.z - 0.05, EN.z + 0.05], what: 'corridor A\'s glass' },
-  { a: 'higashi', b: 'naka', box: [EN.x - 0.05, EN.x + 0.05, LEVEL.tatami, 3.6, -27.5, EN.z], what: 'the engawa\'s glass' },
+export const LINK_BOXES: Array<{ a: AnyZoneId, b: AnyZoneId, box: readonly [number, number, number, number, number, number], what: string, glazed?: boolean }> = [
+  // Step 11: a wall of glass, seen through from anywhere it is in view (`glazed`), not only near and square as a window is.
+  { a: 'higashi', b: 'naka', box: [-5, EN.x, LEVEL.tatami, 3.6, EN.z - 0.05, EN.z + 0.05], what: 'corridor A\'s glass', glazed: true },
+  { a: 'higashi', b: 'naka', box: [EN.x - 0.05, EN.x + 0.05, LEVEL.tatami, 3.6, -27.5, EN.z], what: 'the engawa\'s glass', glazed: true },
   { a: 'naka', b: 'yard', box: [-5, 0, -0.15, 6, -27.6, -27.4], what: 'over the court\'s east fence' },
   { a: 'north', b: 'yard', box: [17.5, 23.6, LEVEL.ground, 6, -12.05, -11.95], what: 'along the north strip' },
   // Step 5 (tsuginoma.ts): the snow-viewing shoji's glass, seen through with the shoji shut.
@@ -567,5 +568,6 @@ export const MEASURE_VIEWS = [
   { name: 'court', stand: [-2.5, -25, Math.PI + 0.25, -0.05, false], doors: {}, what: 'from the court\'s far end, back along the engawa toward the old house' },
   { name: 'yard', stand: [21.5, -49, 2.29, -0.05, false], doors: {}, what: 'by the carport, across the yard to the wing\'s east end' },
   { name: 'butsuma', stand: [6.3, -26.6, -1.98, -0.05, false], doors: { ranmaA: 1, ranmaB: 1 }, what: 'in the altar room\'s far corner, across the mats to the butsudan, the transom doors open' },
-  { name: 'furo', stand: [16.4, -26.0, -0.25, -0.15, false], doors: { datsui: 1, yudono: 1 }, what: 'in the washroom at dusk, through the open glass door to the bath and its steam' }
+  { name: 'furo', stand: [16.4, -26.0, -0.25, -0.15, false], doors: { datsui: 1, yudono: 1 }, what: 'in the washroom at dusk, through the open glass door to the bath and its steam' },
+  { name: 'engawa-east', stand: [4.35, -26.2, Math.PI - 0.3, -0.06, false], doors: {}, what: 'at the engawa\'s far end, back along it toward the old house, the court through the glass' }
 ] as const

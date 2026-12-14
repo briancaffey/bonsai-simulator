@@ -314,7 +314,7 @@ export function buildWing (k: WingKit) {
     const enY = LEVEL.boards
     const runA = { a: V3(EN.x, 0, EN.z), b: V3(-5, 0, EN.z) }
     const runB = { a: V3(EN.x, 0, -27.5), b: V3(EN.x, 0, EN.z) }
-    const underAt = (p: Vector3) => Math.min(wet(p.z - EAST_PENT.alongA.eave), wet(p.x - EAST_PENT.alongWing.eave))
+    const underAt = (p: Vector3) => Math.max(wet(p.z - EAST_PENT.alongA.eave), wet(p.x - EAST_PENT.alongWing.eave))
     for (const [ri, r] of [runA, runB].entries()) {
       const dir = r.b.clone().sub(r.a); const len = dir.length(); dir.normalize()
       const out = V3(-dir.z, 0, dir.x)

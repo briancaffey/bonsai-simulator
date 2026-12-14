@@ -111,9 +111,9 @@ export class SlidingDoor {
 
   gap () { return gapOf(this.plan, this.open) }
 
-  /** The opening as a box, for deciding whether what lies beyond can be seen. */
+  /** The opening as a box, for deciding whether what lies beyond can be seen: a glazed door is seen through open or shut. */
   portal (out: Box3, floor: number, top: number): Box3 | null {
-    const g = this.gap()
+    const g = this.plan.kind === 'garasu' ? this.plan.span : this.gap()
     if (!g) { return null }
     const p = this.plan
     if (p.axis === 'x') { out.min.set(g[0], floor, p.line - 0.05); out.max.set(g[1], top, p.line + 0.05) } else { out.min.set(p.line - 0.05, floor, g[0]); out.max.set(p.line + 0.05, top, g[1]) }

@@ -682,7 +682,9 @@ test('up the shikidai and through every door of the new wing, the bath, the cour
     { id: 'yudono', line: -30, at: [17, -28.7], yaw: 0, from: 'furo', to: 'furo' },
     { id: 'benjo', line: -25, at: [19.18, -26.3], yaw: PI, from: 'furo', to: 'furo' },
     { id: 'shiori2', line: -5, at: [-6.3, -8.07], yaw: -PI / 2, from: 'south', to: 'naka' },
-    { id: 'nakaYard', line: -27.5, at: [-3.5, -26.2], yaw: 0, from: 'naka', to: 'yard' }
+    { id: 'nakaYard', line: -27.5, at: [-3.5, -26.2], yaw: 0, from: 'naka', to: 'yard' },
+    { id: 'higashiS', line: -5, at: [-6.3, -5.58], yaw: -PI / 2, from: 'south', to: 'higashi' },
+    { id: 'higashiNaka', line: -6.9, at: [0.5, -5.8], yaw: 0, from: 'higashi', to: 'naka' }
   ]
   /** Hold W until the eye is past the door's line by a step and more, or the time is up; where the walk ended. */
   const through = async (line: { axis: 'x' | 'z', line: number }, sign: number, ms: number) => {

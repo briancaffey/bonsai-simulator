@@ -115,8 +115,8 @@ variation (`docs/VARIATION.md`, the workshop at `/?vary`): every piece from
 here on builds its boards, posts, stones, tiles and fences with them. The shelf
 of surfaces has landed too (`docs/SURFACES.md`, the shelf view at `/?shelf`):
 33 generated materials, of which only the garden wall's earth plaster is in
-the scene so far; the rest are applied piece by piece, and the weakest
-(cedar and floor-board grain, moss, granite, gravel) are in a second round. The next two make everything after them look
+the scene so far; the rest are applied piece by piece. Tool steel and
+the roof tile's lichen are still short and are tuned where they are used. The next two make everything after them look
 better, so they go first.
 
 ### 2. Light, second round

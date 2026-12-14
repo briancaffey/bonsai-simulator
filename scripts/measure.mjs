@@ -15,6 +15,11 @@
 // the eye placed, a settle until the house is built and no thumbnail is
 // waiting, then the record started and held. Writes measure-out/<label>.json
 // and measure-out/<label>/<viewpoint>.png, and prints the table.
+//
+// Calls and triangles are the worst frame of the hold (perf.ts): the pond's
+// mirror is drawn every second frame and shadows at their interval, so one
+// frame, or the median, differs from run to run; the worst does not. The
+// medians are in the JSON (`callsMedian`, `trianglesMedian`).
 
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs'

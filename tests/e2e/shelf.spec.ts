@@ -9,6 +9,7 @@ type Shelf = {
   show(name: string): string
   light(name: string): string
   wet(x: number): number
+  view(name: string): string
   stats(): { surfaces: Array<{ name: string, bytes: number }>, mb: number }
   frames(): number
 }
@@ -33,9 +34,15 @@ test('the shelf lists its surfaces and draws every one without error', async ({ 
     const f = await page.evaluate(() => (window as unknown as { __shelf: Shelf }).__shelf.frames())
     await page.waitForFunction((f0) => (window as unknown as { __shelf: Shelf }).__shelf.frames() > f0 + 2, f)
   }
+  // The run of eight (boards, tiles, stones or blocks, each its own piece) builds for every surface.
+  await page.evaluate(() => (window as unknown as { __shelf: Shelf }).__shelf.view('run'))
+  for (const name of names) {
+    await page.evaluate((n) => (window as unknown as { __shelf: Shelf }).__shelf.show(n), name)
+  }
   await page.evaluate(() => {
     const s = (window as unknown as { __shelf: Shelf }).__shelf
-    for (const l of ['overcast', 'low', 'wet', 'noon']) { s.light(l) }
+    s.view('default')
+    for (const l of ['overcast', 'low', 'wet', 'behind', 'noon']) { s.light(l) }
     s.wet(1); s.wet(0)
   })
   const f = await page.evaluate(() => (window as unknown as { __shelf: Shelf }).__shelf.frames())

@@ -241,9 +241,9 @@ export function buildWarmth (kit: HouseKit, g: Group, shades: Shades, wood: Mate
   const glass = keep(new MeshStandardMaterial({ color: '#f6f2ea', emissive: new Color('#ffcf8a'), emissiveIntensity: 0.1, roughness: 0.35, map: kit.speckle.map }))
   {
     // A milk-glass dome with a frilled rim, the bulb under it, on a flex from a rose in the ceiling.
-    const dome = lathe([[0.06, 0.36], [0.1, 0.355], [0.2, 0.32], [0.33, 0.22], [0.42, 0.09], [0.45, 0.02], [0.47, 0.0], [0.46, -0.01], [0.43, 0.02], [0.4, 0.08], [0.31, 0.2], [0.19, 0.29], [0.09, 0.32], [0.06, 0.32]], 36)
+    const dome = lathe([[0.06, 0.36], [0.1, 0.355], [0.2, 0.32], [0.33, 0.22], [0.42, 0.09], [0.45, 0.02], [0.47, 0.0], [0.46, -0.01], [0.43, 0.02], [0.4, 0.08], [0.31, 0.2], [0.19, 0.29], [0.09, 0.32], [0.06, 0.32]], 128)
     const p = dome.getAttribute('position')
-    for (let i = 0; i < p.count; i++) { const a = Math.atan2(p.getZ(i), p.getX(i)); if (p.getY(i) < 0.05) { p.setY(i, p.getY(i) + 0.012 * Math.sin(a * 16)) } }
+    for (let i = 0; i < p.count; i++) { const a = Math.atan2(p.getZ(i), p.getX(i)); if (p.getY(i) < 0.05) { p.setY(i, p.getY(i) + 0.008 * Math.sin(a * 16)) } }
     dome.computeVertexNormals()
     add(lamp, merge([{ geo: dome }, { geo: new SphereGeometry(0.075, 14, 10), m: at(0, 0.17, 0) }]), glass, T.x, shadeY, T.z, { receive: false })
     const fit: Part[] = []

@@ -181,7 +181,7 @@ export function buildIrori (kit: HouseKit, frame: RoomFrame, P: IroriPlan): Iror
   const soot = (k: number) => (q: Vector3): [number, number, number] => { const n = 0.85 + 0.15 * noise3(q.x * 8, q.y * 8, q.z * 8, 4); return [k * n * 1.1, k * n * 0.95, k * n * 0.8] }
   // The rope: a doubled straw rope round the beam and down through the fish.
   for (const s of [-1, 1]) {
-    hook.push({ geo: tint(tube([new Vector3(X + s * 0.05, P.beam + 0.02, Z), new Vector3(X + s * 0.03, (P.beam + fishY) / 2, Z + 0.004 * s), new Vector3(X + s * 0.012, fishY + 0.05, Z)], () => 0.013, 6, { vScale: 4 }), soot(0.32)) })
+    hook.push({ geo: tint(tube([new Vector3(X + s * 0.05, P.beam + 0.02, Z), new Vector3(X + s * 0.03, (P.beam + fishY) / 2, Z + 0.004 * s), new Vector3(X + s * 0.012, fishY + 0.05, Z)], () => 0.02, 6, { vScale: 4 }), soot(0.32)) })
   }
   hook.push({ geo: tint(tube(Array.from({ length: 13 }, (_, i) => { const a = i / 12 * Math.PI * 2; return new Vector3(X + Math.sin(a) * 0.18, P.beam + 0.17 + Math.cos(a) * 0.19, Z) }), () => 0.016, 6), soot(0.3)) })
   // The fish, its tail turned up, its body thick at the gills: carved, smoothed by hands, black-brown.
@@ -229,10 +229,10 @@ export function buildIrori (kit: HouseKit, frame: RoomFrame, P: IroriPlan): Iror
 
   // ------------------------------------------------------------ the iron: rod, hook, kettle, tongs
   const iron: Part[] = []
-  iron.push({ geo: new CylinderGeometry(0.014, 0.014, tubeBot + 0.4 - hookY, 8), m: at(X, (tubeBot + 0.4 + hookY) / 2, Z) })
+  iron.push({ geo: new CylinderGeometry(0.026, 0.026, tubeBot + 0.4 - hookY, 8), m: at(X, (tubeBot + 0.4 + hookY) / 2, Z) })
   {
     const c = new CatmullRomCurve3([new Vector3(X, hookY + 0.06, Z), new Vector3(X, hookY - 0.04, Z), new Vector3(X + 0.05, hookY - 0.08, Z), new Vector3(X + 0.08, hookY - 0.03, Z), new Vector3(X + 0.07, hookY + 0.02, Z)]).getPoints(12)
-    iron.push({ geo: tube(c, () => 0.013, 6) })
+    iron.push({ geo: tube(c, () => 0.024, 8) })
   }
   // The kettle: squat, cast with hail-stone bumps (霰), a lid with a knob, a spout, and the iron bail the hook takes.
   const kettleAt = new Vector3(X + 0.05, kettleY, Z)
@@ -255,7 +255,7 @@ export function buildIrori (kit: HouseKit, frame: RoomFrame, P: IroriPlan): Iror
     const turn = at(kettleAt.x, kettleAt.y, kettleAt.z, 0.5)
     for (const geo of [body, lid, spout]) { iron.push({ geo, m: turn.clone() }) }
     // The bail crosses square to the spout, its crown under the hook.
-    iron.push({ geo: tube(bail.map(b => new Vector3(0, b.y, b.x)), () => 0.011, 6), m: turn.clone() })
+    iron.push({ geo: tube(bail.map(b => new Vector3(0, b.y, b.x)), () => 0.016, 6), m: turn.clone() })
     iron.push({ geo: new CylinderGeometry(0.02, 0.02, 0.03, 8), m: turn.clone().multiply(at(0, 0.3, -0.23, 0, Math.PI / 2)) })
     iron.push({ geo: new CylinderGeometry(0.02, 0.02, 0.03, 8), m: turn.clone().multiply(at(0, 0.3, 0.23, 0, Math.PI / 2)) })
   }

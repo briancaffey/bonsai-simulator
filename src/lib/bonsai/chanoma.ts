@@ -32,6 +32,8 @@ import { eased } from './roomFabric'
 import { surface } from './surfaces'
 import { FLOOR, CEIL, BEAM, type HouseKit } from './room'
 import { SlidingDoor, type DoorPlan } from './doors'
+import { buildLife, LIFE } from './chanomaLife'
+import type { Season } from './species'
 import { buildWarmth, GOBAN } from './chanomaWarmth'
 import { buildIrori } from './irori'
 import { RoomFrame, Shades, houseStuff, KH } from './roomsFrame'
@@ -71,7 +73,10 @@ export const CHANOMA_SOLIDS = [
   { x0: CHEST.x - CHEST.d / 2, x1: X1, z0: CHEST.z - CHEST.w / 2, z1: CHEST.z + CHEST.w / 2 },
   { x0: BOARD.x - BOARD.w / 2, x1: BOARD.x + BOARD.w / 2, z0: Z0, z1: BOARD.z + BOARD.d / 2 },
   { x: GOBAN.x, z: GOBAN.z, r: 0.62 },
-  { x: HIBACHI.x, z: HIBACHI.z, r: HIBACHI.r }
+  { x: HIBACHI.x, z: HIBACHI.z, r: HIBACHI.r },
+  { x0: X0, x1: LIFE.tv.x + LIFE.tv.d / 2, z0: LIFE.tv.z - LIFE.tv.w / 2, z1: LIFE.tv.z + LIFE.tv.w / 2 },
+  { x0: X0, x1: LIFE.books.x + LIFE.books.d / 2, z0: LIFE.books.z - LIFE.books.w / 2, z1: LIFE.books.z + LIFE.books.w / 2 },
+  { x: LIFE.rack.x, z: LIFE.rack.z, r: 0.28 }
 ]
 
 export interface Chanoma {
@@ -79,6 +84,8 @@ export interface Chanoma {
   group: Group
   doors: SlidingDoor[]
   setSun (v: number): void
+  /** The fan and the mosquito coil in summer, the paraffin stove in winter. */
+  setSeason (season: Season): void
   update (time: number, dt: number): void
 }
 
@@ -338,7 +345,7 @@ export function buildChanoma (kit: HouseKit): Chanoma {
     hue(tea, [0.32, 0.36, 0.1])
     add(cup, merge([{ geo: tall }, { geo: tea, m: at(0, 0.11, 0) }]), ware, cupAt.x, cupAt.y, cupAt.z)
     shades.flat(cupAt.x, T.top + 0.002, cupAt.z, 0.2, 0.2, 0.5, 'round')
-    add(part('teaset', table), kyusu(), kit.clay, T.x - 0.25, T.top, T.z + 0.8, { ry: 2.4 })
+    add(part('teaset', table), kyusu(), kit.clay, T.x - 0.25, T.top + 0.012, T.z + 0.8, { ry: 2.4 })
     shades.flat(T.x - 0.25, T.top + 0.002, T.z + 0.8, 0.4, 0.4, 0.5, 'round')
   }
   // The newspaper, opened out and folded back on itself, where it was put down.
@@ -495,6 +502,7 @@ export function buildChanoma (kit: HouseKit): Chanoma {
   const warmth = buildWarmth(kit, g, shades, wood, { table: TABLE_AT })
   F.build(part('beams'), kit, { wood: stuff.timber, plaster: stuff.earth, ceil: stuff.ceiling, mats: stuff.rush, heri: stuff.cloth }, { mats: 'chanoma' })
   // The ash and coals in the brazier answer to the hearth's meshes; say so for the brazier itself.
+  const life = buildLife(kit, g, shades, wood, ware, { table: TABLE_AT, chest: CHEST })
   shades.build(g, kit)
 
   // ------------------------------------------------------------ steam
@@ -517,6 +525,7 @@ export function buildChanoma (kit: HouseKit): Chanoma {
   return {
     group: g,
     doors: [door, kitchenDoor],
+    setSeason (season: Season) { life.setSeason(season) },
     setSun (v: number) {
       sun = v
       warmth.setSun(v)

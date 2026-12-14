@@ -463,16 +463,31 @@
           </article>
         </div>
       </transition>
+
+      <!-- The measure: a debugging aid, off unless ?fps or F2 (perf.ts). Numbers and abbreviations only. -->
+      <div v-if="fpsOn && perf" class="fps" data-testid="bonsai-fps" aria-hidden="true">
+        <span :class="{ over: perf.frameMs.median > budget.frameMs }">{{ perf.fps.toFixed(0) }}</span><i>fps</i>
+        <span :class="{ over: perf.frameMs.median > budget.frameMs }">{{ perf.frameMs.median.toFixed(1) }}</span><i>ms</i>
+        <span :class="{ over: perf.frameMs.p99 > budget.frameMs }">{{ perf.frameMs.p99.toFixed(1) }}</span><i>ms 1%</i>
+        <span>{{ perf.cpuMs.median.toFixed(1) }}</span><i>cpu ms</i>
+        <template v-if="perf.gpuMs !== null"><span>{{ perf.gpuMs.toFixed(1) }}</span><i>gpu ms</i></template>
+        <span :class="{ over: perf.calls > budget.calls }">{{ perf.calls }}</span><i>calls</i>
+        <span :class="{ over: perf.triangles > budget.triangles }">{{ (perf.triangles / 1000).toFixed(0) }}k</span><i>tris</i>
+        <span>{{ perf.textures }}</span><i>tex {{ perf.textureMB.toFixed(0) }} MB</i>
+        <span>{{ perf.geometries }}</span><i>geo</i>
+        <span>{{ perf.pixelRatio }}</span><i>px · sh {{ perf.shadowEvery }}</i>
+      </div>
     </template>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
+import { ref, shallowRef, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import type { WeatherChoice } from '~/lib/bonsai/sky'
 import { SPECIES, STYLES, SPECIES_ORDER, STYLE_ORDER, SEASONS, type SpeciesId, type StyleId, type Season } from '~/lib/bonsai/species'
 import { STRINGS, LANGS, fill, type Lang } from '~/lib/bonsai/i18n'
 import type { BonsaiGame, GameState, TreeInfo, Event as FeedEvent } from '~/lib/bonsai/game'
+import type { PerfSnapshot, Budget } from '~/lib/bonsai/perf'
 import type { PlaceId } from '~/lib/bonsai/spots'
 import type { Outlook } from '~/lib/bonsai/care'
 import type { ToolId, TableWood } from '~/lib/bonsai/store'
@@ -1114,7 +1129,23 @@ function onKeyUp (e: KeyboardEvent) {
   }
 }
 
+// The frame counter (perf.ts): ?fps or F2, remembered for the session, read four times a second.
+const fpsOn = ref(false)
+const perf = shallowRef<PerfSnapshot | null>(null)
+// From the game, which brings three with it: this file must not import perf.ts itself.
+let budget: Budget = { calls: Infinity, triangles: Infinity, frameMs: Infinity }
+let perfTimer = 0
+function setFps (on: boolean) {
+  fpsOn.value = on
+  try { sessionStorage.setItem('bonsai-fps', on ? '1' : '0') } catch { /* for this page only */ }
+  if (game) { game.perf.show(on); budget = game.perf.budget }
+  window.clearInterval(perfTimer)
+  perf.value = null
+  if (on) { perfTimer = window.setInterval(() => { perf.value = game?.perf.snapshot(1) ?? null }, 250) }
+}
+
 function onKey (e: KeyboardEvent) {
+  if (e.key === 'F2') { setFps(!fpsOn.value); e.preventDefault(); return }
   if (e.key === 'Escape') {
     if (s.value?.about) { game?.closeAbout(); return }
     if (zen.value) { setZen(false); return }
@@ -1179,6 +1210,9 @@ async function start () {
     })
     s.value = { ...game.state }
     ready.value = true
+    let fps = new URLSearchParams(location.search).has('fps')
+    try { fps ||= sessionStorage.getItem('bonsai-fps') === '1' } catch { /* not remembered */ }
+    if (fps) { setFps(true) }
     // A first visit is met at the door; after that the tour waits in the Guide.
     let toured = false
     try { toured = localStorage.getItem('bonsai-tour') === '1' } catch { /* offer it */ }
@@ -1242,7 +1276,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   ro?.disconnect(); io?.disconnect()
-  window.clearInterval(branchTimer)
+  window.clearInterval(branchTimer); window.clearInterval(perfTimer)
   window.clearTimeout(zenTimer); window.clearTimeout(toastTimer)
   document.removeEventListener('fullscreenchange', onFullChange)
   document.removeEventListener('keydown', onKey)
@@ -1708,6 +1742,18 @@ kbd {
   background: rgba(18, 15, 11, 0.72); border: 1px solid var(--line); font-size: 0.8rem; text-align: center; pointer-events: none;
 }
 .bonsai--zen .walk__pad { bottom: 14px; right: auto; left: 14px; }
+
+/* The frame counter: small, still, out of the way of every control. */
+.fps {
+  position: absolute; left: 12px; bottom: 96px; z-index: 2; pointer-events: none;
+  display: grid; grid-template-columns: auto auto; column-gap: 6px; padding: 5px 8px;
+  background: rgba(18, 15, 11, 0.62); border: 1px solid var(--line); border-radius: 5px;
+  font: 0.68rem/1.35 ui-monospace, Menlo, monospace; font-variant-numeric: tabular-nums; color: rgba(243, 234, 216, 0.85);
+}
+.fps span { text-align: right; }
+.fps i { font-style: normal; opacity: 0.55; }
+.fps .over { color: #d9a66b; }
+.bonsai--narrow .fps { bottom: auto; top: 84px; }
 
 @media (max-width: 620px) {
   .bonsai { aspect-ratio: 3 / 4; }

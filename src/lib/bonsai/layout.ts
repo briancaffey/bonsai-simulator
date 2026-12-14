@@ -299,7 +299,7 @@ export const DOORS: DoorSpec[] = [
   { id: 'nandoSagyo', kind: 'itado', axis: 'z', line: 10, span: [-34.6, -31.4], zones: ['sagyoba', 'nando'], open: false, shut: false, owner: 'nando.ts', what: 'from the workroom into the store' },
   { id: 'enSagyo', kind: 'itado', axis: 'x', line: -27.5, span: [3.2, 4.85], zones: ['sagyoba', 'higashi'], open: false, shut: false, owner: 'sagyoba.ts', what: 'from the engawa\'s end down into the workroom' },
   { id: 'sagyoNaka', kind: 'garasu', axis: 'x', line: -27.5, span: [0.3, 2.9], zones: ['sagyoba', 'naka'], open: false, shut: false, owner: 'sagyoba.ts', what: 'from the workroom\'s earth floor into the court' },
-  { id: 'sagyoYard', kind: 'itado', axis: 'z', line: SAGYO_GEYA.x, span: [-34.5, -28.5], zones: ['yard', 'sagyoba'], open: false, shut: false, owner: 'sagyoba.ts', what: 'the big board doors to the yard, where the truck stands' },
+  { id: 'sagyoYard', kind: 'itado', axis: 'z', line: SAGYO_GEYA.x, span: [-34.5, -28.5], zones: ['yard', 'sagyoba'], open: false, shut: true, owner: 'sagyoba.ts', what: 'the big board doors to the yard, where the truck stands' },
   { id: 'datsui', kind: 'itado', axis: 'x', line: -25, span: [15.2, 17.4], zones: ['furo', 'roka'], open: false, shut: false, owner: 'furo.ts', what: 'from the corridor\'s end into the washroom' },
   { id: 'yudono', kind: 'garasu', axis: 'x', line: -30, span: [16.0, 18.0], zones: ['furo', 'furo'], open: false, shut: false, owner: 'furo.ts', what: 'frosted glass into the bath' },
   { id: 'benjo', kind: 'itado', axis: 'x', line: -25, span: [17.9, 19.6], zones: ['furo', 'furo'], open: false, shut: false, owner: 'furo.ts', what: 'from the washroom into the toilet' },

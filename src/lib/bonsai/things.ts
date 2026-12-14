@@ -1319,10 +1319,10 @@ export const READINGS: Record<string, string> = {
   sagyoDai: 'さぎょうだい', sagyoKi: 'はりがねかけとちゅうのき', harigane: 'はりがね', hariganeKake: 'はりがねかけ', hariganeBako: 'はりがねのはこ', hachidana: 'はちだな',
   bonsaiBachi: 'ぼんさいばち', shinbunshi: 'しんぶんし', matagiri: 'またえだきり', hasami: 'せんていばさみ', hariganekiri: 'はりがねきり', yattoko: 'やっとこ', nekaki: 'ねかき',
   shurohake: 'しゅろぼうき', hashi: 'たけばし', yugozai: 'ゆごうざい', doguMaki: 'どうぐのぬの', doguKake: 'どうぐかけ', nokogiri: 'せんていのこぎり', karikomiBasami: 'かりこみばさみ',
-  tsuchibako: 'ようどばこ', kanuma: 'かぬまつち', karuishi: 'かるいし', furui: 'ふるい', tsuchiire: 'つちいれ', koboretsuchi: 'こぼれたつち', aburakasu: 'あぶらかす', tarai: 'たらい',
+  tsuchibako: 'ようどばこ', kanuma: 'かぬまつち', karuishi: 'かるいし', tsuchiire: 'つちいれ', koboretsuchi: 'こぼれたつち', aburakasu: 'あぶらかす', tarai: 'たらい',
   sagyoBaketsu: 'ばけつ', fumidai: 'こしかけだい', koshikake: 'まるいす', sutobuYakan: 'やかん', sagyoYunomi: 'ゆのみ', hiryoKarenda: 'ひりょうやのかれんだー',
-  tenrankaiPosuta: 'てんらんかいのぽすたー', ribon: 'じゅしょうのりぼん', rajio: 'らじお', maekake: 'まえかけ', sagyoKeikoto: 'けいこうとう', hadakaDenkyu: 'でんきゅう', nagagutsu: 'ながぐつ',
-  sandaru: 'つっかけ', kasa: 'かさ', sagyoMado: 'さぎょうばのまど'
+  tenrankaiPosuta: 'てんらんかいのぽすたー', ribon: 'じゅしょうのりぼん', rajio: 'らじお', maekake: 'まえかけ', sagyoKeikoto: 'けいこうとう', nagagutsu: 'ながぐつ',
+  kasa: 'かさ', sagyoMado: 'さぎょうばのまど'
 }
 
 // Hepburn, as the signs on stations write it: long o and u with a macron, small tsu doubling what follows, n before b, m, p kept as n.
@@ -1334,7 +1334,6 @@ const KANA: Record<string, string> = {
   ば: 'ba', び: 'bi', ぶ: 'bu', べ: 'be', ぼ: 'bo', ぱ: 'pa', ぴ: 'pi', ぷ: 'pu', ぺ: 'pe', ぽ: 'po', '・': ' · ', 'ー': '-'
 }
 const SMALL: Record<string, string> = { ゃ: 'a', ゅ: 'u', ょ: 'o' }
-
 /** Kana in Hepburn romaji. */
 export function romaji (kana: string): string {
   let out = ''

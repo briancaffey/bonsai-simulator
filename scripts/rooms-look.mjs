@@ -184,8 +184,7 @@ const VIEWS = {
   'roka-zokin': { cam: [[16.1, 2.1, -21.6], [17.45, 1.5, -23.8], 40], doors: {} },
   'roka-rain': { cam: [[16.0, 2.6, -13.0], [17.6, 2.0, -15.4], 44], doors: {}, weather: 'rain', wet: 1, hours: [12, 21] },
   'roka-snow': { cam: [[16.0, 2.6, -13.0], [17.6, 2.0, -15.4], 44], doors: {}, weather: 'snow', snow: 0.8, day: 100, hours: [8, 12] },
-  'roka-out': { cam: [[22.6, 1.8, -11.8], [17.5, 2.2, -15.5], 44], doors: {}, hours: [12, 21] }
-},
+  'roka-out': { cam: [[22.6, 1.8, -11.8], [17.5, 2.2, -15.5], 44], doors: {}, hours: [12, 21] },
   // Step 9: the workroom (sagyoba.ts), boards and earth floor, and its doors on the yard and the court. --set sagyoba
   'sagyo-door': { cam: [[4.0, 2.6, -26.4], [4.6, 0.0, -33.5], 44], doors: { enSagyo: 1 } },
   'sagyo-stand': { stand: [9.2, -28.3, 0.65, -0.12, false], doors: { sagyoYard: 1 } },
@@ -201,10 +200,7 @@ const VIEWS = {
   'sagyo-from-yard': { cam: [[-4.5, 2.6, -29.8], [2.5, 0.4, -31.6], 46], doors: { sagyoYard: 1 } },
   'sagyo-window-out': { cam: [[4.0, 2.4, -41.0], [6.0, 1.8, -35.0], 42], doors: {} },
   'sagyo-rain': { cam: [[1.6, 2.6, -31.0], [2.6, -0.9, -27.7], 50], doors: {}, weather: 'rain', wet: 1, hours: [12, 21] },
-  'sagyo-snow': { cam: [[7.3, 2.8, -32.0], [7.3, 1.8, -36.0], 46], doors: {}, weather: 'snow', snow: 0.8, day: 100, hours: [12, 21] }
-}
-const FURO = Object.keys(VIEWS).slice(Object.keys(VIEWS).indexOf('furo-door'), Object.keys(VIEWS).indexOf('sagyo-door'))
-const SAGYOBA = ['table-view', ...Object.keys(VIEWS).slice(Object.keys(VIEWS).indexOf('sagyo-door'))],
+  'sagyo-snow': { cam: [[7.3, 2.8, -32.0], [7.3, 1.8, -36.0], 46], doors: {}, weather: 'snow', snow: 0.8, day: 100, hours: [12, 21] },
   // Step 11: the glazed east veranda (engawaEast.ts): corridor A and the wing's engawa, from each door, along it, close on what is in it;
   // seen through the glass from the hall, the tsugi-no-ma and the court; rain and snow looking out. --set higashi
   'en-hall': { stand: [6.4, -6.1, PI / 2, -0.05], doors: {} },
@@ -227,17 +223,13 @@ const SAGYOBA = ['table-view', ...Object.keys(VIEWS).slice(Object.keys(VIEWS).in
   'en-rain': { stand: [4.4, -17.6, PI / 2 + 0.2, -0.02, true], doors: {}, weather: 'rain', wet: 1, day: 40, hours: [12, 21] },
   'en-snow': { stand: [4.4, -17.6, PI / 2 + 0.2, -0.02, true], doors: {}, weather: 'snow', snow: 0.8, day: 100, hours: [12] }
 }
-const HIGASHI = ['table-view', ...Object.keys(VIEWS).slice(Object.keys(VIEWS).indexOf('en-hall'))]
-const FURO = Object.keys(VIEWS).slice(Object.keys(VIEWS).indexOf('furo-door'))
 const THIRD = ['table-view', 'kitchen-door', 'kitchen-n', 'kitchen-kneel', 'kitchen-s', 'counter-close', 'stove-close', 'sink-close', 'sink-near', 'lamp-up',
   'living-door', 'living-w', 'living-s', 'tv-close', 'tv-side', 'entrance-out', 'entrance-in', 'entrance-hall', 'glass-in', 'glass-out',
   'alcove-spring', 'alcove-summer', 'alcove-autumn', 'alcove-winter', 'alcove-close', 'alcove-kneel']
 const TORITSUGI = ['table-view', 'hall-landing', 'hall-n', 'hall-w', 'hall-kneel', 'hall-passage', 'hall-flower', 'hall-phone', 'hall-shikidai', 'hall-getabako']
 const only = opt('only', '')
 const startsWith = (...pre) => ['table-view', ...Object.keys(VIEWS).filter(v => pre.some(p => v.startsWith(p)))]
-const SETS = { third: THIRD, toritsugi: TORITSUGI, furo: startsWith('furo-', 'datsui-', 'bath-', 'benjo-', 'basin-', 'boiler-', 'flue-', 'annex-', 'window-'), nando: startsWith('nando-'), naka: startsWith('naka-'), roka: startsWith('roka-') },
-const SETS = { third: THIRD, toritsugi: TORITSUGI, furo: FURO, sagyoba: SAGYOBA },
-const SETS = { third: THIRD, toritsugi: TORITSUGI, furo: FURO, higashi: HIGASHI }
+const SETS = { third: THIRD, toritsugi: TORITSUGI, furo: startsWith('furo-', 'datsui-', 'bath-', 'benjo-', 'basin-', 'boiler-', 'flue-', 'annex-', 'window-'), nando: startsWith('nando-'), naka: startsWith('naka-'), roka: startsWith('roka-'), sagyoba: startsWith('sagyo-'), higashi: startsWith('en-') }
 const views = only ? only.split(',') : SETS[opt('set', '')] ?? Object.keys(VIEWS)
 for (const v of views) { if (!VIEWS[v]) { console.error(`no view ${v}: ${Object.keys(VIEWS).join(' ')}`); process.exit(1) } }
 const tag = opt('tag', 'now')

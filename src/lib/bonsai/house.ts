@@ -120,18 +120,28 @@ export class House {
 
   /** Build the east wing, its veranda and lean-tos, the court and the yard: empty rooms, their frames and doors. */
   buildWing () {
-    if (this.wing) { return }
+    while (!this.wing) { this.buildWingStep() }
+  }
+
+  /** Build the next place of the second pass, one at a time in idle time; what it made, to be compiled. Nothing once all are built. */
+  buildWingStep (): Object3D[] {
+    if (this.wing) { return [] }
     this.build()
     const kit = this.room.kit
     const root = this.room.group
-    for (const [id, make] of WING) {
-      const b = make(kit)
-      this.groups[id] = b.group
-      root.add(b.group)
-      this.wingParts.push(b.group)
-      for (const d of b.doors) { root.add(d.group); this.doors.push(d); this.wingParts.push(d.group) }
-    }
-    this.wing = true
+    const next = WING.find(([id]) => !this.groups[id])
+    if (!next) { this.wing = true; return [] }
+    const [id, make] = next
+    const b = make(kit)
+    // Hidden until the next frame's culling says otherwise.
+    b.group.visible = false
+    this.groups[id] = b.group
+    root.add(b.group)
+    const made: Object3D[] = [b.group]
+    for (const d of b.doors) { d.group.visible = false; root.add(d.group); this.doors.push(d); made.push(d.group) }
+    this.wingParts.push(...made)
+    if (WING.every(([w]) => this.groups[w])) { this.wing = true }
+    return made
   }
 
   /** Build the living room and the west veranda, if they are not built yet. */

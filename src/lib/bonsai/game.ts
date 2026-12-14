@@ -552,7 +552,13 @@ export class BonsaiGame {
       idle(() => {
         if (this.disposed) { return }
         this.house.build(); this.prewarm(this.scene)
-        window.setTimeout(() => idle(() => { if (!this.disposed) { this.buildWing() } }, 4000), 1500)
+        // One place at a time, each in its own idle moment, so no frame carries the whole of it.
+        const step = () => {
+          if (this.disposed || this.house.wingBuilt) { return }
+          this.warm(this.house.buildWingStep())
+          if (!this.house.wingBuilt) { idle(step, 2000) }
+        }
+        window.setTimeout(() => idle(step, 4000), 1500)
       }, 4000)
     }, 2500)
     // The valley round the house is built once the room is on screen.
@@ -602,8 +608,14 @@ export class BonsaiGame {
    */
   private buildWing () {
     if (this.disposed || this.house.wingBuilt) { return }
+    const had = this.house.wingParts.length
     this.house.buildWing()
-    for (const o of this.house.wingParts) {
+    this.warm(this.house.wingParts.slice(had))
+  }
+
+  /** Compile the materials of things just built, though they are hidden: each is shown for the moment of the call. */
+  private warm (parts: Object3D[]) {
+    for (const o of parts) {
       const was = o.visible
       o.visible = true
       void this.renderer.compileAsync(o, this.camera, this.scene).catch(() => {})

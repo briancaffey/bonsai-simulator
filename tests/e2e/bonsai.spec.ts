@@ -798,3 +798,70 @@ test('the table draws the same after a trip into the air and back', async ({ pag
   // Nothing shown for the air is left drawn: the same calls, give or take the mirror's flicker.
   expect(Math.abs(after - before)).toBeLessThanOrEqual(6)
 })
+
+type Outside = {
+  feet: { x: number, z: number, y: number, yaw: number }
+  debug: {
+    stand(x: number, z: number, yaw: number, pitch?: number, kneel?: boolean): void
+    door(id: string, open: number): void
+    eye(): { x: number, y: number, z: number }
+    house(): { here: string, underfoot: string | null, built: boolean }
+    land(): unknown
+  }
+}
+
+test('out of the gate, along the road and across the yard to the Crown, the eye on the ground all the way', async ({ page }) => {
+  test.skip(!!process.env.CI, 'needs a real graphics card')
+  test.setTimeout(150_000)
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.goto('./?notour')
+  const webgl = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl2'))
+  test.skip(!webgl, 'no WebGL here')
+  await expect(page.getByTestId('bonsai-water')).toBeVisible({ timeout: 90_000 })
+  const hook = () => page.evaluate(() => {
+    const b = (window as unknown as { __bonsai: Outside }).__bonsai
+    return { ...b.debug.eye(), feet: b.feet.y, here: b.debug.house().here, underfoot: b.debug.house().underfoot }
+  })
+  const face = (yaw: number) => page.evaluate((yaw) => { (window as unknown as { __bonsai: Outside }).__bonsai.feet.yaw = yaw }, yaw)
+  /** Hold W for a while, noting the eye's height above the ground under it each quarter second. */
+  const walk = async (ms: number) => {
+    const rows: Array<{ x: number, y: number, z: number, feet: number, underfoot: string | null }> = []
+    await page.keyboard.down('w')
+    for (let t = 0; t < ms; t += 250) { await page.waitForTimeout(250); rows.push(await hook()) }
+    await page.keyboard.up('w')
+    return rows
+  }
+  // The land is built after the room; the gate stands open.
+  await expect.poll(() => page.evaluate(() => { const b = (window as unknown as { __bonsai: Outside }).__bonsai; b.debug.stand(20.5, -2.6, -Math.PI / 2, -0.05); return b.debug.house().built && !!b.debug.land() }), { timeout: 60_000 }).toBe(true)
+  await page.evaluate(() => (window as unknown as { __bonsai: Outside }).__bonsai.debug.door('mon', 1))
+  const view = page.viewportSize() ?? { width: 1280, height: 720 }
+  await page.mouse.move(view.width / 2, view.height / 2)
+
+  await test.step('through the gate and onto the road', async () => {
+    const rows = await walk(2600)
+    const last = rows[rows.length - 1]!
+    expect(last.x).toBeGreaterThan(27)
+    expect(last.underfoot).toBe('stone')
+  })
+  await test.step('east along the road, climbing with it', async () => {
+    const before = await hook()
+    await face(0)
+    const rows = await walk(3800)
+    const last = rows[rows.length - 1]!
+    expect(last.z).toBeLessThan(before.z - 10)
+    // The road climbs to the east: the feet went up with it, and never by a jump.
+    expect(last.feet).toBeGreaterThan(before.feet + 0.05)
+    for (let i = 1; i < rows.length; i++) { expect(Math.abs(rows[i]!.feet - rows[i - 1]!.feet)).toBeLessThan(0.12) }
+  })
+  await test.step('south off the road and across the yard to the Crown, which is walked round, not through', async () => {
+    await face(Math.PI / 2)
+    const rows = await walk(6000)
+    const last = rows[rows.length - 1]!
+    expect(last.underfoot).toBe('earth')
+    // The Crown stands at x 9.2, z -17.2, 4.7 m long: the walker stops at its nose or slides past it, never inside it.
+    for (const r of rows) { expect(Math.abs(r.x - 9.2) < 6 && Math.abs(r.z + 17.2) < 2.2).toBe(false) }
+    expect(Math.hypot(last.x - 9.2, last.z + 17.2)).toBeLessThan(12)
+  })
+  expect(errors).toEqual([])
+})

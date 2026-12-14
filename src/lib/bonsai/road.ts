@@ -190,6 +190,14 @@ const DROP_AT = new Vector3(17.66, 5.3, -4.4)
 /** The curve mirror, on the outside of the bend. */
 const MIRROR_S = nearest(ROAD, 44, -51).s
 
+/** Where the poles and the mirror's pole stand, and how thick they are at the foot: solids for a walker or a car (plan.ts). */
+export function roadPosts (): Array<{ x: number, z: number, r: number }> {
+  const out = POLES.map(pl => { const p = at(pl.s, pl.off); return { x: p.x, z: p.z, r: 0.45 } })
+  const m = at(MIRROR_S, ROAD_HALF + 1.2)
+  out.push({ x: m.x, z: m.z, r: 0.12 })
+  return out
+}
+
 export function buildRoad (seed: number, wet: IUniform<number>): Road {
   const g = new Group()
   g.name = 'road'

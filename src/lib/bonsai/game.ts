@@ -17,7 +17,7 @@ import { dropTexture } from './textures'
 import { newSeed } from './code'
 import * as roomParts from './room'
 import { House } from './house'
-import { clear as standable, floorAt, zoneAt, walled, SOLID_GAP, ZONES, type Surface } from './plan'
+import { clear as standable, floorAt, zoneAt, walled, roadEnd, edgeEnd, inPlot, SOLID_GAP, ZONES, type Surface } from './plan'
 import { SPOTS, PLACES, VIEW_BOX, spotAt, spotById, spotsOf, parseSpot, type PlaceId, type Spot } from './spots'
 import { BENCH, WEST_BENCHES } from './bench'
 import { pondSdf, WATER_Y } from './pond'
@@ -2872,6 +2872,9 @@ export class BonsaiGame {
       const p = t.group.position
       if (Math.hypot(x - p.x, z - p.z) < Math.max(t.pot.stand.hx, t.pot.stand.hz) + SOLID_GAP) { return false }
     }
+    // Outside, the car and the truck are walked round, wherever they were left.
+    const v = this.land?.vehicles
+    if (v && !inPlot(x, z, 0) && v.blocks(x, z, SOLID_GAP)) { return false }
     return true
   }
 
@@ -3235,6 +3238,13 @@ export class BonsaiGame {
       const sp = full * (this.carry ? CARRY_PACE : 1) / Math.hypot(f.fwd, f.side)
       wx = (-Math.sin(f.yaw) * f.fwd + Math.cos(f.yaw) * f.side) * sp
       wz = (-Math.cos(f.yaw) * f.fwd - Math.sin(f.yaw) * f.side) * sp
+    }
+    // Toward the land's ends the road closes gently: the part of the pace that goes on out along it dies away.
+    if (under && under.rank < 0) {
+      for (const end of [roadEnd(f.x, f.z), edgeEnd(f.x, f.z)]) {
+        const out = wx * end.dx + wz * end.dz
+        if (end.k > 0 && out > 0) { wx -= end.dx * out * end.k; wz -= end.dz * out * end.k }
+      }
     }
     const gx = wx - f.vx; const gz = wz - f.vz
     const gap = Math.hypot(gx, gz)

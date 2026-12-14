@@ -34,6 +34,8 @@ export interface Vehicles {
   crown: Vehicle
   kei: Vehicle
   setView (view: 'room' | 'out' | 'aerial'): void
+  /** Whether a point is within `gap` of either vehicle, where it stands now. */
+  blocks (x: number, z: number, gap: number): boolean
   update (camera: Camera): void
   dispose (): void
 }
@@ -42,6 +44,17 @@ export interface Vehicles {
 export const PARKED = {
   crown: { x: 9.2, z: -17.2, yaw: 0.02 },
   kei: { x: 17.6, z: -13.4, yaw: 0.42 }
+}
+
+/** Whether a point (the scene's units) lies within `gap` of a vehicle's footprint, wherever it stands and whichever way it faces. */
+export function underVehicle (v: Vehicle, x: number, z: number, gap: number): boolean {
+  const e = v.group.matrixWorld.elements
+  let fx = e[0] as number; let fz = e[2] as number
+  const l = Math.hypot(fx, fz) || 1
+  fx /= l; fz /= l
+  const dx = x - v.group.position.x; const dz = z - v.group.position.z
+  const [hl, hw] = v.spec.footprint
+  return Math.abs(dx * fx + dz * fz) < hl * M + gap && Math.abs(dz * fx - dx * fz) < hw * M + gap
 }
 
 /** A soft shadow under a vehicle, darker under the tyres: a canvas of its footprint. */
@@ -275,6 +288,7 @@ export function buildVehicles (seed: number): Vehicles {
     crown,
     kei,
     setView (v) { view = v },
+    blocks: (x, z, gap) => underVehicle(crown, x, z, gap) || underVehicle(kei, x, z, gap),
     update (camera: Camera) {
       camera.getWorldPosition(eye)
       // Inside the house, or looking out from the bonnet room, the yard is behind walls.

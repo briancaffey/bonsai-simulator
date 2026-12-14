@@ -328,9 +328,9 @@ export interface WindowSpec {
  * from outside while the room is not drawn.
  */
 export const WINDOWS: WindowSpec[] = [
-  { id: 'rokaW1', axis: 'z', line: GEYA.x, span: [-11.5, -8.5], sill: 0.9, head: 3.6, zones: ['roka', 'north'], shut: true, owner: 'roka.ts', what: 'sash window on the north strip' },
-  { id: 'rokaW2', axis: 'z', line: GEYA.x, span: [-16.5, -13.5], sill: 0.9, head: 3.6, zones: ['roka', 'north'], shut: true, owner: 'roka.ts', what: 'sash window, the stone basin and nandina outside' },
-  { id: 'rokaW3', axis: 'z', line: GEYA.x, span: [-21.5, -18.5], sill: 0.9, head: 3.6, zones: ['roka', 'north'], shut: true, owner: 'roka.ts', what: 'sash window' },
+  { id: 'rokaW1', axis: 'z', line: GEYA.x, span: [-11.5, -8.5], sill: 0.9, head: 3.6, zones: ['roka', 'north'], shut: false, owner: 'roka.ts', what: 'sash window on the north strip' },
+  { id: 'rokaW2', axis: 'z', line: GEYA.x, span: [-16.5, -13.5], sill: 0.9, head: 3.6, zones: ['roka', 'north'], shut: false, owner: 'roka.ts', what: 'sash window, the stone basin and nandina outside' },
+  { id: 'rokaW3', axis: 'z', line: GEYA.x, span: [-21.5, -18.5], sill: 0.9, head: 3.6, zones: ['roka', 'north'], shut: false, owner: 'roka.ts', what: 'sash window' },
   { id: 'benjoW', axis: 'z', line: GEYA.annexX, span: [-24.2, -23.2], sill: 2.2, head: 3.1, zones: ['furo', 'north'], shut: false, owner: 'furo.ts', what: 'the toilet\'s small high window, barred' },
   { id: 'datsuiW', axis: 'z', line: GEYA.annexX, span: [-29, -26], sill: 1.4, head: 3.0, zones: ['furo', 'north'], shut: false, owner: 'furo.ts', what: 'washroom window over the washer' },
   { id: 'yudonoW', axis: 'z', line: GEYA.annexX, span: [-34, -31], sill: 1.2, head: 3.0, zones: ['furo', 'north'], shut: false, owner: 'furo.ts', what: 'the bath\'s frosted window to the back' },
@@ -370,7 +370,11 @@ export const LINK_BOXES: Array<{ a: AnyZoneId, b: AnyZoneId, box: readonly [numb
   { a: 'naka', b: 'yard', box: [-5, 0, -0.15, 6, -27.6, -27.4], what: 'over the court\'s east fence' },
   { a: 'north', b: 'yard', box: [17.5, 23.6, LEVEL.ground, 6, -12.05, -11.95], what: 'along the north strip' },
   // Step 5 (tsuginoma.ts): the snow-viewing shoji's glass, seen through with the shoji shut.
-  { a: 'tsuginoma', b: 'higashi', box: [4.89, 4.99, -0.59, 0.79, -19.9, -10.1], what: 'the snow-viewing glass' }
+  { a: 'tsuginoma', b: 'higashi', box: [4.89, 4.99, -0.59, 0.79, -19.9, -10.1], what: 'the snow-viewing glass' },
+  // Step 10 (roka.ts): the corridor's three windows, onto the north strip (the first) and the yard's part of it past z -12.
+  { a: 'roka', b: 'north', box: [GEYA.x - 0.12, GEYA.x + 0.02, 0.9, 3.6, -11.5, -8.5], what: 'the corridor\'s first window' },
+  { a: 'roka', b: 'yard', box: [GEYA.x - 0.12, GEYA.x + 0.02, 0.9, 3.6, -16.5, -13.5], what: 'the corridor\'s middle window, the basin and the nandina' },
+  { a: 'roka', b: 'yard', box: [GEYA.x - 0.12, GEYA.x + 0.02, 0.9, 3.6, -21.5, -18.5], what: 'the corridor\'s far window' }
 ]
 
 // ---------------------------------------------------------------- the roofs
@@ -567,5 +571,6 @@ export const MEASURE_VIEWS = [
   { name: 'court', stand: [-2.5, -25, Math.PI + 0.25, -0.05, false], doors: {}, what: 'from the court\'s far end, back along the engawa toward the old house' },
   { name: 'yard', stand: [21.5, -49, 2.29, -0.05, false], doors: {}, what: 'by the carport, across the yard to the wing\'s east end' },
   { name: 'butsuma', stand: [6.3, -26.6, -1.98, -0.05, false], doors: { ranmaA: 1, ranmaB: 1 }, what: 'in the altar room\'s far corner, across the mats to the butsudan, the transom doors open' },
-  { name: 'furo', stand: [16.4, -26.0, -0.25, -0.15, false], doors: { datsui: 1, yudono: 1 }, what: 'in the washroom at dusk, through the open glass door to the bath and its steam' }
+  { name: 'furo', stand: [16.4, -26.0, -0.25, -0.15, false], doors: { datsui: 1, yudono: 1 }, what: 'in the washroom at dusk, through the open glass door to the bath and its steam' },
+  { name: 'roka', stand: [16.3, -6.3, 0, -0.06, false], doors: {}, what: 'on the landing, down the north corridor\'s boards past its three windows to the washroom\'s door' }
 ] as const

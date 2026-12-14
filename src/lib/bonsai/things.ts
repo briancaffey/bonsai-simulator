@@ -337,7 +337,15 @@ const en: Record<string, Thing> = {
   kotatsu: { name: 'Kotatsu', native: '炬燵', text: 'A low table with a heater under it and a quilt between the frame and the top. In winter you sit with your legs under the quilt; the rest of the room can stay cold.' },
   mikan: { name: 'Mandarins', native: '蜜柑', text: 'Small, sweet winter mandarins, bought by the box and kept in a basket on the kotatsu. They peel by hand, and many are eaten in an evening.' },
   konsento: { name: 'Socket', native: 'コンセント', text: 'A wall socket, low by the floor. Houses of this age have few, so one long cord often runs across the mats to it.' },
-  torinoko: { name: 'Torinoko paper', native: '鳥の子紙', text: 'A smooth cream paper of gampi and paper-mulberry fibre, named for the colour of an egg. The painted doors are backed with it plain, on the altar room\'s side.' }
+  torinoko: { name: 'Torinoko paper', native: '鳥の子紙', text: 'A smooth cream paper of gampi and paper-mulberry fibre, named for the colour of an egg. The painted doors are backed with it plain, on the altar room\'s side.' },
+  rokaMado: { name: 'Sash window', native: '腰高窓', text: 'Two wooden sashes that slide past each other in a double track, glazed with thin drawn glass. The old glass is not quite flat, so the garden ripples a little as you walk past.' },
+  nejiJo: { name: 'Screw lock', native: 'ねじ締り錠', text: 'A small brass screw through the meeting stiles of the two sashes. Turned in, it holds them together so neither can be slid open from outside.' },
+  zashikiBoki: { name: 'Room broom', native: '座敷箒', text: 'A broom of sorghum straw sewn flat with coloured thread, on a bamboo handle. It sweeps mats and boards gently, and hangs by its loop so the straw keeps its shape.' },
+  chiritori: { name: 'Dustpan', native: '塵取り', text: 'A tin dustpan with a short wire handle, hung on a nail beside the broom. The dust is swept toward the door and into it.' },
+  shokaBaketsu: { name: 'Fire bucket', native: '消火用バケツ', text: 'A red bucket kept full of water, with the words for fire use on its side. Every wooden house kept one, and the neighbourhood held drills with them.' },
+  zokin: { name: 'Floor cloth', native: '雑巾', text: 'Old towels folded and stitched through by hand into a thick pad. The boards are wiped with it every morning, kneeling and running, then it dries on the rail.' },
+  rokaDento: { name: 'Corridor lamp', native: '廊下の電灯', text: 'One bare bulb under a small globe of milk glass, enough to see the boards by. It is switched on at the landing and off at the other end of the evening.' },
+  suicchi: { name: 'Light switch', native: 'スイッチ', text: 'A switch on the wall at the landing, its wire run in a wooden channel up the plaster and across the ceiling to the lamp. Wiring was added to houses like this after they were built.' }
 }
 
 const ja: Record<string, Thing> = {
@@ -667,7 +675,15 @@ const ja: Record<string, Thing> = {
   kotatsu: { name: '炬燵', text: '下にヒーターを付け、やぐらと天板の間に布団をはさんだ低い机。冬は布団に足を入れて座り、部屋の他の所は寒いままでも構いません。' },
   mikan: { name: '蜜柑', text: '小さくて甘い冬のみかん。箱で買い、こたつの上のかごに盛っておきます。手でむけるので、一晩にいくつも食べます。' },
   konsento: { name: 'コンセント', text: '床近くの低い所にある壁のコンセント。この年代の家には数が少なく、長いコードが畳を横切ってつながれることがよくあります。' },
-  torinoko: { name: '鳥の子紙', text: '雁皮と楮で漉いた、卵の殻の色をしたなめらかな紙。絵襖の裏、仏間の側には、この紙を無地のまま張ります。' }
+  torinoko: { name: '鳥の子紙', text: '雁皮と楮で漉いた、卵の殻の色をしたなめらかな紙。絵襖の裏、仏間の側には、この紙を無地のまま張ります。' },
+  rokaMado: { name: '腰高窓', text: '二枚の木の引き違い窓に、薄い板ガラスを入れたもの。古いガラスは少し波打っていて、通るたびに庭がわずかに揺れて見えます。' },
+  nejiJo: { name: 'ねじ締り錠', text: '二枚の戸の召し合わせに通す小さな真鍮のねじ。締めておくと二枚が留まり、外から開けられません。' },
+  zashikiBoki: { name: '座敷箒', text: 'ほうきもろこしを色糸で平たく編み、竹の柄を付けた箒。畳も板の間もやさしく掃けます。穂の形が崩れないよう、輪で掛けておきます。' },
+  chiritori: { name: '塵取り', text: '短い針金の取っ手が付いたブリキの塵取り。箒の隣の釘に掛けてあります。' },
+  shokaBaketsu: { name: '消火用バケツ', text: '「消火用」と書いた、水を張った赤いバケツ。木造の家にはどこにも置いてあり、町内の防火訓練でも使いました。' },
+  zokin: { name: '雑巾', text: '古いタオルを畳んで手で刺し縫いした厚い布。毎朝これで廊下を拭き、拭き終えると手すりに掛けて乾かします。' },
+  rokaDento: { name: '廊下の電灯', text: '乳白ガラスの小さな笠の中に裸電球が一つ。板が見えるだけの明るさです。上がり口で点け、夜の終わりに消します。' },
+  suicchi: { name: 'スイッチ', text: '上がり口の壁のスイッチ。電線は木の線ぴに入れて壁を上り、天井を渡って電灯まで行きます。こうした家の配線は後から足されたものです。' }
 }
 
 const zh: Record<string, Thing> = {
@@ -997,7 +1013,15 @@ const zh: Record<string, Thing> = {
   kotatsu: { name: '被炉', native: '炬燵', text: '下面装着取暖器、架子和桌板之间夹一床被子的矮桌。冬天把腿伸进被子里坐着,屋里其他地方冷着也无妨。' },
   mikan: { name: '蜜柑', native: '蜜柑', text: '小而甜的冬季橘子,整箱买来,盛在被炉上的篮子里。用手就能剥,一晚上能吃好几个。' },
   konsento: { name: '插座', native: 'コンセント', text: '靠近地面的墙上插座。这个年代的房子插座很少,常有一根长电线横过榻榻米接过去。' },
-  torinoko: { name: '鸟之子纸', native: '鳥の子紙', text: '用雁皮和楮皮抄成的光滑乳白色纸,因颜色像蛋壳而得名。画拉门的背面,朝佛间的一侧,就素糊这种纸。' }
+  torinoko: { name: '鸟之子纸', native: '鳥の子紙', text: '用雁皮和楮皮抄成的光滑乳白色纸,因颜色像蛋壳而得名。画拉门的背面,朝佛间的一侧,就素糊这种纸。' },
+  rokaMado: { name: '推拉窗', native: '腰高窓', text: '两扇在双轨里互相错开推拉的木窗,镶着薄薄的平板玻璃。老玻璃不太平,走过时窗外的院子微微晃动。' },
+  nejiJo: { name: '螺丝窗锁', native: 'ねじ締り錠', text: '穿过两扇窗相合处窗框的一颗小铜螺丝。拧紧后两扇窗连在一起,从外面推不开。' },
+  zashikiBoki: { name: '扫帚', native: '座敷箒', text: '用彩线把高粱穗编扁、装上竹柄的扫帚。扫榻榻米和木地板都很轻柔,用绳圈挂起来,穗子不会变形。' },
+  chiritori: { name: '簸箕', native: '塵取り', text: '带短铁丝提手的铁皮簸箕,挂在扫帚旁边的钉子上。' },
+  shokaBaketsu: { name: '消防水桶', native: '消火用バケツ', text: '装满水的红色水桶,侧面写着"消防用"。木房子家家都放一只,街坊做防火演习时也用它。' },
+  zokin: { name: '抹布', native: '雑巾', text: '把旧毛巾叠起来用手密密缝成的厚布垫。每天早上用它擦走廊,擦完挂在横杆上晾干。' },
+  rokaDento: { name: '走廊灯', native: '廊下の電灯', text: '小小的乳白玻璃灯罩里一只灯泡,亮度刚够看清地板。在上台处打开,到了深夜再关上。' },
+  suicchi: { name: '电灯开关', native: 'スイッチ', text: '上台处墙上的开关,电线装在木槽里沿墙上去,再顺着天花板走到灯那里。这类房子的电线都是后来加的。' }
 }
 
 export const THINGS: Record<Lang, Record<string, Thing>> = { en, ja, zh }
@@ -1046,6 +1070,7 @@ export const READINGS: Record<string, string> = {
   kamimaki: 'かみまきき', karenda: 'かれんだー', ichirinzashi: 'いちりんざし', furogama: 'せきゆふろがま', toyutanku: 'とうゆたんく', kemuri: 'けむり', mengoshi: 'めんごうし',
   ranma: 'らんま', sansui: 'さんすいがのふすま', karakami: 'からかみ', hikite: 'ひきて', yukimiShoji: 'ゆきみしょうじ', tatamiYake: 'ひやけしたたたみ',
   oritatami: 'おりたたみざたく', kyakuZabuton: 'きゃくようざぶとん', washiLamp: 'わふうしょうめい', bonsaiShojo: 'しょうじょう', kotatsu: 'こたつ', mikan: 'みかん', konsento: 'こんせんと', torinoko: 'とりのこがみ',
+  rokaMado: 'こしだかまど', nejiJo: 'ねじしまりじょう', zashikiBoki: 'ざしきぼうき', chiritori: 'ちりとり', shokaBaketsu: 'しょうかようばけつ', zokin: 'ぞうきん', rokaDento: 'ろうかのでんとう', suicchi: 'すいっち',
   'species:pine': 'くろまつ', 'species:maple': 'もみじ', 'species:juniper': 'しんぱく', 'species:sakura': 'さくら', 'species:elm': 'にれ',
   'species:willow': 'やなぎ', 'species:ginkgo': 'いちょう', 'species:azalea': 'さつき', 'species:wisteria': 'ふじ', 'species:cedar': 'すぎ',
   'species:ficus': 'がじゅまる'

@@ -119,17 +119,14 @@ the scene so far; the rest are applied piece by piece, and the weakest
 (cedar and floor-board grain, moss, granite, gravel) are in a second round. The next two make everything after them look
 better, so they go first.
 
-### 2. Light and materials
+### 2. Light, second round
 
-Most of "not real" is light. Study and then set: physically based
-materials with roughness and normal detail generated in code; a sky that
-lights the scene (an environment map rendered from our own sky, so wood
-and water reflect it); soft contact shadows where things meet (ambient
-occlusion, baked or in the post pass); shadows without banding or peter-
-panning; tone mapping and exposure by hour; fog with depth. Light through
-paper screens that glows. One shared library of surfaces (old cedar, new
-cypress, plaster, tile, stone, moss, steel, chrome, glass, rubber, paper,
-cloth) so every later piece draws from the same shelf.
+The light has landed (`light.ts`, `post.ts`): shadows that follow the eye,
+sky light by place, ambient occlusion in a post pass that films share,
+exposure by place and hour, glowing screens, fog with depth. Still to do:
+sunny noon reads dull and the night garden nearly black; the living room
+is at 2.65 million triangles with the garden's leaf cards casting; the
+shadow map is 128 MB and the post targets another 57.
 
 ### 4. The house, made true
 

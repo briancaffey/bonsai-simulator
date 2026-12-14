@@ -73,7 +73,7 @@ const ridgeSag = (x: number) => sag(Math.min(1, Math.max(0, (x - RIDGE_X[0]) / (
 const seat = (r: number, x: number, z: number) => YE + ROOF.s * r + conc(r) + lift(x, z) - ridgeSag(x) * Math.pow(r / ROOF.w, 2)
 /** The kitchen's smoke vent rides the ridge. */
 /** How far in from the eave's corner a hip's ridge stops. */
-const HIP_END = 0.5
+const HIP_END = 0.3
 const VENT = { x: 14.2, len: 2.0, half: 0.55, h: 0.75 }
 
 // ---------------------------------------------------------------- the pent roofs
@@ -294,7 +294,12 @@ export function buildHouseShell (seed: number, wind: Wind, shade: LandShade): Ho
         path: (t, out) => { const rr2 = lerp(DD, HIP_END, t); const x = lerp(hx, ex + (ix === 0 ? HIP_END : -HIP_END), t); const zz = sz * (W - rr2); return out.set(x, seat(rr2, x, zz) + 0.03, zz) },
         layers: 3, cap: 0.16, seed: seed + 70 + ix * 2 + sz, drop: 0.4, scale: 0.9, shadow
       })
-      // The hip ends a little short of the corner in a small ogre tile; the corner's eave tile runs on under it.
+      // Below it, a row of caps runs on over the cut tiles to the corner's lifted tip.
+      layRidge(field, {
+        path: (t, out) => { const rr2 = lerp(HIP_END + 0.05, 0.04, t); const x = ex + (ix === 0 ? rr2 : -rr2); const zz = sz * (W - rr2); return out.set(x, seat(rr2, x, zz) + 0.03, zz) },
+        layers: 0, cap: 0.15, seed: seed + 75 + ix * 2 + sz, drop: 0.4, scale: 0.9, bed: false, shadow
+      })
+      // The hip ends a little short of the corner in a small ogre tile.
       const ox = ex + (ix === 0 ? HIP_END - 0.05 : -HIP_END + 0.05); const oz = sz * (W - HIP_END + 0.05)
       oni(V3(ox, seat(HIP_END - 0.05, ox, oz) + 0.02, oz), V3(ix === 0 ? -1 : 1, 0, sz), 0.55, 80 + ix * 2 + sz)
     }

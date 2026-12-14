@@ -565,9 +565,11 @@ export function laySlope (f: TileField, s: Slope) {
     if (hi - lo < 0.1) { continue }
     const i0 = Math.floor((lo - s.u0) / pitch); const i1 = Math.ceil((hi - s.u0) / pitch)
     for (let i = i0; i < i1; i++) {
+      const eaveRow = c === 0 && s.eave !== false
       const a = Math.max(lo, s.u0 + i * pitch); const b = Math.min(hi, s.u0 + (i + 1) * pitch)
+      // A tile cut along a hip; narrow cuts are left out, the hip's ridge covering the gap.
       const wf = (b - a) / pitch
-      if (wf < 0.22) { continue }
+      if (wf < 0.45) { continue }
       const id = c * 4096 + i + 2048
       const uc = (a + b) / 2
       frameAt(s, uc, v, P, X, N, Z)
@@ -578,7 +580,7 @@ export function laySlope (f: TileField, s: Slope) {
       const dz = 4 * MM * rowNoise(seed + 9 + c, i, 5) + varyN(seed, id, 2 * MM, 3) - (stray ? 0.03 * unit(seed, id, 14) : 0)
       const lift = TT + st[0] + 3 * MM * Math.pow(unit(seed, id, 2), 3)
       P.addScaledVector(X, off).addScaledVector(Z, dz).addScaledVector(N, lift)
-      const eave = c === 0 && s.eave !== false
+      const eave = eaveRow
       placed(m, P, X, N, Z, tip + varyN(seed, id, 0.004, 4) + (eave ? -tip * 0.6 : 0), varyN(seed, id, 0.005, 5) + (stray ? vary(seed, id, 0.05, 13) : 0), st[1] * 0.6 + varyN(seed, id, 0.004, 6), wf, 1, lz)
       // Each tile its own grey: smoked tiles come out of the kiln from silver to near black.
       tint(_c, base, seed, id, { l: 0.05, c: 0.3, h: 0.05 })
@@ -681,12 +683,16 @@ export function layRidge (f: TileField, r: Ridge): number {
     for (const side of [-1, 1]) {
       const zs = along(seed + l * 2 + (side > 0 ? 1 : 0), len, NOSHI.l * 0.92, 6 * MM, 3 * MM, l % 2 ? NOSHI.l * 0.46 : NOSHI.l * 0.2)
       for (let i = 0; i < zs.length / 3; i++) {
-        const t = Math.min(1, Math.max(0, (zs[i * 3] as number) / len))
+        // No noshi overhangs the ridge's ends: the last is drawn in, or shortened if the ridge is short.
+        const half = Math.min(NOSHI.l, len) / 2
+        const zc = zs[i * 3] as number
+        if (zc > len + half * 0.5) { continue }
+        const t = Math.min(len - half, Math.max(half, zc)) / len
         const id = i + l * 300 + (side > 0 ? 5000 : 0)
         ridgeFrame(r, t)
         const off = side * (NOSHI.w / 2 + 0.01 - l * 0.016) * k + varyN(seed + 3, id, 4 * MM)
         P.addScaledVector(Xv, off).addScaledVector(Yv, BED + l * LAYER + NOSHI.h / 2 + (zs[i * 3 + 1] as number))
-        placed(m, P, Xv, Yv, D, varyN(seed + 4, id, 0.01), varyN(seed + 4, id, 0.012, 1), -side * 0.05 + varyN(seed + 5, id, 0.012), k, 1, 1)
+        placed(m, P, Xv, Yv, D, varyN(seed + 4, id, 0.01), varyN(seed + 4, id, 0.012, 1), -side * 0.05 + varyN(seed + 5, id, 0.012), k, 1, half * 2 / NOSHI.l)
         tint(_c, TILE_GREY, seed, id, { l: 0.045, c: 0.25 })
         f.put('slab', m, _c, [0.15, 0.15 + 0.1 * (r.layers - l) / r.layers, 0.05, 0], [unit(seed, id) * 4, 0, varyN(seed + 6, id, 0.1), 0.8])
       }

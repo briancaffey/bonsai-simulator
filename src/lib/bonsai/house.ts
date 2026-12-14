@@ -26,6 +26,11 @@ import { DOMA } from './hearth'
 import { CLOCK } from './chanomaWarmth'
 
 const CLOCK_AT = new Vector3(CLOCK.x, CLOCK.y, CLOCK.z)
+/** The places under the roof; the small things under the eaves, and the tools left out on the benches, that no eye in the air can see. */
+const ROOFED = new Set<ZoneId>(['zashiki', 'chanoma', 'genkan', 'daidokoro'])
+const UNSEEN = new Set(['furin', 'geta', 'hyosatsu', 'tebukuro', 'hoki'])
+/** The layer the sun's shadow camera sees and the eye does not (room.ts): the stand-ins. */
+const SHADOW_ONLY = 1
 
 type Rect = [number, number, number, number]
 const FULL: Rect = [-1, -1, 1, 1]
@@ -59,6 +64,8 @@ export class House {
   shown: ZoneId[] = []
   private m = new Matrix4()
   private box = new Box3()
+  /** From the air: the shadow camera's layers before, and what was hidden. */
+  private aloft: { mask: number, hid: Object3D[], built: boolean } | null = null
 
   constructor (room: Room) {
     this.room = room
@@ -168,10 +175,35 @@ export class House {
   showOutside (also = false) {
     // With `also`, the gardens are added to what is seen already: a camera filming over a wall or a roof.
     for (const [id, grp] of Object.entries(this.groups) as Array<[ZoneId, Group | null]>) { if (grp) { grp.visible = (also && grp.visible) || id === 'south' || id === 'west' || id === 'north' } }
-    for (const d of this.doors) { d.group.visible = true }
+    // Doors between two rooms under the roof are not seen from the air.
+    for (const d of this.doors) { d.group.visible = also || !d.plan.zones.every(z => ROOFED.has(z)) }
     const shown = also ? [...new Set<ZoneId>([...this.shown, 'south', 'west', 'north'])] : ['south', 'west', 'north'] as ZoneId[]
     for (const p of this.plugs) { p.mesh.visible = !also || !shown.includes(p.zone) }
     this.shown = shown
+  }
+
+  /**
+   * From the air: only the stand-ins cast into the sun's map (the roof's, the
+   * walls', the garden trees', the poles'), and what hangs under the eaves is
+   * not drawn. Put back exactly as it was on coming down.
+   */
+  setAerial (on: boolean) {
+    // The rest of the house may be built while the eye is up.
+    if (on === !!this.aloft && (!on || this.aloft?.built === this.built)) { return }
+    const layers = this.room.sun.shadow.camera.layers
+    if (on) {
+      const a = this.aloft ?? { mask: layers.mask, hid: [], built: false }
+      a.built = this.built
+      const hid: Object3D[] = []
+      this.room.group.traverse((o) => { if (o.visible && UNSEEN.has(o.userData.info)) { hid.push(o) } })
+      for (const o of hid) { o.visible = false; a.hid.push(o) }
+      this.aloft = a
+      layers.set(SHADOW_ONLY)
+    } else if (this.aloft) {
+      layers.mask = this.aloft.mask
+      for (const o of this.aloft.hid) { o.visible = true }
+      this.aloft = null
+    }
   }
 
   /** Draw as from the table: the room and the south garden only, for photographing the room's light. */

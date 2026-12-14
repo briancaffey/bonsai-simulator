@@ -18,18 +18,15 @@
 // (a mound for the pine, rings of deep moss, a stone for the leaning maple)
 // and where they stand is exported (`MAPLE`, `PINE`, `PLUM`).
 //
-// The water is one shader: sky by angle, soft ripples, the bed's depth
-// seen through it, and a reflection that picks up the sky, the walls, the
-// bank and what stands tall on it, all worked out in the fragment shader
-// from the shape of the pond, with no second render. Rings spread where a
-// fish rises or food lands.
+// The water is `pondWater.ts`: a mirror of the sky and the garden, a
+// simulated surface that rings spread over, and the bed, the stones and the
+// fish seen through it, coloured by its depth. The koi are `koi.ts`.
 //
 // Scale: a unit is 40 cm. -x is south, +x north, +z west, -z east.
 
-import { addRainWater } from './precip'
 import {
-  Group, Mesh, InstancedMesh, BufferGeometry, Float32BufferAttribute, PlaneGeometry, CylinderGeometry, ShapeGeometry, Shape, ShaderMaterial,
-  MeshBasicMaterial, PointsMaterial, Points, Matrix4, Quaternion, Euler, Vector2, Vector3, Vector4, Color, DoubleSide, Object3D,
+  Group, Mesh, InstancedMesh, BufferGeometry, Float32BufferAttribute, PlaneGeometry, CylinderGeometry, ShapeGeometry, Shape,
+  MeshBasicMaterial, PointsMaterial, Points, Matrix4, Quaternion, Euler, Vector2, Vector3, Color, DoubleSide, Object3D,
   Sprite, SpriteMaterial, AdditiveBlending,
   type Material, type Texture
 } from 'three'
@@ -39,9 +36,10 @@ import type { Season } from './species'
 import { GARDEN_BOUNDS, WEST_WALL, boulder, prism, planar } from './garden'
 import { mossSurface, gritSurface, stoneSurface, bambooSurface, bambooLeafTexture, hedgeSurface, dropTexture, canvas, tex } from './textures'
 import { merge, at, tube, lathe, type Part } from './roomParts'
-import { outdoors, GLSL_NOISE, type Shader } from './outdoor'
+import { outdoors, type Shader } from './outdoor'
 import { fernTexture, leafTexture } from './westTextures'
 import { buildKoi, type Koi } from './koi'
+import { buildPondWater, underwater, type PondWater } from './pondWater'
 import { buildWestBenches } from './bench'
 import { buildPotting, POTTING } from './potting'
 import type { HouseKit } from './room'
@@ -63,8 +61,8 @@ const LOBES = [
 ] as const
 /** The pebble beach, on the near shore of the smaller lobe, where the shoe stone's path comes down to the water. */
 const BEACH = { x: -0.75, z: 11.25, r: 2.6 }
-/** How deep the middle is. */
-const DEEP = 1.15
+/** How deep the middle is: about 57 cm (no deeper: the valley's own ground lies under the garden at y = -3.05). */
+const DEEP = 1.42
 
 const smin = (a: number, b: number, k: number) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k / 4 }
 const ellipse = (x: number, z: number, l: typeof LOBES[number]) => (Math.hypot((x - l.x) / l.rx, (z - l.z) / l.rz) - 1) * Math.min(l.rx, l.rz)
@@ -256,7 +254,15 @@ export interface WestGarden {
   koi: Koi
   setSun (v: number): void
   setSeason (season: Season): void
-  update (time: number, dt: number, sunDir: Vector3): void
+  /**
+   * Advance what moves. `eye` is where the eye is (a step on the bank startles
+   * the fish); unless `seen`, only the fish go on, and nothing is drawn for them.
+   */
+  update (time: number, dt: number, sunDir: Vector3, eye: Vector3 | null, seen: boolean): void
+  /** The weather on the water: rain falling and wind, each 0..1. */
+  setWeather (rain: number, wind: number): void
+  /** The water, for the adaptive quality: `water.reflections = false` leaves only the environment map in it. */
+  water: PondWater
   /** Scatter a pinch of food at a point, if it is over the water. */
   feed (x: number, z: number): boolean
   /** The sounds of the water since the last call: fish rising, food landing. */
@@ -273,7 +279,6 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
   const r: Rng = makeRng(kit.seed + 500)
   const out = outdoors(keep, WATER_Y + 0.025)
   const uTime = { value: 0 }
-  const uSunAmt = { value: 1 }
 
   const tiled = (s: { map: Texture, normalMap: Texture }, rep: number) => {
     const map = keep(s.map.clone()); const normalMap = keep(s.normalMap.clone())
@@ -311,6 +316,16 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
       }
     }
   }
+
+  // ------------------------------------------------------------ the water
+  // Built first: the ground under it, the stones and the fish are seen through it.
+  const fall = { x: PIPE.fall.x, z: PIPE.fall.z }
+  const surfaceShape = new Shape(contour(0.4, 0.2).map(([x, z]) => new Vector2(x, -z)))
+  const waterGeo = keep(new ShapeGeometry(surfaceShape))
+  waterGeo.rotateX(-Math.PI / 2)
+  const water = buildPondWater({ sdf: pondSdf, glsl: GLSL_SDF, y: WATER_Y, fall }, waterGeo, keep, kit.seed + 580)
+  const under = water.under
+  water.mesh.userData.info = 'ike'
 
   // ------------------------------------------------------------ the ground
   // One sheet of moss over the whole garden, hollowed for the pond, raised
@@ -356,15 +371,16 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
       const bare = Math.max(worn(x, z) * 0.55, potting * 0.9)
       col.lerp(new Color().setHSL(0.09, 0.22, 0.5 + n * 0.05), bare)
       let kind = bare
-      // Wet and dark at the water's edge, and mud below it, darker the deeper.
-      if (s < 0.4) { col.multiplyScalar(lerp(0.75, 1, smooth(-0.1, 0.4, s))) }
+      // Wet and dark at the water's edge (the bank darkest just above the water, where it wicks), and under it silt,
+      // darker where leaves have rotted in the deep; the water's own colour is the water's (pondWater.ts).
+      if (s < 0.4) { col.multiplyScalar(lerp(0.55, 1, smooth(0, 0.4, s))) }
       if (s < 0) {
-        col.setHSL(0.13, 0.28, lerp(0.34, 0.07, smooth(0, 0.9, d)))
-        kind = 0.7
+        col.setHSL(0.09 + n * 0.02, 0.2, lerp(0.27, 0.13, smooth(0, 1.2, d)) + n * 0.05)
+        kind = 1
       }
       // The beach: pale pebbles, under the water too.
       if (b > 0 && s < lerp(0.4, 1.6, b)) {
-        const k = smooth(0, 0.35, b) * (s < 0 ? 1 - smooth(0.25, 0.7, d) : 1)
+        const k = smooth(0, 0.35, b) * (s < 0 ? 1 - smooth(0.1, 1.1, d + n * 0.3) : 1)
         col.lerp(new Color().setHSL(0.1, 0.1, lerp(0.62, 0.78, n + 0.5)), k)
         kind = Math.max(kind, k)
       }
@@ -390,174 +406,54 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
     snow: true,
     extra: (sh: Shader) => {
       sh.uniforms.uGrit = { value: gritTex.map }
-      sh.uniforms.uTime = uTime; sh.uniforms.uSunAmt = uSunAmt
+      underwater(sh, under, { caustics: true })
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nattribute float kind;\nvarying float vKind;')
         .replace('#include <uv_vertex>', '#include <uv_vertex>\nvKind = kind;')
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform sampler2D uGrit;\nuniform float uTime;\nuniform float uSunAmt;\nvarying float vKind;')
+        .replace('#include <common>', '#include <common>\nuniform sampler2D uGrit;\nvarying float vKind;')
         .replace('#include <map_fragment>', [
+          // Under the water the bed is seen bent by the surface above it: shifted by its slope, the more the deeper.
+          'float bedD = max(uWaterY - vUWP.y, 0.0);',
+          'vec2 muv = vMapUv + (bedD > 0.0 ? simGrad(vUWP.xz) * bedD * 0.55 * 0.75 : vec2(0.0));',
           // The moss at two scales at once, so its cushions do not repeat in rows.
-          'vec4 sampledDiffuseColor = mix(texture2D(map, vMapUv), texture2D(map, vMapUv * 0.37 + vec2(0.31, 0.17)), 0.5);',
+          'vec4 sampledDiffuseColor = mix(texture2D(map, muv), texture2D(map, muv * 0.37 + vec2(0.31, 0.17)), 0.5);',
           // Softer than the texture alone: an old moss lawn, close and even, its cushions only just showing.
           'sampledDiffuseColor.rgb = mix(vec3(0.2, 0.3, 0.1), sampledDiffuseColor.rgb, 0.6);',
           'diffuseColor *= sampledDiffuseColor;',
           // Grit where the ground is bare, the beach and the mud; finer, and less green.
-          'vec3 gritC = texture2D(uGrit, vMapUv * 2.3).rgb;',
+          'vec3 gritC = texture2D(uGrit, muv * 2.3).rgb;',
           'diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * gritC * 1.15, vKind);'
-        ].join('\n'))
-        .replace('#include <emissivemap_fragment>', [
-          '#include <emissivemap_fragment>',
-          // Light through rippling water, moving over the bed.
-          `float under = smoothstep(${(WATER_Y - 0.01).toFixed(3)}, ${(WATER_Y - 0.12).toFixed(3)}, vSnowP.y);`,
-          'vec2 cp = vSnowP.xz * 2.6;',
-          'float ca = abs(sin(cp.x + sin(cp.y * 1.3 + uTime * 0.7) + uTime * 0.4) * sin(cp.y * 1.1 + sin(cp.x * 0.9 - uTime * 0.6)));',
-          `float caustic = pow(1.0 - ca, 6.0) * under * uSunAmt * (1.0 - smoothstep(${(WATER_Y - 0.15).toFixed(3)}, ${(WATER_Y - 1.0).toFixed(3)}, vSnowP.y) * 0.8);`,
-          'totalEmissiveRadiance += diffuseColor.rgb * caustic * 1.6;'
         ].join('\n'))
     }
   })
-  mesh(groundGeo, mossMat, ground)
+  const groundMesh = mesh(groundGeo, mossMat, ground)
 
-  // ------------------------------------------------------------ the water
-  const water = part('ike')
-  const rings = Array.from({ length: 16 }, () => new Vector4(0, 0, -100, 0))
-  let ringNext = 0
-  const ring = (x: number, z: number, amp: number) => { (rings[ringNext] as Vector4).set(x, z, uTime.value, amp); ringNext = (ringNext + 1) % rings.length }
-  // Rain makes its rings on the pond as it does on any standing water.
-  for (const l of LOBES) { addRainWater(l.x, WATER_Y + 0.01, l.z, Math.min(l.rx, l.rz) * 0.85) }
-  /** Things on the bank tall enough to be seen in the water: x, z, radius, height above the water. */
-  const tall: Vector4[] = [
-    new Vector4(LANTERN_W.x, LANTERN_W.z + 0.05, 0.9, 2.25),
-    ...ROCKS.filter(k => k.s * k.h > 0.3).map(k => new Vector4(k.x, k.z, k.s * 0.9, k.s * k.h * 0.75 + GY - WATER_Y)),
-    new Vector4(SLABS[0]!.x, SLABS[0]!.z, 0.55, SLAB_TOP - WATER_Y), new Vector4(SLABS[1]!.x, SLABS[1]!.z, 0.55, SLAB_TOP - WATER_Y)
-  ]
-  while (tall.length < 24) { tall.push(new Vector4(0, 0, 0.0001, 0)) }
-  const wu = {
-    uTime,
-    uSunAmt,
-    uSunDir: { value: new Vector3(0, 1, 0) },
-    uSkyTop: { value: new Color('#7f9fb8') },
-    uSkyLow: { value: new Color('#d5dcd8') },
-    uDeep: { value: new Color('#0b130e') },
-    uShallow: { value: new Color('#4c5438') },
-    uShore: { value: new Color('#2a3320') },
-    uWall: { value: new Color('#b8a27a') },
-    uFar: { value: new Color('#2a3a26') },
-    uCalm: { value: 1 },
-    uRing: { value: rings },
-    uTall: { value: tall },
-    uFall: { value: new Vector3(PIPE.fall.x, PIPE.fall.z, 1) }
-  }
-  const waterMat = keep(new ShaderMaterial({
-    uniforms: wu,
-    transparent: true,
-    depthWrite: false,
-    vertexShader: [
-      'varying vec3 vW;',
-      'void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }'
-    ].join('\n'),
-    fragmentShader: [
-      '#include <common>',
-      'uniform float uTime; uniform float uSunAmt; uniform float uCalm;',
-      'uniform vec3 uSunDir; uniform vec3 uSkyTop; uniform vec3 uSkyLow; uniform vec3 uDeep; uniform vec3 uShallow; uniform vec3 uShore; uniform vec3 uWall; uniform vec3 uFar;',
-      'uniform vec4 uRing[16]; uniform vec4 uTall[24]; uniform vec3 uFall;',
-      'varying vec3 vW;',
-      GLSL_NOISE,
-      GLSL_SDF,
-      // The slope of the surface: a few long soft swells, wind ruffles that come and go, and the rings.
-      'vec2 slope(vec2 p) {',
-      '  vec2 g = vec2(0.0);',
-      '  g += vec2(0.8, 0.6) * cos(dot(p, vec2(0.8, 0.6)) * 2.1 + uTime * 0.9) * 0.012;',
-      '  g += vec2(-0.5, 0.86) * cos(dot(p, vec2(-0.5, 0.86)) * 3.3 + uTime * 1.3) * 0.008;',
-      '  g += vec2(0.3, -0.95) * cos(dot(p, vec2(0.3, -0.95)) * 5.7 + uTime * 1.9) * 0.005;',
-      '  float gust = smoothstep(0.45, 0.8, vnoise(p * 0.25 + vec2(uTime * 0.12, uTime * 0.05)));',
-      '  vec2 q = p * 7.0 + vec2(uTime * 0.8, uTime * 0.3);',
-      '  g += (vec2(vnoise(q), vnoise(q + 17.3)) - 0.5) * 0.06 * gust;',
-      '  g *= uCalm;',
-      '  for (int i = 0; i < 16; i++) {',
-      '    vec4 R = uRing[i]; float a = uTime - R.z;',
-      '    if (a < 0.0 || a > 7.0) continue;',
-      '    vec2 d = p - R.xy; float r = length(d); float x = r - (0.06 + a * 0.42);',
-      '    float env = exp(-x * x * 26.0) * exp(-a * 0.55) * R.w / (1.0 + r * 1.5);',
-      '    g += d / max(r, 0.001) * cos(x * 30.0) * env * 0.35;',
-      '  }',
-      // Where the trickle falls, rings follow one another out.
-      '  vec2 df = p - uFall.xy; float rf = length(df);',
-      '  for (int k = 0; k < 3; k++) { float a = fract(uTime * 0.7 + float(k) / 3.0) * 2.2; float x = rf - a * 0.45; g += df / max(rf, 0.001) * cos(x * 34.0) * exp(-x * x * 60.0) * exp(-a * 1.2) * 0.09 * uFall.z; }',
-      '  return g;',
-      '}',
-      'void main() {',
-      '  vec2 p = vW.xz;',
-      '  float depth = bedDepth(p);',
-      '  vec3 N = normalize(vec3(-slope(p).x, 1.0, -slope(p).y));',
-      '  vec3 V = normalize(cameraPosition - vW);',
-      '  float F = 0.02 + 0.98 * pow(1.0 - max(dot(N, V), 0.0), 4.0);',
-      '  vec3 R = reflect(-V, N); R.y = max(R.y, 0.002);',
-      // The sky by angle: pale at the horizon, deeper overhead.
-      '  vec3 col = mix(uSkyLow, uSkyTop, pow(R.y, 0.55));',
-      '  vec2 rd = normalize(R.xz + vec2(1e-5)); float rise = R.y / max(length(R.xz), 0.001);',
-      // The plot wall, as it is built (garden.ts): fieldstones, ochre plaster, a coping of grey tiles;
-      // the house on the near side, dark under its eaves; and over the wall the hills.
-      '  float tw = 1e4;',
-      '  float along = 0.0;',
-      '  if (rd.y > 0.0) { tw = (19.95 - p.y) / rd.y; along = mod(p.x + rd.x * tw + 13.8, 3.31); }',
-      '  if (rd.x > 0.0) { float tx = (18.95 - p.x) / rd.x; if (tx < tw) { tw = tx; along = mod(20.3 - p.y - rd.y * tx, 3.14); } }',
-      '  if (rd.x < 0.0) tw = min(tw, (-13.45 - p.x) / rd.x);',
-      '  float house = 0.0;',
-      '  if (rd.y < 0.0) { float th = (6.9 - p.y) / rd.y; if (th < tw) { tw = th; house = 1.0; } }',
-      '  float hw = tw * rise;',
-      // Its posts, and the rain's streaks down the plaster.
-      '  float post = 1.0 - smoothstep(0.1, 0.14, min(along, 3.2 - along));',
-      '  vec3 plaster = uWall * (0.8 + 0.2 * vnoise(vec2(along * 5.0, hw * 0.6))) * mix(1.0, 0.85, smoothstep(1.6, 0.8, hw));',
-      '  vec3 wallC = hw < 0.72 ? uShore * 1.6 : hw < 2.72 ? mix(plaster, uShore * 1.4, post) : hw < 3.45 ? uShore * 1.2 : col;',
-      '  vec3 houseC = hw < 0.75 ? uShore : uShore * 0.7;',
-      '  float hills = 1.0 - smoothstep(-0.3, 0.3, R.y * 18.0 - 0.6 - 0.6 * vnoise(vec2(atan(rd.y, rd.x) * 7.0, 1.0)));',
-      '  col = mix(col, uFar, hills * 0.7);',
-      '  col = house > 0.5 ? (hw < 7.0 ? houseC : col) : (hw < 3.45 ? wallC : col);',
-      // The bank and its plants, where the reflected ray leaves the water.
-      '  float t = 0.0;',
-      '  for (int i = 0; i < 12; i++) { float sd = pondSdf(p + rd * t); if (sd > 0.0) break; t += max(-sd * 0.8, 0.12); }',
-      '  float bank = 0.38 + 0.2 * vnoise((p + rd * t) * 1.7);',
-      '  float occ = smoothstep(bank + 0.06, bank - 0.06, t * rise);',
-      // What stands tall on the bank: the lantern, stones, the bridge.
-      '  for (int i = 0; i < 24; i++) {',
-      '    vec4 T = uTall[i]; vec2 c = T.xy - p; float al = dot(c, rd);',
-      '    if (al <= 0.0) continue;',
-      '    float off = length(c - rd * al);',
-      // Each as a rounded shape: as wide as it is near the water, narrowing to its top.
-      '    float h = max(al - T.z * 0.4, 0.0) * rise;',
-      '    float e = length(vec2(off / T.z, h / T.w));',
-      '    occ = max(occ, smoothstep(1.0, 0.85, e) * 0.9);',
-      '  }',
-      '  col = mix(col, uShore * (0.8 + 0.5 * vnoise(p * 3.0 + rd * t)), occ);',
-      // The sun on the water.
-      '  float spec = pow(max(dot(R, uSunDir), 0.0), 900.0) * 9.0 + pow(max(dot(R, uSunDir), 0.0), 60.0) * 0.25;',
-      '  col += vec3(1.0, 0.95, 0.85) * spec * uSunAmt * (1.0 - occ);',
-      // Looking into it: the water tints what is below, darker over the deep middle, clear in the shallows.
-      '  float shallow = 1.0 - smoothstep(0.0, 0.7, depth);',
-      '  vec3 body = mix(uDeep, uShallow, shallow);',
-      '  float a = mix(0.15, 0.55, smoothstep(0.05, 0.9, depth));',
-      // Still water is more of a mirror than Fresnel alone gives a screen: a garden pond reads by what it reflects.
-      '  float refl = mix(0.14, 1.0, F) * mix(0.7, 1.0, smoothstep(0.0, 0.4, depth));',
-      '  vec3 c = mix(body, col, refl / max(mix(a, 1.0, refl), 0.001));',
-      '  float alpha = mix(a, 1.0, refl) * smoothstep(0.0, 0.05, depth);',
-      '  gl_FragColor = vec4(c, alpha);',
-      '  #include <tonemapping_fragment>',
-      '  #include <colorspace_fragment>',
-      '}'
-    ].join('\n')
-  }))
-  const edge = contour(0.4, 0.2)
-  const shape = new Shape(edge.map(([x, z]) => new Vector2(x, -z)))
-  const waterGeo = new ShapeGeometry(shape)
-  waterGeo.rotateX(-Math.PI / 2)
-  const surface = mesh(waterGeo, waterMat, water, 'ike')
-  surface.position.y = WATER_Y
-  surface.renderOrder = 2
+  // The surface, and the koi in it (below).
+  const pond = part('ike')
+  pond.add(water.mesh)
 
   // ------------------------------------------------------------ stones
-  const rockMat = out.mat({ ...tiled(stone, 2.2), color: '#c3c1b6', vertexColors: true, roughness: 0.88, normalScale: new Vector2(1.5, 1.5) }, 0.14, 'rock', { snow: true })
+  // Stone in and at the water: seen through it below the surface; wet, darker and glossier just above it,
+  // where the water wicks up and splashes; and right at the line the meniscus catches the sky.
+  const rockMat = out.mat({ ...tiled(stone, 2.2), color: '#c3c1b6', vertexColors: true, roughness: 0.88, normalScale: new Vector2(1.5, 1.5) }, 0.14, 'rock', {
+    snow: true,
+    extra: (sh: Shader) => {
+      underwater(sh, under, { caustics: true })
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <roughnessmap_fragment>', [
+          '#include <roughnessmap_fragment>',
+          'float wl = vUWP.y - uWaterY;',
+          'float wetBand = (1.0 - smoothstep(0.015, 0.075 + 0.04 * vnoise(vUWP.xz * 9.0), wl)) * (1.0 - uSnow * 0.8);',
+          'diffuseColor.rgb *= mix(1.0, 0.52, wetBand);',
+          'roughnessFactor = mix(roughnessFactor, 0.3, wetBand * step(0.0, wl));'
+        ].join('\n'))
+        .replace('#include <opaque_fragment>', [
+          'outgoingLight += uBody * 3.0 * exp(-wl * wl * 250000.0);',
+          '#include <opaque_fragment>'
+        ].join('\n'))
+    }
+  })
   const rockGeos = [0, 1].map(i => keep(boulder(3, 0.15, kit.seed + 510 + i)))
   const flatGeos = [0, 1].map(i => keep(boulder(3, 0.1, kit.seed + 520 + i, 0.34)))
   const smallGeo = keep(boulder(2, 0.18, kit.seed + 530))
@@ -603,8 +499,9 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
   // The stepping stones.
   const steps = [batch(flatGeos[1] as BufferGeometry, rockMat, 'tobiishi'), batch(flatGeos[0] as BufferGeometry, rockMat, 'tobiishi')]
   PATH.forEach(([x, z, s], i) => { steps[i % 2]!.at(x, GY + 0.05 - s * 0.32 * 0.5, z, s * 1.15, s * 0.5, s * rand(r, 0.85, 1.0), rand(r, 0, TAU), tone(0.88, 1.05)) })
-  for (const b of [...big, ...flat, ...steps]) { b.build(stones) }
-  shore.build(stones)
+  const standing = [...big, ...flat].map(b => b.build(stones))
+  for (const b of steps) { b.build(stones) }
+  const shoreMesh = shore.build(stones)
 
   // The beach: pebbles, from dry on the bank down into the shallows.
   const pebbleGeo = keep(lump(0, 0.25, kit.seed + 540))
@@ -641,7 +538,7 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
     slabParts.push({ geo: b, m: at(sl.x, SLAB_TOP - SLAB_T / 2, sl.z, sl.yaw) })
   }
   const slabMat = out.mat({ ...tiled(stone, 1.6), color: '#b9b5aa', roughness: 0.8, normalScale: new Vector2(1.2, 1.2) }, 0.14, 'slab', { snow: true })
-  mesh(merge(slabParts), slabMat, bridge)
+  const slabMesh = mesh(merge(slabParts), slabMat, bridge)
 
   // ------------------------------------------------------------ the snow-viewing lantern
   // Yukimi-dōrō: three legs splayed like a crane's, a small fire box, and a
@@ -661,7 +558,7 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
   lp.push({ geo: prism([[0, 1.22], [0.32, 1.22], [0.98, 1.33], [1.02, 1.36], [0.99, 1.41], [0.55, 1.53], [0.25, 1.63], [0.12, 1.68], [0, 1.69]], 6, 0.3, 8, 0.07) })
   lp.push({ geo: lathe([[0, 1.66], [0.09, 1.66], [0.1, 1.7], [0.065, 1.74], [0.09, 1.79], [0.115, 1.86], [0.085, 1.94], [0.03, 1.99], [0, 2.0]], 14) })
   const lanternMat = out.mat({ ...tiled(stone, 1.2), color: '#bdbcb1', roughness: 0.9, normalScale: new Vector2(1.4, 1.4) }, 0.14, 'lantern', { snow: true })
-  mesh(merge(lp), lanternMat, lantern)
+  const lanternMesh = mesh(merge(lp), lanternMat, lantern)
   // Its windows: dark by day, the fire box open on three sides; at dusk a candle in it, and a little of its light in the air.
   const holeMat = keep(new MeshBasicMaterial({ color: '#100f0c' }))
   const flameLit = new Color('#ffa850').multiplyScalar(2.4); const holeDark = new Color('#100f0c')
@@ -699,7 +596,7 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
   const streamLen = to.y - WATER_Y
   const stream = mesh(new CylinderGeometry(0.006, 0.01, streamLen, 6, 1, true), streamMat, pipeGroup)
   stream.position.set(to.x + dir.x * 0.02, WATER_Y + streamLen / 2, to.z + dir.z * 0.02)
-  wu.uFall.value.set(stream.position.x, stream.position.z, 1)
+  fall.x = stream.position.x; fall.z = stream.position.z
 
   // ------------------------------------------------------------ planting
   const plants = part('niwa')
@@ -846,7 +743,7 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
       bloomCol.push(col.r, col.g, col.b)
     }
   }
-  shrubs.build(plants)
+  const shrubMesh = shrubs.build(plants)
   const dot = keep(dropTexture())
   const bloomGeo = keep(new BufferGeometry())
   bloomGeo.setAttribute('position', new Float32BufferAttribute(bloomPos, 3))
@@ -901,17 +798,43 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
     fallen.at(x, groundY(x, z) + 0.012, z, 1, 1, 1, rand(r, 0, TAU), leafColour(), rand(r, -0.2, 0.2), rand(r, -0.2, 0.2))
   }
   const fallenMesh = fallen.build(plants)
+  // Afloat: in autumn many, the rest of the year a few old brown ones; and in spring the pine's pollen, a yellow dust.
+  // They go where the wind pushes them, ride the ripples, and gather in the lee of the bank.
   const FLOAT = 34
   const floatMesh = keep(new InstancedMesh(leafGeo, fallenMat, FLOAT))
   floatMesh.frustumCulled = false
   floatMesh.userData.info = 'ochiba'
-  const floaters = Array.from({ length: FLOAT }, () => {
-    let x = 0; let z = 0
-    for (let k = 0; k < 50; k++) { x = rand(r, -4, 12); z = rand(r, 10, 18.6); if (pondSdf(x, z) < -0.3) { break } }
-    return { x, z, a: rand(r, 0, TAU), s: rand(r, 0.8, 1.1), c: leafColour().clone() }
+  const inPond = () => {
+    for (let k = 0; k < 80; k++) { const x = rand(r, -4, 12); const z = rand(r, 10, 18.6); if (pondSdf(x, z) < -0.3) { return [x, z] as const } }
+    return [7, 13.7] as const
+  }
+  const floaters = Array.from({ length: FLOAT }, (_, i) => {
+    const [x, z] = inPond()
+    const old = new Color().setHSL(rand(r, 0.06, 0.1), rand(r, 0.35, 0.55), rand(r, 0.18, 0.3))
+    return { x, z, a: rand(r, 0, TAU), s: rand(r, 0.8, 1.1), c: leafColour().clone(), old, k: rand(r, 0.6, 1.4), i }
   })
-  floaters.forEach((f, i) => floatMesh.setColorAt(i, f.c))
-  plants.add(floatMesh)
+  const POLLEN = 500
+  const pollenPos = new Float32Array(POLLEN * 3)
+  const pollen = Array.from({ length: POLLEN }, () => { const [x, z] = inPond(); return { x, z, k: rand(r, 0.5, 1.5) } })
+  const pollenGeo = keep(new BufferGeometry())
+  pollenGeo.setAttribute('position', new Float32BufferAttribute(pollenPos, 3))
+  const pollenMat = keep(new PointsMaterial({ color: '#cfc27a', size: 0.012, map: keep(dropTexture()), transparent: true, alphaTest: 0.3, depthWrite: false }))
+  const pollenPts = new Points(pollenGeo, pollenMat)
+  pollenPts.frustumCulled = false
+  pollenPts.userData.info = 'ike'
+  /** One step of drifting: downwind, a little down the ripples' slopes, held where the bank stops it. */
+  const drift = (f: { x: number, z: number, k: number }, dt: number, wx: number, wz: number, wind: number, i: number, t: number) => {
+    const [sx, sz] = water.slopeAt(f.x, f.z)
+    const v = 0.012 + 0.05 * wind
+    const nx = f.x + (wx * v * f.k + Math.sin(t * 0.07 + i) * 0.006 - sx * 0.6) * dt
+    const nz = f.z + (wz * v * f.k + Math.cos(t * 0.05 + i * 1.3) * 0.006 - sz * 0.6) * dt
+    if (pondSdf(nx, nz) < -0.06 - 0.04 * f.k) { f.x = nx; f.z = nz }
+  }
+  // Already gathered when the garden is first seen: an afternoon's drift with today's breeze.
+  for (let t = 0; t < 900; t += 3) {
+    floaters.forEach((f, i) => drift(f, 3, 0.6, 0.8, 0.35, i, t))
+    pollen.forEach((f, i) => drift(f, 3, 0.6, 0.8, 0.35, i, t))
+  }
 
   // ------------------------------------------------------------ the fish food
   // A small lidded tin on the stone by the beach, the lid put back a little askew.
@@ -975,22 +898,44 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
 
   // ------------------------------------------------------------ the koi
   const sounds: Array<{ amount: number, x: number, z: number }> = []
-  const koi = buildKoi({ sdf: pondSdf, depth: pondDepth, waterY: WATER_Y, shade: { x: PIER.x - 0.1, z: PIER.z + 0.1 }, piers: [PIER], ways: [{ x: 2.8, z: 13.35 }, { x: 2.7, z: 15.55 }] }, out, keep, {
-    ring,
-    plop: (amount, x, z) => { if (sounds.length < 12) { sounds.push({ amount, x, z }) } }
+  let seenNow = true
+  const koi = buildKoi({
+    sdf: pondSdf,
+    depth: pondDepth,
+    waterY: WATER_Y,
+    // In the shade under the bridge and under the maple's crown; the deep middles; the shallows the morning sun warms.
+    shade: [{ x: PIER.x - 0.1, z: PIER.z + 0.1 }, { x: PIER.x + 0.2, z: PIER.z - 0.6 }, { x: 9.3, z: 11.9 }],
+    deep: [{ x: 7.0, z: 13.9 }, { x: -0.4, z: 14.6 }],
+    shallows: [{ x: -0.9, z: 12.4 }, { x: 5.6, z: 11.0 }, { x: 9.8, z: 16.6 }],
+    piers: [PIER],
+    ways: [{ x: 2.8, z: 13.35 }, { x: 2.7, z: 15.55 }],
+    felt: (x, z) => { const s = pondSdf(x, z); return (s > 0 && s < 1.3) || SLABS.some(b => Math.abs(b.x - x) < b.w * 0.6 && Math.abs(b.z - z) < b.len * 0.55) }
+  }, out, keep, under, {
+    poke: (x, z, amp, rad, hz, dur) => { if (seenNow) { water.poke(x, z, amp, rad, hz, dur) } },
+    plop: (amount, x, z) => { if (seenNow && sounds.length < 12) { sounds.push({ amount, x, z }) } },
+    heightAt: (x, z) => water.heightAt(x, z)
   }, kit.seed + 570)
-  water.add(koi.mesh, koi.food)
+  pond.add(koi.mesh, koi.food, koi.shadows, floatMesh, pollenPts)
+
+  // What the water mirrors, of the garden's own: the bank, the stones that stand at it, the bridge, the lantern, and what grows at the edge.
+  water.reflect(groundMesh, ...standing, shoreMesh, slabMesh, lanternMesh, halo, fernMesh, sedgeMesh, shrubMesh)
 
   g.traverse((o) => { o.castShadow = false; o.receiveShadow = false })
   gateGroup.traverse((o) => { o.castShadow = false; o.receiveShadow = false })
   let season: Season = 'spring'
+  let sunAmt = 1
+  let windNow = 0.3
   const setSeason = (next: Season) => {
     season = next
     blooms.visible = next === 'spring'
     irisFlowers.visible = next === 'summer'
-    fallenMesh.visible = floatMesh.visible = next === 'autumn'
+    fallenMesh.visible = next === 'autumn'
+    floatMesh.count = next === 'autumn' ? FLOAT : next === 'winter' ? 3 : 7
+    floaters.forEach((f, i) => floatMesh.setColorAt(i, next === 'autumn' ? f.c : f.old))
+    if (floatMesh.instanceColor) { floatMesh.instanceColor.needsUpdate = true }
+    pollenPts.visible = next === 'spring'
     out.snow.value = next === 'winter' ? 1 : 0
-    wu.uCalm.value = next === 'winter' ? 0.25 : 1
+    water.setCold(next === 'winter')
     // The moss and the green things by season: fresh, deep, yellowing, dull.
     const tint = { spring: '#ffffff', summer: '#e4f0d8', autumn: '#f0e2b8', winter: '#c9c4a6' }[next]
     mossMat.color.set(tint); cushionMat.color.set(tint)
@@ -1012,32 +957,36 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
       const lit = smooth(0.32, 0.06, v)
       holeMat.color.copy(holeDark).lerp(flameLit, lit)
       haloMat.opacity = 0.35 * lit; halo.visible = lit > 0.01
-      uSunAmt.value = v
-      const day = 0.06 + 0.94 * v
-      wu.uSkyTop.value.set('#7f9fb8').multiplyScalar(day)
-      wu.uSkyLow.value.set('#d6ddd8').lerp(new Color('#f0b080'), Math.max(0, 0.5 - v) * 0.8).multiplyScalar(day)
-      wu.uShore.value.set('#2a3320').multiplyScalar(day)
-      wu.uWall.value.set('#b8a27a').multiplyScalar(day)
-      wu.uFar.value.set('#2b3b28').multiplyScalar(day)
-      wu.uDeep.value.set('#0b130e').multiplyScalar(day)
-      wu.uShallow.value.set('#4c5438').multiplyScalar(day)
+      sunAmt = v
+      water.setSun(v)
       bloomMat.color.setScalar(lerp(0.12, 1, v))
+      pollenMat.color.set('#cfc27a').multiplyScalar(lerp(0.08, 1, v))
     },
     setSeason,
-    update (time: number, dt: number, sunDir: Vector3) {
+    water,
+    setWeather (rain: number, wind: number) { windNow = wind; water.setWeather(rain, wind) },
+    update (time: number, dt: number, sunDir: Vector3, eye: Vector3 | null, seen: boolean) {
+      seenNow = seen
+      koi.update(time, dt, { season, sunDir, sun: sunAmt, eye })
+      if (!seen) { return }
       uTime.value = time
-      wu.uSunDir.value.copy(sunDir)
-      koi.update(time, dt, season)
+      water.update(time, dt, sunDir)
       stream.scale.x = stream.scale.z = 1 + 0.25 * Math.sin(time * 23)
-      if (floatMesh.visible) {
-        // Leaves afloat turn slowly and drift toward the shore they will end against.
-        floaters.forEach((f, i) => {
-          f.a += dt * 0.05 * (i % 2 ? 1 : -1)
-          const nx = f.x + Math.sin(time * 0.05 + i) * dt * 0.02; const nz = f.z + dt * 0.012
-          if (pondSdf(nx, nz) < -0.15) { f.x = nx; f.z = nz }
-          floatMesh.setMatrixAt(i, m4.compose(p.set(f.x, WATER_Y + 0.004 + Math.sin(time * 0.9 + i) * 0.003, f.z), q.setFromEuler(new Euler(0, f.a, 0)), sc.setScalar(f.s)))
+      const [wx, wz] = water.wind()
+      const wind = season === 'winter' ? windNow * 0.3 : windNow
+      for (let i = 0; i < floatMesh.count; i++) {
+        const f = floaters[i] as typeof floaters[number]
+        drift(f, dt, wx, wz, wind, i, time)
+        f.a += dt * 0.04 * (i % 2 ? 1 : -1)
+        floatMesh.setMatrixAt(i, m4.compose(p.set(f.x, WATER_Y + 0.004 + water.heightAt(f.x, f.z), f.z), q.setFromEuler(new Euler(0, f.a, 0)), sc.setScalar(f.s)))
+      }
+      floatMesh.instanceMatrix.needsUpdate = true
+      if (pollenPts.visible) {
+        pollen.forEach((f, i) => {
+          drift(f, dt, wx, wz, wind, i, time)
+          pollenPos[i * 3] = f.x; pollenPos[i * 3 + 1] = WATER_Y + 0.003 + water.heightAt(f.x, f.z); pollenPos[i * 3 + 2] = f.z
         })
-        floatMesh.instanceMatrix.needsUpdate = true
+        ;(pollenGeo.getAttribute('position') as Float32BufferAttribute).needsUpdate = true
       }
     },
     feed (x: number, z: number) {

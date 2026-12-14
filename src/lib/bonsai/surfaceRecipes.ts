@@ -38,6 +38,8 @@ export interface Recipe {
     attenuationColor?: string
     attenuationDistance?: number
     anisotropy?: number
+    /** Turn of the anisotropy from the u direction, radians (the highlight stretches along it). */
+    anisotropyRotation?: number
     specularIntensity?: number
     transparent?: boolean
   }
@@ -63,50 +65,70 @@ export interface Recipe {
     tint?: string
     /** How much finer relief fades in close up (0 none, 1 default). */
     detail?: number
+    /** Worn paths (`wear()`) take the colour toward this multiple (sRGB, as a multiplier; default a plain brightening). */
+    worn?: string
+    /** Splash and damp at the foot of a wall (`frame`): the colour it is multiplied by (sRGB). */
+    foot?: string
+    /** Boards: the dust in the joints and along the dull edges (sRGB). */
+    dust?: string
+    /** Boards: end checks, and nails with iron stain running down from them (0..1 each). */
+    ends?: [number, number]
+    /** What faces the ground stays damp (stones): how much. */
+    damp?: number
   }
-  /** How the shelf view shows it. */
-  shelf: { pose: 'flat' | 'upright', boards?: [number, number] }
+  /** How the shelf view shows it: the pose, boards [width, length] in metres, and whether it stands on the ground as a wall (`frame`). */
+  shelf: { pose: 'flat' | 'upright', boards?: [number, number], frame?: boolean }
 }
 
 /** Grain for the woods: rings of a log as a sawn face shows them. */
 const WOOD = /* glsl */`
-struct Wood { float late; float t; float knot; float pore; float ring; float fib; };
+struct Wood { float late; float t; float knot; float rim; float pore; float ring; float rh; float fib; };
 /**
  * The face of one board sawn from a log, 0..1 across (not tiled across: lay
- * wood as boards) and tiled along. The rings are the log's growth rings where
- * the saw cut them: sawn = 0 is quarter-sawn (the face runs through the pith,
- * straight parallel lines), 1 is flat-sawn (the face runs past the pith, so
- * the rings show as nested arches that open and close along the board).
- * Ring widths vary year by year, and so does each year's share of latewood.
+ * wood as boards) and tiled along. A point of the face lies at a radius
+ * sqrt(X² + D²) from the pith, X across the face and D the pith's depth
+ * beneath it, and the rings are where that radius crosses a year. sawn = 0 is
+ * quarter-sawn (the pith far off to one side: straight close lines), 1 is
+ * flat-sawn (the pith a few centimetres beneath the middle: the rings open
+ * into long arches where the face climbs through them as the log tapers).
+ * Nothing moves fast: no log is sawn quite along its axis, so the pith
+ * drifts a little across the board and the grain wanders, but only over
+ * tens of centimetres. Knots are branches the saw crossed; the rings swell
+ * round them. Ring widths change year by year, and so does each year's share
+ * of dense latewood.
  */
 Wood wood (vec2 uv, float ringMM, float sawn, float knots, int s) {
   vec2 T = uTileM * 1000.0;
   vec2 P = uv * T;
   vec4 r0 = h4(ivec2(11, 3), s);
-  float x0 = mix(-T.x * (0.6 + 0.8 * r0.x), T.x * (0.5 + 0.18 * sin(2.0 * PI * (uv.y + r0.x))), sawn);
-  float d = mix(6.0, 18.0 + 20.0 * r0.y, sawn) + sawn * (60.0 + 60.0 * r0.z) * (0.5 + 0.5 * sin(2.0 * PI * (uv.y + r0.w)) + 0.25 * sin(4.0 * PI * (uv.y + r0.z)));
-  float sweep = (fbmXY(uv, vec2(T.x * 1.5, T.y * 0.5), 3, s) - 0.5) * 2.0 * mix(14.0, 7.0, sawn);
-  float X = P.x - x0 + sweep;
-  // Knots: a branch the board cut across; the rings swirl round it.
-  Cell k = cellsMM(uv, 380.0, s + 9, 0.8);
-  vec2 kmm = k.rel * T / cells(380.0);
-  float kd = length(kmm * vec2(1.0, 0.5));
+  vec4 r1 = h4(ivec2(13, 7), s);
+  float yp = uv.y * 2.0 * PI;
+  float xc = mix(-T.x * (1.0 + 1.2 * r0.x), T.x * (0.3 + 0.4 * r0.y), sawn) + 14.0 * sin(yp + r0.z * 6.2832) + 6.0 * sin(2.0 * yp + r1.x * 6.2832);
+  float D = mix(10.0, 40.0 + 110.0 * r0.w, sawn) + ringMM * (1.0 + 1.2 * r1.y) * sin(yp + r1.z * 6.2832) + ringMM * 0.6 * sin(3.0 * yp + r1.w * 6.2832);
+  float X = P.x - xc + (fbmXY(uv, vec2(T.x * 2.0, 300.0), 3, s) - 0.5) * ringMM * 1.4;
+  // Knots: oval where the saw crossed the branch at a slant; the rings swell round each one.
+  Cell k = cellsMM(uv, 320.0, s + 9, 0.8);
+  vec2 kmm = k.rel * T / cells(320.0);
+  float kr = 2.5 + 8.0 * pow(fract(k.id * 7.31), 2.0);
+  float kd = length(kmm * vec2(1.0, 0.45));
   float isK = step(1.0 - knots, k.id);
-  float rad = sqrt(X * X + d * d) + isK * 9.0 * exp(-kd * kd / 500.0);
+  float rad = sqrt(X * X + D * D) + isK * ringMM * 1.7 * exp(-kd * kd / (kr * kr * 7.0));
   float yr = rad / ringMM;
-  float drift = (vnoiseP(vec2(yr * 0.4, 0.5), vec2(1e4), s + 3) - 0.5) * 2.4 + (vnoiseP(vec2(yr * 1.3, 0.5), vec2(1e4), s + 4) - 0.5) * 0.7;
-  float wob = (fbmXY(uv, vec2(ringMM * 3.0, 60.0), 3, s + 5) - 0.5) * 0.25;
-  float ph = yr + drift + wob;
+  float drift = (vnoiseP(vec2(yr * 0.19, 0.5), vec2(1e4), s + 3) - 0.5) * 1.5 + (vnoiseP(vec2(yr * 0.55, 0.5), vec2(1e4), s + 4) - 0.5) * 0.7 + (vnoiseP(vec2(yr * 1.7, 0.5), vec2(1e4), s + 5) - 0.5) * 0.25;
+  float ph = yr + drift;
   Wood w;
   w.ring = floor(ph);
   w.t = fract(ph);
-  float lf = 0.22 + 0.2 * h1(ivec2(int(w.ring), 9), s);
-  float aa = clamp(fwidth(ph) * 1.5, 0.002, 0.3);
-  w.late = smoothstep(1.0 - lf - 0.22, 1.0 - lf + 0.1, w.t) * (1.0 - smoothstep(1.0 - aa, 1.0, w.t));
-  w.late *= 0.75 + 0.25 * h1(ivec2(int(w.ring), 4), s);
-  w.knot = isK * (1.0 - smoothstep(5.0, 10.0, kd));
-  w.pore = fbmXY(uv, vec2(0.7, 16.0), 2, s + 21);
-  w.fib = fbmXY(uv, vec2(1.6, 70.0), 3, s + 23);
+  w.rh = h1(ivec2(int(w.ring), 9), s);
+  float lf = 0.13 + 0.3 * w.rh;
+  float aa = clamp(fwidth(ph) * 1.2, 0.01, 0.3);
+  // Earlywood darkens gradually into latewood; the next spring starts abruptly.
+  w.late = smoothstep(1.0 - lf - 0.2, 1.0 - lf + 0.06, w.t) * (1.0 - smoothstep(1.0 - aa, 1.0, w.t));
+  w.late *= 0.72 + 0.28 * h1(ivec2(int(w.ring), 4), s);
+  w.knot = isK * (1.0 - smoothstep(kr * 0.85, kr * 1.1, kd));
+  w.rim = isK * exp(-kd * kd / (kr * kr * 3.0));
+  w.pore = fbmXY(uv, vec2(0.8, 14.0), 2, s + 21);
+  w.fib = fbmXY(uv, vec2(1.4, 60.0), 3, s + 23);
   return w;
 }
 `
@@ -131,96 +153,171 @@ Weave weave (vec2 uv, vec2 pitchMM, float fill, int s) {
 }
 `
 
+/** What lies in moss: fronds lying with the flow, fallen needles, seedlings. */
+const MOSS = /* glsl */`
+struct Frond { float cov; float along; float id; float top; };
+/**
+ * Feathery fronds a few millimetres long lying every which way but mostly
+ * with the flow (angle in radians), n to a cell of this many millimetres:
+ * how much of a frond covers the point, how far along it (0 base, 1 tip),
+ * its hash, and its height in the pile (later fronds lie on earlier ones).
+ */
+Frond fronds (vec2 uv, float mm, int n, float len, float wid, float flow, float spread, int s) {
+  vec2 per = cells(mm); vec2 x = uv * per; vec2 i = floor(x);
+  vec2 cellMM = uTileM * 1000.0 / per;
+  float aa = length(cellMM / uRes * per) * 0.8;
+  Frond f; f.cov = 0.0; f.along = 0.0; f.id = 0.0; f.top = 0.0;
+  for (int y = -1; y <= 1; y++) {
+    for (int x2 = -1; x2 <= 1; x2++) {
+      vec2 g = i + vec2(float(x2), float(y));
+      ivec2 w = wrapi(g, per);
+      for (int k = 0; k < n; k++) {
+        vec4 r = h4(w, s + k * 31);
+        vec2 c = (g + r.xy) * cellMM;
+        float a = flow + (r.z - 0.5) * spread;
+        vec2 d = vec2(cos(a), sin(a));
+        float L = len * (0.55 + 0.45 * r.w);
+        vec2 p = x * cellMM - c;
+        float u = dot(p, d); float v = abs(dot(p, vec2(-d.y, d.x)));
+        float t = clamp(u / L, 0.0, 1.0);
+        // Pinnate: side shoots make the outline toothed; it narrows to the tip.
+        float ww = wid * (1.0 - 0.75 * t) * (0.55 + 0.45 * abs(sin(u * 3.2 / wid + r.z * 6.0)));
+        float cov = (1.0 - smoothstep(ww, ww + aa, v)) * smoothstep(-0.3, 0.0, u) * (1.0 - smoothstep(L - aa, L, u));
+        float top = fract(r.w * 7.13 + r.x) * 0.6 + 0.4 * (1.0 - v / max(ww, 1e-3));
+        if (cov > 0.4 && top > f.top) { f.cov = cov; f.along = t; f.id = fract(r.w * 13.7 + r.z); f.top = top; }
+        else if (f.cov < 0.4) { f.cov = max(f.cov, cov); }
+      }
+    }
+  }
+  return f;
+}
+`
+
+/** Crustose lichen: discs that spread from a point, pale grey-green or orange, cracked into little plates, a rim at the edge. */
+const LICHEN = /* glsl */`
+struct Lich { float cov; float rim; vec3 col; };
+Lich lichen (vec2 uv, float cellMM, float rMin, float rMax, float amount, int s) {
+  Lich l; l.cov = 0.0; l.rim = 0.0; l.col = vec3(0.0);
+  Cell c = cellsMM(uv + (vec2(fbm(uv, cellMM * 0.3, 2, s), fbm(uv, cellMM * 0.3, 2, s + 1)) - 0.5) * (cellMM / (uTileM.x * 1000.0)) * 0.07, cellMM, s + 2, 1.0);
+  float r = mix(rMin, rMax, fract(c.id * 9.13)) / cellMM;
+  float d = c.f1 + (fbm(uv, 3.0, 2, s + 3) - 0.5) * 0.05;
+  float on = step(1.0 - amount, c.id);
+  l.cov = on * (1.0 - smoothstep(r - 0.015, r, d));
+  l.rim = on * smoothstep(r - 0.06, r - 0.01, d) * l.cov;
+  float kind = h1(ivec2(c.cid), s + 23);
+  vec3 base = kind > 0.9 ? rgb(184.0, 146.0, 84.0) : kind > 0.8 ? rgb(96.0, 98.0, 88.0) : mix(rgb(170.0, 174.0, 156.0), rgb(146.0, 154.0, 134.0), fract(c.id * 5.3));
+  Cell ar = cellsMM(uv, 1.4, s + 4, 1.0);
+  float crackL = 1.0 - smoothstep(0.0, 0.08, ar.edge);
+  l.col = base * (0.9 + 0.15 * ar.id) * (1.0 - 0.25 * crackL) * (1.0 - 0.15 * l.rim);
+  return l;
+}
+`
+
 const ALL = {
   // ---------------------------------------------------------------- wood
   cedarOld: {
     ja: '杉 (古材)', en: 'Old cedar',
-    life: 'Sugi boards out of doors for decades: the sun takes the lignin and leaves silver-grey; rain washes the soft earlywood out from between the hard latewood rings, which stand up as ridges; black mould specks, checks along the grain.',
-    size: [512, 1024], tile: [0.3, 1.2], heightMM: 1.4, ao: [3, 0.9], age: 0.85,
+    life: 'Sugi boards out of doors for decades: the sun takes the lignin and leaves silver-grey to grey-brown; rain washes the soft earlywood out from between the hard latewood, which stands up in close ridges you see more in a raking light than in the colour; checks along the grain and at the ends, black mould specks, an iron stain running down from each nail, green at the foot.',
+    size: [512, 1024], tile: [0.3, 1.6], heightMM: 1.6, ao: [2.5, 0.5], age: 0.85,
     glsl: WOOD + /* glsl */`
 void surface (vec2 uv, inout S s) {
   int sd = SEED();
-  Wood w = wood(uv, 4.2, 1.0, 0.25, sd);
   float age = uAge;
-  float blotch = fbm(uv, 180.0, 3, sd + 3);
-  float g = clamp(age * 1.3 - 0.2 + (blotch - 0.5) * 0.6, 0.0, 1.0);
-  vec3 fresh = mix(rgb(190.0, 146.0, 104.0), rgb(146.0, 92.0, 58.0), w.late);
-  vec3 grey = mix(rgb(152.0, 146.0, 136.0), rgb(128.0, 121.0, 112.0), w.late);
-  // Weathered earlywood goes fibrous: fine streaks along the grain.
-  grey *= 0.9 + 0.2 * w.fib * (1.0 - w.late);
+  Wood w = wood(uv, 3.4, 0.5, 0.3, sd);
+  // How far each part has silvered: sheltered places keep some brown.
+  float blotch = fbmXY(uv, vec2(160.0, 500.0), 3, sd + 3);
+  float g = clamp(age * 1.35 - 0.25 + (blotch - 0.5) * 0.7, 0.0, 1.0);
+  vec3 fresh = mix(rgb(184.0, 134.0, 96.0), rgb(150.0, 100.0, 70.0), w.late);
+  // Weathered: the ridges a little darker and browner than the washed earlywood between them, and not by much.
+  vec3 grey = mix(rgb(146.0, 141.0, 133.0), rgb(134.0, 127.0, 118.0), w.late);
+  // The washed-out earlywood is torn into fibres, and holds a little dirt at the bottom of each trough.
+  float tear = fbmXY(uv, vec2(0.45, 22.0), 2, sd + 31);
+  float trough = (1.0 - w.late) * smoothstep(0.05, 0.45, w.t) * (1.0 - smoothstep(0.55, 0.85, w.t));
+  grey *= (0.93 + 0.14 * tear * (1.0 - w.late)) * (1.0 - 0.07 * trough);
   vec3 c = mix(fresh, grey, g);
-  // Brown stays where the board is sheltered and in the deepest grain.
-  c = mix(c, c * vec3(0.94, 0.88, 0.8), smoothstep(0.6, 0.85, blotch) * 0.4);
-  float ck = fbmXY(uv, vec2(5.0, 420.0), 3, sd + 7);
-  float crack = smoothstep(0.02, 0.0, abs(ck - 0.5)) * smoothstep(0.62, 0.8, fbmXY(uv, vec2(60.0, 300.0), 2, sd + 8)) * smoothstep(0.3, 0.8, age);
-  float spots = smoothstep(0.7, 0.76, fbm(uv, 1.4, 2, sd + 11)) * smoothstep(0.5, 0.72, fbm(uv, 90.0, 3, sd + 12)) * age;
-  c *= 1.0 - 0.55 * spots * (1.0 - 0.5 * w.late);
-  c *= 0.95 + 0.1 * w.pore;
-  c = mix(c, rgb(52.0, 40.0, 32.0), w.knot * 0.7);
-  c *= 1.0 - 0.7 * crack;
+  c *= 0.94 + 0.12 * fbmXY(uv, vec2(30.0, 400.0), 3, sd + 5);
+  // Checks: thin splits that follow one ring for a hand's length or two.
+  float ckLen = smoothstep(0.6, 0.78, fbmXY(uv, vec2(60.0, 520.0), 2, sd + 8));
+  float crack = ckLen * step(0.84, h1(ivec2(int(w.ring), 21), sd)) * (1.0 - smoothstep(0.03, 0.09, abs(w.t - 0.3))) * smoothstep(0.3, 0.8, age);
+  // Black mould: fine specks strung along the grain, thicker where it stays damp.
+  float spots = smoothstep(0.72, 0.8, fbmXY(uv, vec2(1.2, 4.0), 2, sd + 11)) * smoothstep(0.5, 0.75, fbm(uv, 120.0, 3, sd + 12)) * age;
+  c *= 1.0 - 0.5 * spots * (1.0 - 0.5 * w.late);
+  c *= 0.96 + 0.08 * w.pore;
+  c = mix(c, c * vec3(0.8, 0.74, 0.68), w.rim * 0.5);
+  c = mix(c, rgb(64.0, 52.0, 44.0), w.knot * 0.85);
+  c *= 1.0 - 0.6 * crack;
   s.albedo = c;
-  s.rough = mix(0.62, 0.86, age) + 0.06 * (1.0 - w.late) - 0.1 * w.knot;
-  float erode = mix(0.1, 1.0, age);
-  s.h = 0.7 + w.late * 0.5 * erode + (w.fib - 0.5) * 0.12 * erode + (w.pore - 0.5) * 0.06 + w.knot * 0.25 * erode - crack * 0.7;
+  s.rough = mix(0.6, 0.85, age) + 0.06 * (1.0 - w.late) - 0.12 * w.knot;
+  // Relief: the latewood ridges stand proud of the washed-out earlywood; knots stand proudest.
+  float erode = mix(0.1, 0.7, age) * (0.55 + 0.9 * h1(ivec2(int(w.ring), 13), sd));
+  s.h = 0.5 + erode * (0.8 * w.late - 0.35 * trough + 0.3 * (tear - 0.5) * (1.0 - w.late)) + (w.fib - 0.5) * 0.12 + w.knot * 0.4 + w.rim * 0.15 - crack * 0.8;
   s.ao = 1.0 - crack * 0.6;
 }
 `,
-    run: { hex: 0, porosity: 0.75, macro: [1.6, 0.1, 0.05, 0.05], vary: [0.12, 0.05, 0.05], detail: 1 },
-    shelf: { pose: 'upright', boards: [0.24, 1.8] }
+    run: { hex: 0, porosity: 0.75, macro: [1.6, 0.1, 0.05, 0.05], vary: [0.12, 0.05, 0.05], detail: 0.5, foot: '#a8b48c', dust: '#6a655c', ends: [1, 1] },
+    shelf: { pose: 'upright', boards: [0.21, 1.5], frame: true }
   },
+
 
   cypressNew: {
     ja: '檜 (新材)', en: 'New cypress',
-    life: 'Hinoki, quarter-sawn and finished with a plane: pale straw-pink, fine straight grain two or three millimetres apart, no knots in the good boards; the plane leaves a silky surface that shines softly along the grain, and it yellows toward amber with years.',
-    size: [512, 1024], tile: [0.3, 1.2], heightMM: 0.08, ao: [2, 0.3], age: 0.1,
+    life: 'Hinoki, quarter-sawn and finished with a plane: pale straw-pink, fine straight grain two or three millimetres apart that you see at arm\'s length, no knots in the good boards; the plane leaves a silky surface whose sheen runs across the grain and moves as you walk past; it yellows toward amber with years.',
+    size: [512, 1024], tile: [0.3, 1.6], heightMM: 0.08, ao: [2, 0.3], age: 0.1,
     glsl: WOOD + /* glsl */`
 void surface (vec2 uv, inout S s) {
   int sd = SEED();
-  Wood w = wood(uv, 2.2, 0.0, 0.0, sd);
-  vec3 early = mix(rgb(232.0, 210.0, 176.0), rgb(214.0, 176.0, 124.0), uAge);
-  vec3 late = mix(rgb(212.0, 178.0, 140.0), rgb(186.0, 136.0, 90.0), uAge);
-  vec3 c = mix(early, late, w.late * 0.8);
+  Wood w = wood(uv, 2.4, 0.04, 0.0, sd);
+  vec3 early = mix(rgb(234.0, 212.0, 178.0), rgb(218.0, 180.0, 128.0), uAge);
+  vec3 late = mix(rgb(204.0, 164.0, 122.0), rgb(184.0, 132.0, 86.0), uAge);
+  vec3 c = mix(early, late, w.late);
   // Ray flecks, and the long soft bands a planed quarter-sawn face shows.
   float fleck = smoothstep(0.74, 0.8, fbmXY(uv, vec2(1.2, 7.0), 2, sd + 4));
-  float band = fbmXY(uv, vec2(50.0, 700.0), 3, sd + 6);
-  c *= 0.96 + 0.07 * band + 0.03 * fleck;
+  float band = fbmXY(uv, vec2(40.0, 700.0), 3, sd + 6);
+  c *= 0.95 + 0.08 * band + 0.03 * fleck;
   c *= 0.98 + 0.04 * w.pore;
   s.albedo = c;
-  s.rough = 0.34 + 0.08 * (1.0 - band) + 0.05 * w.late;
-  s.h = w.late * 0.025 + (w.pore - 0.5) * 0.012;
+  s.rough = 0.3 + 0.08 * (1.0 - band) + 0.06 * w.late;
+  s.h = w.late * 0.03 + (w.pore - 0.5) * 0.01 + (w.fib - 0.5) * 0.006;
 }
 `,
+    mat: { anisotropy: 0.55 },
     run: { hex: 0, porosity: 0.55, macro: [1.2, 0.05, 0.04, 0.03], vary: [0.06, 0.04, 0.04], detail: 0.8 },
     shelf: { pose: 'flat', boards: [0.18, 1.8] }
   },
 
+
   floorBoards: {
     ja: '縁側の板', en: 'Veranda boards',
-    life: 'Pine or cedar boards rubbed for years with oil and persimmon tannin: dark chocolate brown; feet polish the hard latewood ridges bright while dust settles in the softer hollows between, so the boards shine in streaks along the grain and dully between.',
-    size: [512, 1024], tile: [0.3, 1.2], heightMM: 0.35, ao: [2.5, 0.6], age: 0.6,
+    life: 'Pine or cypress boards rubbed for generations with oil and persimmon tannin: a deep brown going black in the grain, warm amber where feet have worn the patina thin; long straight or gently wandering grain, the odd knot; a soft polish on the path, dull and dusty along the edges and in the joints.',
+    size: [512, 1024], tile: [0.3, 1.6], heightMM: 0.35, ao: [2.5, 0.6], age: 0.6,
     glsl: WOOD + /* glsl */`
 void surface (vec2 uv, inout S s) {
   int sd = SEED();
-  Wood w = wood(uv, 4.5, 1.0, 0.2, sd);
+  Wood w = wood(uv, 3.0, 0.45, 0.18, sd);
   float age = uAge;
-  vec3 early = rgb(76.0, 52.0, 36.0);
-  vec3 late = rgb(42.0, 27.0, 19.0);
-  vec3 c = mix(early, late, w.late * 0.8);
-  c *= 0.92 + 0.14 * w.fib;
-  // Worn: the finish thins on the ridges and the wood shows paler through it.
-  float wear = age * smoothstep(0.35, 0.9, fbmXY(uv, vec2(120.0, 500.0), 3, sd + 2));
-  c = mix(c, c * vec3(1.4, 1.32, 1.24), wear * w.late * 0.8);
-  float dust = smoothstep(0.55, 0.75, w.pore) * (1.0 - w.late);
-  c = mix(c, rgb(110.0, 96.0, 80.0), dust * 0.2 * age);
-  c = mix(c, rgb(30.0, 18.0, 12.0), w.knot * 0.8);
+  // Patina: a dark film in the open earlywood, darker still in the latewood; thinner in long streaks along the grain.
+  float film = fbmXY(uv, vec2(50.0, 600.0), 3, sd + 2);
+  vec3 early = mix(rgb(94.0, 64.0, 42.0), rgb(78.0, 54.0, 38.0), film);
+  vec3 late = mix(rgb(64.0, 44.0, 31.0), rgb(58.0, 41.0, 30.0), film);
+  vec3 c = mix(early, late, w.late);
+  c *= 0.93 + 0.12 * w.fib;
+  // Worn: where the film is thin the wood shows through amber.
+  float thin = age * smoothstep(0.45, 0.85, fbmXY(uv, vec2(90.0, 420.0), 3, sd + 7)) * (1.0 - w.late * 0.6);
+  c = mix(c, rgb(126.0, 86.0, 52.0), thin * 0.35);
+  // Dust held in the pores of the earlywood.
+  float dust = smoothstep(0.66, 0.8, w.pore) * (1.0 - w.late) * age;
+  c = mix(c, rgb(120.0, 106.0, 90.0), dust * 0.25);
+  c = mix(c, c * vec3(0.7, 0.64, 0.6), w.rim * 0.6);
+  c = mix(c, rgb(56.0, 36.0, 26.0), w.knot * 0.9);
   s.albedo = c;
-  s.rough = mix(0.4, 0.22, w.late * (0.4 + 0.6 * age)) + 0.1 * dust - 0.05 * wear;
-  s.h = (w.late * 0.2 * (0.3 + 0.7 * age)) + (w.pore - 0.5) * 0.03;
+  s.rough = mix(0.46, 0.32, w.late) + 0.12 * dust - 0.08 * thin + 0.06 * (film - 0.5) - 0.1 * w.knot;
+  s.h = w.late * 0.12 * (0.3 + 0.7 * age) + (w.pore - 0.5) * 0.03 + w.knot * 0.05;
 }
 `,
-    run: { hex: 0, porosity: 0.3, macro: [1.5, 0.1, 0.06, 0.04], vary: [0.16, 0.06, 0.06], detail: 1 },
+    run: { hex: 0, porosity: 0.3, macro: [1.5, 0.1, 0.06, 0.04], vary: [0.18, 0.06, 0.06], detail: 1, worn: '#fff0de', dust: '#5e574e', ends: [0.4, 0] },
     shelf: { pose: 'flat', boards: [0.15, 1.8] }
   },
+
 
   // ---------------------------------------------------------------- walls
   shikkui: {
@@ -311,222 +408,304 @@ void surface (vec2 uv, inout S s) {
 
   roofTile: {
     ja: 'いぶし瓦', en: 'Smoked roof tile',
-    life: 'Clay tile fired and then smoked, which leaves a skin of carbon: silver-grey with a soft metallic shine when new, every tile its own grey; pitted and faintly streaked from the press; with years the shine dulls toward charcoal and pale crusts of lichen spread in rings.',
-    size: [512, 512], tile: [0.3, 0.3], heightMM: 0.5, ao: [2, 0.5], metalAux: true, age: 0.35,
-    glsl: /* glsl */`
+    life: 'Clay tile fired and then smoked, which leaves a skin of carbon: silver-grey with a soft metallic sheen, smoother and brighter where it was burnished in the press, clouded darker where the smoke lay thick; every tile its own grey and its own shine; fine marks and pits from the kiln; with years the shine dulls toward charcoal and pale crusts of lichen spread in rings.',
+    size: [512, 512], tile: [0.3, 0.3], heightMM: 0.5, ao: [2, 0.4], metalAux: true, age: 0.35,
+    glsl: LICHEN + /* glsl */`
 void surface (vec2 uv, inout S s) {
   int sd = SEED();
   float age = uAge;
-  float mot = fbm(uv, 70.0, 4, sd);
-  float streak = fbmXY(uv, vec2(3.0, 80.0), 3, sd + 1);
-  vec3 silver = mix(rgb(124.0, 128.0, 132.0), rgb(92.0, 96.0, 102.0), mot);
-  silver *= 0.95 + 0.1 * streak;
-  vec3 dull = mix(rgb(78.0, 78.0, 80.0), rgb(60.0, 61.0, 64.0), mot);
+  // Smoke: the carbon film lies in clouds, thicker and darker here, thin and silvery there.
+  float smoke = fbm(uv, 90.0, 4, sd);
+  float clouds = fbm(uv, 25.0, 3, sd + 9);
+  // Burnish: the press leaves long fine marks along the tile.
+  float burn = fbmXY(uv, vec2(2.0, 70.0), 3, sd + 1);
+  vec3 silver = mix(rgb(112.0, 113.0, 116.0), rgb(94.0, 96.0, 100.0), smoke) * (0.97 + 0.04 * clouds) * (0.97 + 0.05 * burn);
+  vec3 dull = mix(rgb(84.0, 84.0, 86.0), rgb(64.0, 65.0, 68.0), smoke);
   float d = clamp(age * 1.1 + (fbm(uv, 120.0, 3, sd + 2) - 0.5) * 0.6, 0.0, 1.0);
   vec3 col = mix(silver, dull, d);
-  Cell p = cellsMM(uv, 0.9, sd + 3, 1.0);
-  float pit = smoothstep(0.32, 0.12, p.f1) * step(0.8, p.id);
-  // Lichen: crusts in rings, pale grey-green, rarely orange.
-  Cell L = cellsMM(uv, 45.0, sd + 4, 1.0);
-  float lr = (0.08 + 0.16 * fract(L.id * 9.1)) * (0.3 + age);
-  float lich = smoothstep(lr, lr - 0.05, L.f1 + (fbm(uv, 6.0, 3, sd + 5) - 0.5) * 0.12) * step(1.0 - age * 0.3, L.id);
-  vec3 lc = fract(L.id * 31.0) > 0.85 ? rgb(176.0, 140.0, 80.0) : rgb(150.0, 154.0, 136.0);
-  lc *= 0.85 + 0.3 * fbm(uv, 2.0, 2, sd + 6);
-  col = mix(col, lc, lich);
-  col *= 1.0 - 0.5 * pit;
+  // Kiln marks: small pits and a few pale grains of the clay showing through.
+  Cell p = cellsMM(uv, 1.2, sd + 3, 1.0);
+  float pit = smoothstep(0.3, 0.1, p.f1) * step(0.86, p.id);
+  float grain = smoothstep(0.25, 0.1, p.f1) * step(0.8, p.id) * (1.0 - step(0.86, p.id));
+  col = mix(col, col * vec3(1.25, 1.2, 1.12), grain * 0.5);
+  Lich l = lichen(uv, 70.0, 5.0, 20.0, 0.22 * age, sd + 4);
+  col = mix(col, l.col * 0.92, l.cov);
+  col *= 1.0 - 0.45 * pit;
   s.albedo = col;
-  s.rough = mix(0.32, 0.62, d) + 0.06 * (streak - 0.5) + lich * 0.35 + pit * 0.3;
-  s.aux = mix(0.4, 0.1, d) * (1.0 - lich) * (1.0 - pit);
-  s.h = 0.3 + (mot - 0.5) * 0.08 + (streak - 0.5) * 0.04 - pit * 0.12 + lich * 0.12;
+  s.rough = mix(0.42, 0.66, d) + 0.08 * (smoke - 0.5) - 0.05 * (burn - 0.5) + l.cov * 0.4 + pit * 0.3;
+  s.aux = mix(0.22, 0.06, d) * (0.8 + 0.4 * (1.0 - smoke)) * (1.0 - l.cov) * (1.0 - pit);
+  s.h = 0.3 + (clouds - 0.5) * 0.05 + (burn - 0.5) * 0.03 - pit * 0.12 + l.cov * 0.15;
 }
 `,
-    run: { hex: 2, porosity: 0.25, macro: [1.0, 0.06, 0.05, 0.02], vary: [0.18, 0.03, 0.08] },
+    run: { hex: 0, porosity: 0.25, macro: [1.0, 0.05, 0.05, 0.02], vary: [0.3, 0.06, 0.2] },
     shelf: { pose: 'flat' }
   },
+
 
   // ---------------------------------------------------------------- stone
   granite: {
     ja: '御影石', en: 'Granite',
-    life: 'Mikage granite as a mason dresses it for a lantern: grey quartz, white feldspar a few millimetres across, black biotite flecks, pecked with small pits; weathered, the quartz stands proud, the feldspar chalks, and dirt and lichen settle on what faces up.',
-    size: [512, 512], tile: [0.18, 0.18], heightMM: 1.6, ao: [3, 0.9],
-    glsl: /* glsl */`
+    life: 'Mikage granite as a mason dresses it for a lantern or a step: interlocking crystals a few millimetres across, white-grey feldspar in blocky grains, glassy grey quartz between, black biotite flecks in clusters that glint when they catch the sun; pecked with small pits; weathered, the quartz stands proud, the feldspar chalks, the edges soften and lichen spreads in pale grey-green and orange discs on what faces the sky.',
+    size: [512, 512], tile: [0.18, 0.18], heightMM: 1.2, ao: [2, 0.6],
+    glsl: LICHEN + /* glsl */`
 void surface (vec2 uv, inout S s) {
   int sd = SEED();
   float age = uAge;
-  vec2 wv = uv + (vec2(fbm(uv, 20.0, 2, sd), fbm(uv, 20.0, 2, sd + 1)) - 0.5) * 0.012;
-  Cell c = cellsMM(wv, 2.6, sd + 2, 1.0);
-  Cell big = cellsMM(wv, 7.0, sd + 3, 1.0);
-  float m = c.id;
-  // Biotite gathers in clots; feldspar grows in the larger crystals.
-  float clot = fbm(uv, 14.0, 2, sd + 8);
-  bool feld = (big.id > 0.55 && big.edge > 0.05) || m > 0.66;
-  bool bio = !feld && m < 0.06 + 0.2 * smoothstep(0.5, 0.75, clot);
-  vec3 col; float r; float h;
-  if (bio) { col = rgb(36.0, 35.0, 36.0); r = 0.42; h = 0.25; }
-  else if (feld) { col = mix(rgb(196.0, 192.0, 184.0), rgb(182.0, 174.0, 166.0), fract(big.id * 13.0)); r = 0.7; h = 0.45 - 0.25 * age; }
-  else { col = mix(rgb(116.0, 118.0, 120.0), rgb(140.0, 140.0, 138.0), fract(m * 7.0)); r = 0.45; h = 0.65; }
-  col *= 0.93 + 0.12 * fract(c.id * 91.0);
-  float seam = 1.0 - smoothstep(0.0, 0.06, c.edge);
-  col *= 1.0 - 0.08 * seam;
-  col = mix(col, vec3(lum(col)) * vec3(0.99, 0.98, 0.95), 0.2);
-  // Pecked: the mason's pick leaves pits a few millimetres wide.
-  Cell p = cellsMM(uv, 7.0, sd + 4, 1.0);
-  float pit = smoothstep(0.45, 0.0, p.f1) * step(0.35, p.id);
-  // Weathering: grime and a greenish film gathered in the hollows.
-  float grime = smoothstep(0.45, 0.8, fbm(uv, 80.0, 4, sd + 5)) * age;
-  col = mix(col, col * vec3(0.72, 0.72, 0.66), grime * (0.5 + 0.5 * pit));
-  Cell L = cellsMM(uv, 60.0, sd + 6, 1.0);
-  float lich = smoothstep(0.2, 0.14, L.f1 + (fbm(uv, 5.0, 3, sd + 7) - 0.5) * 0.15) * step(1.0 - 0.25 * age, L.id);
-  col = mix(col, rgb(170.0, 172.0, 156.0), lich * 0.6);
+  // Crystals interlock: their borders wander, so warp the cells at the grain's own scale.
+  vec2 wv = uv + (vec2(fbm(uv, 3.0, 2, sd), fbm(uv, 3.0, 2, sd + 1)) - 0.5) * 0.005;
+  Cell big = cellsMM(wv, 5.5, sd + 2, 1.0);
+  Cell sm = cellsMM(wv + 0.29, 2.2, sd + 3, 1.0);
+  float clot = fbm(uv, 12.0, 2, sd + 8);
+  bool feldBig = big.id > 0.5;
+  float m = sm.id;
+  bool bio = m < 0.07 + 0.14 * smoothstep(0.5, 0.75, clot);
+  bool quartz = !feldBig && !bio && m < 0.62;
+  feldBig = feldBig && !bio;
+  vec3 col; float r; float h; float glint = 0.0;
+  if (feldBig) {
+    // Feldspar: milky white-grey, each crystal its own tone, faintly two-toned where it is twinned.
+    float tw = step(0.0, dot(big.rel, vec2(cos(big.id * 40.0), sin(big.id * 40.0)))) * step(0.7, fract(big.id * 7.0));
+    col = mix(rgb(210.0, 206.0, 198.0), rgb(172.0, 168.0, 162.0), fract(big.id * 13.0)) * (1.0 - 0.06 * tw);
+    col *= 1.0 - 0.12 * (1.0 - smoothstep(0.0, 0.035, big.edge));
+    col *= 0.96 + 0.06 * fbmXY(uv, vec2(0.6, 3.0), 2, sd + 12);
+    r = 0.66; h = 0.32 - 0.12 * age;
+  } else if (bio) {
+    col = rgb(58.0, 54.0, 50.0) * (0.9 + 0.2 * fract(m * 41.0));
+    r = 0.28; h = 0.26; glint = step(0.5, fract(m * 23.0));
+  } else if (quartz) {
+    // Quartz: glassy, grey, darker where it is deeper.
+    col = mix(rgb(92.0, 94.0, 98.0), rgb(132.0, 132.0, 132.0), fract(m * 7.0)) * (0.85 + 0.25 * fbm(uv, 0.9, 2, sd + 9));
+    r = 0.38; h = 0.42;
+  } else {
+    col = mix(rgb(196.0, 190.0, 182.0), rgb(172.0, 168.0, 162.0), fract(m * 11.0));
+    r = 0.62; h = 0.32 - 0.12 * age;
+  }
+  // Pecked: the mason's pick leaves pits a couple of millimetres wide, softened as it weathers.
+  Cell p = cellsMM(uv, 3.0, sd + 4, 1.0);
+  float pit = smoothstep(0.4, 0.05, p.f1) * step(0.55, p.id) * (1.0 - 0.5 * age);
+  col *= 1.0 - 0.08 * pit;
+  // Weathering: a grey-brown film in the low places and a faint green where it stays damp.
+  float grime = smoothstep(0.4, 0.85, fbm(uv, 60.0, 4, sd + 5)) * age;
+  col = mix(col, col * vec3(0.78, 0.76, 0.7), grime * (0.6 + 0.4 * pit));
+  col = mix(col, col * vec3(0.86, 0.92, 0.8), smoothstep(0.6, 0.85, fbm(uv, 90.0, 3, sd + 10)) * age * 0.5);
+  Lich l = lichen(uv, 50.0, 5.0, 17.0, 0.3 * age, sd + 6);
+  col = mix(col, l.col, l.cov);
   s.albedo = col;
-  s.rough = r + 0.15 * pit + 0.12 * age + 0.1 * lich;
-  s.h = h - pit * 0.9 - seam * 0.15 + lich * 0.1;
+  s.rough = mix(r + 0.12 * pit + 0.12 * age, 0.85, l.cov) - 0.1 * glint;
+  s.h = h * (1.0 - 0.4 * age) - pit * 0.22 + l.cov * 0.15 + (fbm(uv, 8.0, 3, sd + 7) - 0.5) * 0.2;
 }
 `,
-    run: { hex: 2, porosity: 0.55, puddles: true, macro: [0.8, 0.12, 0.06, 0.05], vary: [0.12, 0.05, 0.05] },
+    run: { hex: 2, porosity: 0.5, puddles: true, macro: [0.8, 0.1, 0.06, 0.05], vary: [0.1, 0.04, 0.05], detail: 0.4, damp: 0.6 },
     shelf: { pose: 'flat' }
   },
 
+
   riverStone: {
     ja: '川石', en: 'River stone',
-    life: 'Fine-grained andesite and chert rolled smooth in a river: grey to blue-grey or brown, faintly speckled, crossed by thin white quartz veins, polished to a dull sheen; wet, it goes nearly black and shines.',
-    size: [512, 512], tile: [0.25, 0.25], heightMM: 0.25, ao: [2, 0.4],
+    life: 'Andesite, chert and banded hornfels rolled smooth in a river: grey to blue-grey or brown, faintly speckled, many banded in darker and paler layers, crossed by a few thin white quartz veins, pitted here and there; dry, a pale dusty skin dulls them; damp, the colours come up dark and the underside, where it touches the ground, stays damp.',
+    size: [512, 512], tile: [0.25, 0.25], heightMM: 0.4, ao: [2, 0.4],
     glsl: /* glsl */`
 void surface (vec2 uv, inout S s) {
   int sd = SEED();
-  float tone = fbm(uv, 120.0, 4, sd);
-  vec3 col = mix(rgb(120.0, 120.0, 118.0), rgb(96.0, 98.0, 100.0), tone);
-  col = mix(col, rgb(130.0, 118.0, 100.0), smoothstep(0.55, 0.8, fbm(uv, 60.0, 3, sd + 1)) * 0.5);
-  Cell sp = cellsMM(uv, 0.7, sd + 2, 1.0);
-  col *= 0.92 + 0.16 * sp.id;
-  float vein = smoothstep(0.985, 1.0, ridge(uv + (fbm(uv, 40.0, 2, sd + 3) - 0.5) * 0.05, 140.0, 3, sd + 4));
-  float vein2 = smoothstep(0.992, 1.0, ridge(uv, 70.0, 2, sd + 5)) * 0.6;
-  col = mix(col, rgb(214.0, 212.0, 204.0), max(vein, vein2));
-  Cell p = cellsMM(uv, 4.0, sd + 6, 1.0);
-  float pit = smoothstep(0.18, 0.0, p.f1) * step(0.9, p.id);
-  col *= 1.0 - 0.35 * pit;
+  float tone = fbm(uv, 90.0, 4, sd);
+  vec3 col = mix(rgb(118.0, 116.0, 110.0), rgb(84.0, 88.0, 92.0), tone);
+  col = mix(col, rgb(126.0, 110.0, 92.0), smoothstep(0.55, 0.8, fbm(uv, 70.0, 3, sd + 1)) * 0.6);
+  // Bands: the layers of the rock, wavy, of differing width and darkness.
+  vec2 bd = normalize(vec2(1.0, 0.35));
+  float bp = dot(uv * uTileM * 1000.0, bd) / 9.0 + (fbm(uv, 60.0, 3, sd + 8) - 0.5) * 4.0;
+  float band = smoothstep(0.35, 0.75, vnoiseP(vec2(bp, 0.5), vec2(1e4), sd + 9)) * smoothstep(0.35, 0.65, fbm(uv, 120.0, 2, sd + 10));
+  col *= 1.0 - 0.3 * band;
+  col = mix(col, col * vec3(1.05, 1.0, 0.92), band * 0.5);
+  Cell sp = cellsMM(uv, 0.8, sd + 2, 1.0);
+  col *= 0.93 + 0.14 * sp.id;
+  float vein = smoothstep(0.988, 1.0, ridge(uv + (fbm(uv, 40.0, 2, sd + 3) - 0.5) * 0.05, 160.0, 3, sd + 4));
+  float vein2 = smoothstep(0.994, 1.0, ridge(uv, 80.0, 2, sd + 5)) * 0.6;
+  float v = max(vein, vein2);
+  col = mix(col, rgb(214.0, 212.0, 204.0), v);
+  Cell p = cellsMM(uv, 5.0, sd + 6, 1.0);
+  float pit = smoothstep(0.2, 0.0, p.f1) * step(0.88, p.id);
+  col *= 1.0 - 0.3 * pit;
+  // The dry skin: fine dust and lime film in the low places, paler, lower in contrast.
+  float skin = 0.6 + 0.4 * smoothstep(0.3, 0.7, fbm(uv, 20.0, 3, sd + 11));
+  col = mix(col, vec3(lum(col)) * vec3(1.06, 1.04, 1.0) + 0.03, 0.28 * skin);
   s.albedo = col;
-  s.rough = 0.5 + 0.1 * (tone - 0.5) + 0.25 * pit - 0.1 * vein + 0.1 * uAge;
-  s.h = 0.12 + (fbm(uv, 25.0, 3, sd + 7) - 0.5) * 0.05 - pit * 0.1 + vein * 0.02;
+  s.rough = 0.55 + 0.12 * skin + 0.25 * pit - 0.12 * v + 0.08 * uAge;
+  s.h = 0.2 + (fbm(uv, 25.0, 3, sd + 7) - 0.5) * 0.08 - pit * 0.25 + v * 0.03 + band * 0.02;
 }
 `,
-    run: { hex: 2, porosity: 0.6, puddles: true, macro: [0.5, 0.15, 0.05, 0.08], vary: [0.25, 0.12, 0.06], detail: 0.4 },
+    run: { hex: 1, porosity: 0.6, puddles: true, macro: [0.5, 0.15, 0.05, 0.08], vary: [0.32, 0.2, 0.1], detail: 0.4, damp: 1 },
     shelf: { pose: 'flat' }
   },
+
 
   // ---------------------------------------------------------------- moss
   mossCushion: {
     ja: '杉苔', en: 'Cushion moss',
-    life: 'Haircap moss (sugigoke) in a temple garden: upright shoots a few millimetres apart, each tipped with a little star of leaves, gathered into soft domes; yellow-green at the tips, dark in the depths, brown where a blotch has dried; fuzzy, so it glows at the edges against the light.',
-    size: [512, 512], tile: [0.25, 0.25], heightMM: 14.0, ao: [6, 1.2],
-    glsl: /* glsl */`
+    life: 'Haircap moss (sugigoke) in a temple garden: upright shoots three or four millimetres apart, each tipped with a little star of leaves, packed into soft cushions a hand across and a finger deep; a velvet, bright yellow-green where the tips catch the light and near black down between them, darker in the creases between cushions, brown where a patch has dried; a few fallen needles; fuzzy, so it glows at the edges against the light.',
+    size: [512, 512], tile: [0.25, 0.25], heightMM: 12.0, ao: [5, 0.7],
+    glsl: MOSS + /* glsl */`
 void surface (vec2 uv, inout S s) {
   int sd = SEED();
   float age = uAge;
-  float mound = fbm(uv, 80.0, 4, sd);
-  float dh = smoothstep(0.2, 0.75, mound) * 9.0;
-  float crev = 1.0 - smoothstep(0.28, 0.42, mound);
-  Cell sh = cellsMM(uv, 2.4, sd + 1, 1.0);
+  // Cushions: domes a hand across, pressed against each other, with creases between.
+  vec2 wv = uv + (vec2(fbm(uv, 90.0, 3, sd), fbm(uv, 90.0, 3, sd + 1)) - 0.5) * 0.14;
+  Cell cu = cellsMM(wv, 125.0, sd + 2, 1.0);
+  // Not every meeting of cushions is a crease: most have grown together.
+  float apart = smoothstep(0.4, 0.62, fbm(uv, 70.0, 2, sd + 13));
+  float dome = mix(1.0, pow(smoothstep(0.0, 0.5, cu.edge), 0.7), 0.35 + 0.65 * apart);
+  float crease = (1.0 - smoothstep(0.0, 0.08, cu.edge)) * apart;
+  float swell = fbm(uv, 45.0, 4, sd + 3);
+  float hM = dome * (4.0 + 3.0 * fract(cu.id * 5.1)) + (swell - 0.5) * 4.0;
+  // Shoots: a star of leaves on each, tips bright, depths dark.
+  Cell sh = cellsMM(uv, 2.2, sd + 4, 1.0);
   float ang = atan(sh.rel.y, sh.rel.x) + sh.id * 6.28;
-  float star = pow(max(0.0, cos(ang * 5.0)), 3.0);
-  float tip = (1.0 - smoothstep(0.0, 0.55, sh.f1));
-  float leaf = tip * (0.45 + 0.55 * star * smoothstep(0.05, 0.3, sh.f1)) + tip * tip * 0.5;
-  float hgt = dh + leaf * 2.2 + sh.id * 1.2 + (fbm(uv, 12.0, 3, sd + 2) - 0.5) * 1.5;
-  // Colour: patchy, by shoot and by blotch; dried patches turn ochre-brown.
-  float blotch = fbm(uv, 70.0, 4, sd + 3);
-  vec3 deep = rgb(16.0, 26.0, 8.0);
-  vec3 mid = mix(rgb(52.0, 76.0, 20.0), rgb(72.0, 94.0, 26.0), blotch);
-  vec3 tipC = mix(rgb(104.0, 126.0, 38.0), rgb(124.0, 140.0, 52.0), fract(sh.id * 17.0));
-  vec3 col = mix(deep, mid, smoothstep(0.0, 0.5, leaf));
-  col = mix(col, tipC, smoothstep(0.5, 1.0, leaf) * star);
-  float dry = smoothstep(0.62, 0.8, fbm(uv, 110.0, 3, sd + 4)) * (0.3 + 0.7 * age);
-  col = mix(col, mix(rgb(120.0, 96.0, 52.0), rgb(90.0, 70.0, 40.0), sh.id) * (0.5 + 0.6 * leaf), dry * 0.8);
-  col *= 0.85 + 0.3 * fract(sh.id * 5.3);
-  col *= 1.0 - 0.55 * crev;
+  float star = 0.6 + 0.4 * pow(max(0.0, cos(ang * 2.5)), 2.0);
+  float tip = (1.0 - smoothstep(0.05, 0.5, sh.f1 / star));
+  Cell fine = cellsMM(uv + 0.37, 1.3, sd + 5, 1.0);
+  float leaf = max(tip, 0.6 * (1.0 - smoothstep(0.1, 0.45, fine.f1)));
+  // Colour by cushion: each its own green, a few going brown.
+  float hue = clamp(fbm(uv, 110.0, 3, sd + 14) * 1.4 - 0.2 + (cu.id - 0.5) * 0.3, 0.0, 1.0);
+  vec3 tipC = mix(rgb(118.0, 140.0, 44.0), rgb(92.0, 124.0, 38.0), hue) * (0.85 + 0.3 * fract(sh.id * 17.0));
+  vec3 mid = mix(rgb(52.0, 78.0, 24.0), rgb(40.0, 66.0, 22.0), hue);
+  vec3 deep = rgb(22.0, 32.0, 12.0);
+  vec3 col = mix(deep, mid, smoothstep(0.0, 0.45, leaf));
+  col = mix(col, tipC, smoothstep(0.45, 1.0, leaf));
+  float dry = smoothstep(0.62, 0.78, fbm(uv, 90.0, 3, sd + 6) + 0.12 * step(0.85, cu.id)) * (0.3 + 0.7 * age);
+  col = mix(col, mix(rgb(124.0, 100.0, 56.0), rgb(86.0, 66.0, 40.0), 1.0 - leaf), dry * 0.8);
+  col *= mix(0.6, 1.0, dome) * (0.85 + 0.3 * swell);
+  // Fallen needles of the cedars overhead, lying on the tips.
+  vec2 nd = fibres(uv, 40.0, 1, 18.0, 0.9, 0.0, sd + 7);
+  float needle = nd.x * step(0.55, nd.y);
+  col = mix(col, mix(rgb(132.0, 92.0, 56.0), rgb(98.0, 70.0, 46.0), fract(nd.y * 7.0)), needle);
   s.albedo = col;
-  s.rough = 0.9 - 0.15 * leaf;
-  s.h = hgt * (1.0 - 0.5 * crev);
-  s.ao = (0.75 + 0.25 * leaf) * (1.0 - 0.4 * crev);
+  s.rough = 0.85 - 0.1 * leaf;
+  s.h = hM + leaf * 0.7 + needle * 0.5;
+  s.ao = (0.55 + 0.45 * leaf) * (1.0 - 0.45 * crease);
 }
 `,
-    mat: { sheen: 1, sheenRoughness: 0.45, sheenColor: '#8fa65a' },
-    run: { hex: 2, porosity: 0.6, macro: [0.9, 0.18, 0.04, 0.12], vary: [0.14, 0.1, 0.04] },
+    mat: { sheen: 1, sheenRoughness: 0.55, sheenColor: '#7d9040' },
+    run: { hex: 2, porosity: 0.6, macro: [0.9, 0.16, 0.04, 0.1], vary: [0.14, 0.1, 0.04], detail: 0.4 },
     shelf: { pose: 'flat' }
   },
 
+
   mossCarpet: {
     ja: '這苔', en: 'Carpet moss',
-    life: 'Feather moss (haigoke) creeping over soil and stone in a flat mat: fine feathery fronds lying every way, a few millimetres high, golden to olive green, darker and denser in the shade; patches go brown in dry weather and green again with rain.',
-    size: [512, 512], tile: [0.25, 0.25], heightMM: 3.5, ao: [3, 0.9],
-    glsl: /* glsl */`
+    life: 'Feather moss (haigoke) creeping over soil and stone in a mat a few millimetres thick: thousands of feathery fronds lying with the slope, bright yellow-green at their tips and dark among the stems, in patches of different species and greens; the earth shows through in the thin places, with fallen needles and the odd seedling; it has a soft sheen when you look along it.',
+    size: [512, 512], tile: [0.25, 0.25], heightMM: 4.0, ao: [3, 0.7],
+    glsl: MOSS + /* glsl */`
 void surface (vec2 uv, inout S s) {
   int sd = SEED();
   float age = uAge;
-  // The fronds lie in a direction that wanders.
-  float fl = fbm(uv, 90.0, 3, sd) * 3.0;
-  vec2 f1 = fibres(uv, 5.0, 3, 7.0, 0.55, 0.0, sd + 1);
-  vec2 f2 = fibres(uv, 2.5, 3, 3.0, 0.3, 0.0, sd + 2);
-  float leaf = max(f1.x, f2.x * 0.8);
-  float mat = fbm(uv, 30.0, 4, sd + 3);
-  float hgt = mat * 1.5 + f1.x * 1.0 + f2.x * 0.5 + fl * 0.2;
-  float blotch = fbm(uv, 80.0, 4, sd + 4);
-  vec3 deep = rgb(40.0, 48.0, 14.0);
-  vec3 col = mix(rgb(92.0, 106.0, 28.0), rgb(118.0, 122.0, 38.0), blotch);
-  col = mix(col, rgb(96.0, 112.0, 40.0), fract(f1.y * 3.0) * 0.6);
-  col = mix(deep, col, 0.35 + 0.65 * leaf);
-  float dry = smoothstep(0.6, 0.78, fbm(uv, 120.0, 3, sd + 5)) * (0.25 + 0.75 * age);
-  col = mix(col, rgb(130.0, 104.0, 58.0) * (0.6 + 0.5 * leaf), dry * 0.75);
+  // Patches: each species or colony its own green, its own frond size, its own thickness.
+  vec2 wv = uv + (vec2(fbm(uv, 50.0, 3, sd), fbm(uv, 50.0, 3, sd + 1)) - 0.5) * 0.08;
+  Cell pa = cellsMM(wv, 85.0, sd + 2, 1.0);
+  float kind = pa.id;
+  float flow = (fbm(uv, 120.0, 2, sd + 3) - 0.5) * 7.0 + kind * 6.28;
+  float thick = smoothstep(0.25, 0.6, fbm(uv, 40.0, 4, sd + 4) + 0.2 * kind - 0.1);
+  Frond f = fronds(uv, 3.2, 2, 5.5, 0.85, flow, 1.6, sd + 5);
+  Frond f2 = fronds(uv + 0.5, 2.0, 2, 3.0, 0.5, flow + 0.4, 2.2, sd + 6);
+  float cov = max(f.cov, f2.cov * 0.85) * smoothstep(0.0, 0.5, thick + 0.25 * f.cov);
+  float along = f.cov > 0.4 ? f.along : f2.along;
+  float fid = f.cov > 0.4 ? f.id : f2.id;
+  vec3 tipA = kind < 0.35 ? rgb(150.0, 152.0, 52.0) : kind < 0.7 ? rgb(116.0, 138.0, 44.0) : rgb(96.0, 118.0, 46.0);
+  vec3 baseA = kind < 0.35 ? rgb(78.0, 74.0, 26.0) : kind < 0.7 ? rgb(50.0, 70.0, 22.0) : rgb(38.0, 58.0, 24.0);
+  vec3 frondC = mix(baseA, tipA, smoothstep(0.1, 0.9, along)) * (0.8 + 0.4 * fid);
+  // Under the fronds: their own dark stems, then the earth.
+  float soilN = fbm(uv, 4.0, 3, sd + 7);
+  vec3 soil = mix(rgb(62.0, 50.0, 38.0), rgb(92.0, 78.0, 60.0), soilN);
+  Cell gr = cellsMM(uv, 2.0, sd + 8, 1.0);
+  soil = mix(soil, rgb(130.0, 122.0, 108.0), smoothstep(0.3, 0.1, gr.f1) * step(0.8, gr.id));
+  vec3 under = mix(soil, rgb(30.0, 36.0, 16.0), smoothstep(0.1, 0.5, thick));
+  vec3 col = mix(under, frondC, cov);
+  float dry = smoothstep(0.64, 0.8, fbm(uv, 100.0, 3, sd + 9)) * (0.25 + 0.75 * age);
+  col = mix(col, mix(rgb(140.0, 112.0, 62.0), rgb(96.0, 76.0, 46.0), 1.0 - along) * (0.6 + 0.5 * cov), dry * 0.7 * cov);
+  col *= 0.8 + 0.3 * fbm(uv, 25.0, 3, sd + 10);
+  // Fallen needles, and a seedling here and there.
+  vec2 nd = fibres(uv, 45.0, 1, 30.0, 0.8, 0.0, sd + 11);
+  float needle = nd.x * step(0.45, nd.y);
+  col = mix(col, mix(rgb(150.0, 104.0, 62.0), rgb(104.0, 74.0, 50.0), fract(nd.y * 5.0)), needle);
+  Cell sl = cellsMM(uv, 60.0, sd + 12, 0.8);
+  float lv = step(0.88, sl.id) * (1.0 - smoothstep(0.012, 0.02, length(vec2(abs(sl.rel.x) - 0.022, sl.rel.y * 1.8))));
+  col = mix(col, rgb(120.0, 156.0, 64.0), lv);
   s.albedo = col;
-  s.rough = 0.92 - 0.1 * leaf;
-  s.h = hgt;
-  s.ao = 0.8 + 0.2 * leaf;
+  s.rough = 0.88 - 0.12 * cov * along - 0.2 * lv;
+  s.h = thick * 1.6 + cov * (0.6 + 0.9 * along) * (0.5 + 0.5 * thick) + needle * 0.6 + lv * 1.2 + (soilN - 0.5) * 0.3;
+  s.ao = 0.6 + 0.4 * cov * (0.4 + 0.6 * along);
 }
 `,
-    mat: { sheen: 1, sheenRoughness: 0.5, sheenColor: '#a3a85c' },
-    run: { hex: 2, porosity: 0.6, macro: [0.9, 0.16, 0.04, 0.14], vary: [0.12, 0.1, 0.04] },
+    mat: { sheen: 1, sheenRoughness: 0.5, sheenColor: '#8a8e40' },
+    run: { hex: 2, porosity: 0.6, macro: [0.9, 0.16, 0.04, 0.12], vary: [0.12, 0.1, 0.04], detail: 0.4 },
     shelf: { pose: 'flat' }
   },
+
 
   // ---------------------------------------------------------------- ground
   gravel: {
     ja: '砂利', en: 'Gravel',
-    life: 'Rounded river gravel a centimetre or two across, laid on a path: mixed greys, browns and a few white quartz pebbles, each a little different, with dark gaps of sand and soil between; the tops dusty and dull, the gaps damp.',
-    size: [512, 512], tile: [0.3, 0.3], heightMM: 10.0, ao: [6, 1.2],
+    life: 'River gravel laid on a path: stones from a few millimetres to three or four centimetres, a few large ones among many small; granite speckled grey, dark andesite, brown chert, a white quartz pebble here and there; some rolled round, some broken with flat faces; sand and soil between; each stone its own polish; the tops dusty and dull, the gaps dark and damp.',
+    size: [512, 512], tile: [0.3, 0.3], heightMM: 14.0, ao: [6, 1.0],
     glsl: /* glsl */`
+struct St { float h; float e; float id; };
+/** One layer of stones about this many millimetres across: a rounded or broken outline, a rounded or flat top. */
+St stones (vec2 uv, float mm, float keep, float hMul, int s) {
+  Cell c = cellsMM(uv, mm, s, 0.95);
+  St o; o.id = c.id;
+  float on = step(1.0 - keep, fract(c.id * 3.71));
+  float sz = 0.3 + 0.18 * fract(c.id * 5.7);
+  float th = c.id * 40.0;
+  vec2 q = mat2(cos(th), sin(th), -sin(th), cos(th)) * c.rel * vec2(1.0, 1.0 + 0.6 * fract(c.id * 13.0));
+  // Broken stones: a polygon (the largest of a few planes); rolled ones: round.
+  float broken = step(0.55, fract(c.id * 17.3));
+  float poly = 0.0;
+  for (int k = 0; k < 6; k++) { float a = float(k) * 1.047 + c.id * 9.0 + fract(c.id * float(k + 3) * 1.7) * 0.6; poly = max(poly, dot(q, vec2(cos(a), sin(a)))); }
+  float d = mix(length(q), poly * 1.08, broken);
+  o.e = clamp((sz - d - (fbm(uv, mm * 0.4, 2, s + 1) - 0.5) * sz * 0.35) / sz, 0.0, 1.0) * on;
+  float top = mix(pow(o.e, 0.45), min(1.0, o.e * 3.0) * (0.85 + 0.15 * dot(q, vec2(0.7, 0.3))), broken);
+  o.h = o.e > 0.0 ? top * mm * 0.42 * hMul : 0.0;
+  return o;
+}
 void surface (vec2 uv, inout S s) {
   int sd = SEED();
-  // Two layers of rounded stones: the upper ones, and the lower seen between them.
-  Cell a = cellsMM(uv, 13.0, sd + 2, 0.9);
-  Cell b = cellsMM(uv + vec2(0.37, 0.61), 10.0, sd + 7, 0.9);
-  // Each stone its own size, its own long axis and turn, its edge a little irregular.
-  float ra = 0.26 + 0.24 * fract(a.id * 5.7); float rb = 0.3 + 0.2 * fract(b.id * 5.7);
-  float ta = a.id * 40.0; float tb = b.id * 40.0;
-  vec2 qa = mat2(cos(ta), sin(ta), -sin(ta), cos(ta)) * a.rel * vec2(1.0, 1.0 + 0.7 * fract(a.id * 13.0));
-  vec2 qb = mat2(cos(tb), sin(tb), -sin(tb), cos(tb)) * b.rel * vec2(1.0, 1.0 + 0.7 * fract(b.id * 13.0));
-  float ea = clamp((ra - length(qa) - (fbm(uv, 6.0, 2, sd + 1) - 0.5) * 0.14) / ra, 0.0, 1.0);
-  float eb = clamp((rb - length(qb) - (fbm(uv, 5.0, 2, sd + 3) - 0.5) * 0.14) / rb, 0.0, 1.0);
-  float ha = ea > 0.0 ? 3.0 + pow(ea, 0.4) * (3.0 + 3.0 * fract(a.id * 3.1)) : 0.0;
-  float hb = eb > 0.0 ? pow(eb, 0.4) * 4.0 : 0.0;
-  bool top = ha >= hb;
-  float id = top ? a.id : b.id; float e = top ? ea : eb;
-  float gap = 1.0 - smoothstep(0.0, 0.1, max(ea, eb));
+  St L = stones(uv, 34.0, 0.4, 1.0, sd + 1);
+  St M = stones(uv + vec2(0.37, 0.61), 15.0, 0.95, 1.0, sd + 2);
+  St Sm = stones(uv + vec2(0.13, 0.29), 7.0, 0.95, 1.0, sd + 3);
+  M.h += 1.5; L.h += 3.0;
+  float hh = max(L.h, max(M.h, Sm.h));
+  St t = Sm;
+  if (M.h >= hh) { t = M; }
+  if (L.h >= hh) { t = L; }
+  float e = t.e; float id = t.id;
+  float gap = 1.0 - smoothstep(0.0, 0.12, max(L.e, max(M.e, Sm.e)));
+  // Each stone its own rock.
   float k = fract(id * 11.0);
-  vec3 col = k < 0.45 ? mix(rgb(132.0, 130.0, 126.0), rgb(100.0, 100.0, 98.0), fract(id * 23.0))
-    : k < 0.8 ? mix(rgb(140.0, 122.0, 100.0), rgb(112.0, 96.0, 78.0), fract(id * 29.0))
-    : k < 0.92 ? rgb(186.0, 182.0, 172.0) : rgb(72.0, 72.0, 74.0);
-  col *= 0.88 + 0.2 * fbm(uv, 3.0, 2, sd + 4);
-  col *= top ? 1.0 : 0.72;
-  vec3 soil = mix(rgb(56.0, 50.0, 42.0), rgb(84.0, 76.0, 64.0), fbm(uv, 2.0, 2, sd + 5));
-  col = mix(col, soil, gap);
-  col = mix(col, col * 1.06 + 0.015, smoothstep(0.4, 1.0, e) * 0.4 * uAge);
+  float sp = cellsMM(uv, 1.1, sd + 4, 1.0).id;
+  vec3 col; float r;
+  if (k < 0.3) { col = mix(rgb(160.0, 158.0, 152.0), rgb(128.0, 126.0, 122.0), fract(id * 23.0)) * (sp < 0.12 ? 0.35 : 0.92 + 0.16 * sp); r = 0.7; }
+  else if (k < 0.5) { col = mix(rgb(84.0, 86.0, 88.0), rgb(70.0, 72.0, 76.0), fract(id * 29.0)); r = 0.55; }
+  else if (k < 0.68) { col = mix(rgb(142.0, 118.0, 92.0), rgb(116.0, 92.0, 70.0), fract(id * 31.0)); r = 0.5; }
+  else if (k < 0.8) { col = mix(rgb(120.0, 124.0, 112.0), rgb(98.0, 106.0, 96.0), fract(id * 37.0)); r = 0.6; }
+  else if (k < 0.9) { col = rgb(196.0, 192.0, 182.0); r = 0.45; }
+  else { col = mix(rgb(150.0, 112.0, 82.0), rgb(124.0, 96.0, 76.0), fract(id * 41.0)); r = 0.78; }
+  col *= 0.88 + 0.2 * fbm(uv, 4.0, 2, sd + 5);
+  r += (fract(id * 53.0) - 0.5) * 0.2;
+  // Lower stones in the shade of the upper.
+  col *= t.h < hh - 0.01 ? 0.75 : 1.0;
+  // Between: sand and soil, darker and damp in the deepest places.
+  vec3 fines = mix(rgb(72.0, 64.0, 54.0), rgb(110.0, 100.0, 86.0), cellsMM(uv, 1.3, sd + 6, 1.0).id);
+  col = mix(col, fines * (0.7 + 0.3 * smoothstep(0.0, 0.5, gap)), gap);
+  // Dust on the tops.
+  col = mix(col, col * 1.08 + 0.02, smoothstep(0.5, 1.0, e) * 0.5 * uAge);
   s.albedo = col;
-  s.rough = 0.7 - 0.1 * fract(id * 7.0) + 0.2 * gap;
-  s.h = max(ha, hb) + (fbm(uv, 1.5, 2, sd + 6) - 0.5) * 0.3;
+  s.rough = mix(clamp(r, 0.35, 0.9) + 0.1 * uAge * e, 0.92, gap);
+  s.h = hh + (fbm(uv, 1.2, 2, sd + 7) - 0.5) * 0.25 * (0.4 + gap);
+  s.ao = 1.0 - 0.25 * gap;
 }
 `,
-    run: { hex: 2, porosity: 0.5, puddles: true, macro: [1.2, 0.12, 0.04, 0.06], vary: [0.08, 0.04, 0.03] },
+    run: { hex: 2, porosity: 0.5, puddles: true, macro: [1.2, 0.12, 0.04, 0.06], vary: [0.08, 0.04, 0.03], detail: 0.3 },
     shelf: { pose: 'flat' }
   },
+
 
   rakedSand: {
     ja: '白川砂 (砂紋)', en: 'Raked sand',
@@ -590,58 +769,112 @@ void surface (vec2 uv, inout S s) {
   // ---------------------------------------------------------------- metal
   toolSteel: {
     ja: '鋼 (研ぎ)', en: 'Bright tool steel',
-    life: 'The ground and polished steel of shears and a saw: grey mirror with fine grinding lines in one direction that draw the highlight into a streak, smudged by fingers, freckled with brown where it has been left wet.',
-    size: [256, 256], tile: [0.1, 0.1], heightMM: 0.01, ao: [1, 0.1], metalAux: true,
-    glsl: /* glsl */`
-void surface (vec2 uv, inout S s) {
-  int sd = SEED();
-  float lines = fbmXY(uv, vec2(60.0, 0.5), 2, sd);
-  float smudge = smoothstep(0.55, 0.75, fbm(uv, 25.0, 3, sd + 1));
-  Cell r = cellsMM(uv, 3.0, sd + 2, 1.0);
-  float rust = smoothstep(0.3, 0.1, r.f1 + (fbm(uv, 1.0, 2, sd + 3) - 0.5) * 0.2) * step(1.0 - uAge * 0.3, r.id);
-  vec3 steel = rgb(198.0, 199.0, 202.0) * (0.97 + 0.05 * lines);
-  s.albedo = mix(steel, rgb(110.0, 60.0, 32.0), rust);
-  s.rough = 0.16 + 0.12 * lines + 0.14 * smudge + 0.6 * rust;
-  s.aux = 1.0 - rust;
-  s.h = (lines - 0.5) * 0.006 + rust * 0.004;
-}
-`,
-    mat: { anisotropy: 0.6 },
-    run: { hex: 0, porosity: 0, macro: [0.3, 0.02, 0.05, 0], vary: [0.02, 0.0, 0.04] },
-    shelf: { pose: 'flat' }
-  },
-
-  paintedSteel: {
-    ja: '塗装鋼', en: 'Painted steel',
-    life: 'Mild steel brushed with green-grey enamel over red-oxide primer: brush marks along the work, chips knocked out at the edges and corners showing primer, then bright steel, then rust that bleeds out under the paint.',
-    size: [512, 512], tile: [0.3, 0.3], heightMM: 0.3, ao: [2, 0.4], metalAux: true, age: 0.65,
+    life: 'The steel of hand-forged shears and a saw: the faces ground bright with fine scratches all one way that draw the highlight out across them; where the grinder did not reach, the black skin of the forge, blue-black and rough; a grey-brown patina creeping over the bright, smears of oil and fingerprints, brown freckles where it was left wet.',
+    size: [512, 512], tile: [0.1, 0.1], heightMM: 0.02, ao: [1, 0.1], metalAux: true,
     glsl: /* glsl */`
 void surface (vec2 uv, inout S s) {
   int sd = SEED();
   float age = uAge;
-  float brush = fbmXY(uv, vec2(40.0, 1.2), 3, sd);
-  float chipN = fbm(uv, 70.0, 3, sd + 1) * 0.8 + fbm(uv, 6.0, 3, sd + 2) * 0.2;
-  float t = 1.0 - age * 0.5;
-  float chip = smoothstep(t, t + 0.01, chipN);
-  float primer = smoothstep(t - 0.012, t - 0.006, chipN) * (1.0 - chip);
-  float rustN = fbm(uv, 3.0, 3, sd + 3);
-  float bleed = smoothstep(t - 0.12, t, chipN) * (1.0 - chip) * age;
-  vec3 paint = rgb(104.0, 128.0, 118.0) * (0.96 + 0.06 * brush);
-  paint = mix(paint, paint * vec3(1.12, 1.1, 1.05) + 0.03, smoothstep(0.4, 0.9, fbm(uv, 90.0, 3, sd + 4)) * age * 0.5);
-  vec3 col = mix(paint, rgb(124.0, 72.0, 54.0), primer * 0.8);
-  col = mix(col, rgb(120.0, 62.0, 30.0), bleed * 0.35 * smoothstep(0.4, 0.6, rustN));
-  bool rusted = rustN < age * 0.9;
-  vec3 bare = rusted ? mix(rgb(112.0, 54.0, 24.0), rgb(70.0, 38.0, 22.0), rustN) : rgb(168.0, 168.0, 170.0);
-  col = mix(col, bare, chip);
+  // Ground: scratches along the length (y), every one its own depth.
+  float lines = fbmXY(uv, vec2(0.25, 40.0), 3, sd);
+  float deep = smoothstep(0.75, 0.9, fbmXY(uv, vec2(0.18, 25.0), 2, sd + 7));
+  // Forge-black where the grinding stopped short: a hammered, wandering edge.
+  // Forge-black: left in the bottoms of the deeper hammer marks the grinder did not reach.
+  Cell hm = cellsMM(uv, 9.0, sd + 1, 1.0);
+  float dent = (1.0 - smoothstep(0.0, 0.42, hm.f1)) * (0.4 + 0.6 * fract(hm.id * 7.7));
+  float fb = smoothstep(0.7, 0.74, dent + 0.15 * fbm(uv, 2.0, 2, sd + 8)) * step(0.88, hm.id);
+  float scale = fbm(uv, 2.0, 3, sd + 9);
+  // Patina, oil smears and fingerprints (whorls of ridges half a millimetre apart).
+  float patina = smoothstep(0.45, 0.85, fbm(uv, 30.0, 3, sd + 2)) * (0.3 + 0.7 * age);
+  Cell fpC = cellsMM(uv, 30.0, sd + 3, 0.6);
+  vec2 fq = fpC.rel * vec2(1.0, 0.75);
+  float fpo = (1.0 - smoothstep(0.18, 0.26, length(fq))) * step(0.55, fpC.id);
+  float ridges = 0.5 + 0.5 * sin(length(fq * vec2(1.0, 1.3)) * 30.0 / 0.45 * 2.0 + fbm(uv, 4.0, 2, sd + 4) * 6.0);
+  float fp = fpo * ridges;
+  Cell r = cellsMM(uv, 3.0, sd + 5, 1.0);
+  // Rust freckles only where a drop was left to dry: in a few clusters.
+  float wetSpot = smoothstep(0.66, 0.78, fbm(uv, 25.0, 3, sd + 10));
+  float rust = smoothstep(0.3, 0.1, r.f1 + (fbm(uv, 1.0, 2, sd + 6) - 0.5) * 0.2) * step(1.0 - age * 0.6, r.id) * wetSpot;
+  vec3 steel = rgb(196.0, 197.0, 200.0) * (0.97 + 0.05 * lines) * (1.0 - 0.05 * deep);
+  steel = mix(steel, steel * vec3(0.86, 0.82, 0.76), patina * 0.6);
+  vec3 black = mix(rgb(52.0, 54.0, 60.0), rgb(70.0, 66.0, 62.0), scale);
+  vec3 col = mix(steel, black, fb);
+  col = mix(col, rgb(110.0, 60.0, 32.0), rust);
   s.albedo = col;
-  s.rough = mix(mix(0.42 + 0.08 * brush + 0.25 * age * 0.5, 0.7, primer), rusted ? 0.9 : 0.4, chip);
-  s.aux = chip * (rusted ? 0.0 : 1.0);
-  s.h = (1.0 - chip) * 0.12 + primer * 0.04 + brush * 0.01 + (rusted ? chip * fbm(uv, 1.0, 2, sd + 5) * 0.06 : 0.0);
+  s.rough = mix(0.18 + 0.1 * lines + 0.1 * deep + 0.12 * patina + 0.12 * fp, 0.55 + 0.15 * scale, fb) + 0.08 * fpo * (1.0 - fb) - 0.04 * fpo;
+  s.rough = mix(s.rough, 0.85, rust);
+  s.aux = mix(1.0, 0.75, fb) * (1.0 - rust);
+  s.h = (lines - 0.5) * 0.004 - deep * 0.003 + fb * (0.012 + scale * 0.006) + rust * 0.004;
 }
 `,
-    run: { hex: 2, porosity: 0.05, macro: [0.8, 0.06, 0.06, 0.03], vary: [0.06, 0.03, 0.05], tint: '#ffffff', detail: 0.4 },
+    mat: { anisotropy: 0.65 },
+    run: { hex: 1, porosity: 0, macro: [0.3, 0.02, 0.05, 0], vary: [0.02, 0.0, 0.04] },
+    shelf: { pose: 'flat' }
+  },
+
+
+  paintedSteel: {
+    ja: '塗装鋼', en: 'Painted steel',
+    life: 'Mild steel brushed with green-grey enamel over red-oxide primer: mostly sound paint, brush marks along the work, chalky and faded where the sun reaches; here and there a chip knocked out, a ring of primer round bare steel that has rusted, the rust blooming out under the paint round it and running down in a streak below.',
+    size: [512, 512], tile: [0.4, 0.4], heightMM: 0.3, ao: [2, 0.4], metalAux: true, age: 0.65,
+    glsl: /* glsl */`
+void surface (vec2 uv, inout S s) {
+  int sd = SEED();
+  float age = uAge;
+  vec2 T = uTileM * 1000.0;
+  vec2 P = uv * T;
+  float brush = fbmXY(uv, vec2(50.0, 1.4), 3, sd);
+  // Chips: a few, of different sizes, each with its bloom of rust under the paint and its streak below.
+  vec2 per = cells(110.0); vec2 cm = T / per; vec2 ci = floor(uv * per);
+  float chip = 0.0; float primer = 0.0; float bloom = 0.0; float streak = 0.0; float rusted = 0.0; float lip = 0.0;
+  for (int yy = 0; yy <= 3; yy++) {
+    for (int xx = -1; xx <= 1; xx++) {
+      vec2 g = ci + vec2(float(xx), float(yy));
+      vec4 r = h4(wrapi(g, per), sd + 3);
+      if (r.w > 0.13 * age) { continue; }
+      vec2 c = (g + 0.15 + 0.7 * r.xy) * cm;
+      float rad = (5.0 + 22.0 * r.z) * (0.5 + 0.7 * age);
+      vec2 d = P - c;
+      // A ragged outline: the paint breaks along little arcs.
+      float a = atan(d.y, d.x);
+      float rr = rad * (0.75 + 0.25 * sin(a * 3.0 + r.x * 20.0) + 0.12 * sin(a * 7.0 + r.y * 30.0));
+      float l = length(d * vec2(1.0, 1.0 + 0.4 * r.y));
+      chip = max(chip, 1.0 - smoothstep(rr - 0.25, rr + 0.25, l));
+      primer = max(primer, 1.0 - smoothstep(rr + 0.5, rr + 1.1, l));
+      lip = max(lip, smoothstep(rr + 0.3, rr + 0.9, l) * (1.0 - smoothstep(rr + 0.9, rr + 1.8, l)));
+      rusted = max(rusted, (1.0 - smoothstep(rr - 0.25, rr + 0.25, l)) * step(0.25, fract(r.z * 7.0 + age)));
+      bloom = max(bloom, exp(-max(l - rr, 0.0) / (rad * 0.9)) * (1.0 - smoothstep(rr * 2.8, rr * 3.6, l)) * age);
+      // The streak: rain carries rust down from the chip.
+      float below = c.y - P.y;
+      float sw = rad * (0.7 + 0.5 * r.x) + below * 0.03;
+      float sx = (d.x + 2.0 * sin(below * 0.05 + r.y * 6.0)) / sw;
+      streak = max(streak, smoothstep(-rad, 0.0, below) * exp(-max(below, 0.0) / (50.0 + 150.0 * r.y)) * exp(-sx * sx * 1.2) * min(1.0, age * 1.4) * step(0.25, r.z));
+    }
+  }
+  primer = max(primer - chip, 0.0);
+  // The paint: faded and chalky in broad patches.
+  float chalk = smoothstep(0.3, 0.8, fbm(uv, 60.0, 3, sd + 4)) * age * 0.6;
+  vec3 paint = rgb(104.0, 118.0, 106.0) * (0.96 + 0.06 * brush) * (0.95 + 0.1 * fbm(uv, 40.0, 3, sd + 7));
+  paint = mix(paint, vec3(lum(paint)) * vec3(1.1, 1.12, 1.08) + 0.05, chalk * 0.55);
+  float rustN = fbm(uv, 2.5, 3, sd + 5);
+  vec3 rustC = mix(rgb(132.0, 66.0, 30.0), rgb(78.0, 42.0, 26.0), rustN);
+  vec3 col = paint;
+  col = mix(col, col * vec3(1.05, 0.9, 0.78), bloom * 0.45);
+  col = mix(col, rgb(122.0, 80.0, 50.0), streak * 0.6);
+  col *= 1.0 + 0.08 * lip;
+  col = mix(col, rgb(128.0, 70.0, 52.0), primer);
+  vec3 bare = mix(rgb(160.0, 160.0, 162.0), rustC, rusted);
+  col = mix(col, bare, chip);
+  s.albedo = col;
+  s.rough = mix(mix(0.4 + 0.06 * brush + 0.35 * chalk + 0.15 * streak, 0.75, primer), mix(0.45, 0.9, rusted), chip);
+  s.aux = chip * (1.0 - rusted);
+  s.h = (1.0 - chip) * 0.12 + primer * 0.03 + lip * 0.05 + bloom * 0.04 * fbm(uv, 2.0, 2, sd + 6) + brush * 0.012 + chip * rusted * rustN * 0.06;
+}
+`,
+    run: { hex: 1, porosity: 0.05, macro: [0.8, 0.06, 0.06, 0.03], vary: [0.06, 0.03, 0.05], detail: 0.4 },
     shelf: { pose: 'upright' }
   },
+
 
   rust: {
     ja: '錆', en: 'Rust',
@@ -706,7 +939,8 @@ void surface (vec2 uv, inout S s) {
   int sd = SEED();
   float age = uAge;
   float t = fbm(uv, 50.0, 4, sd);
-  float tarn = clamp(age * 1.3 - 0.2 + (t - 0.5) * 0.8, 0.0, 1.0);
+  float fineT = fbm(uv, 2.0, 3, sd + 3);
+  float tarn = clamp(age * 1.1 - 0.1 + (t - 0.5) * 0.35 + (fineT - 0.5) * 0.25, 0.0, 1.0);
   vec3 bright = rgb(244.0, 216.0, 150.0);
   vec3 brown = rgb(160.0, 118.0, 70.0);
   vec3 col = mix(bright, brown, tarn);
@@ -782,11 +1016,12 @@ void surface (vec2 uv, inout S s) {
   float t = fbm(uv, 60.0, 4, sd);
   vec3 col = mix(rgb(104.0, 66.0, 50.0), rgb(86.0, 54.0, 42.0), t);
   Cell g = cellsMM(uv, 0.9, sd + 1, 1.0);
-  float sand = smoothstep(0.3, 0.1, g.f1) * step(0.82, g.id);
-  col = mix(col, fract(g.id * 7.0) > 0.5 ? rgb(160.0, 126.0, 100.0) : rgb(66.0, 44.0, 34.0), sand * 0.3);
+  float sand = smoothstep(0.3, 0.1, g.f1) * step(0.9, g.id);
+  col = mix(col, fract(g.id * 7.0) > 0.6 ? rgb(150.0, 118.0, 94.0) : rgb(72.0, 48.0, 36.0), sand * 0.2);
   float burnish = fbmXY(uv, vec2(30.0, 4.0), 2, sd + 2);
-  float bloom = smoothstep(0.7, 0.86, fbm(uv, 35.0, 4, sd + 3)) * uAge;
-  col = mix(col, rgb(196.0, 186.0, 170.0), bloom * 0.7);
+  // Lime bloom: a faint haze, finer than the hex tiling's cells (the broad patchiness comes from the place variation at run time).
+  float bloom = smoothstep(0.58, 0.85, fbm(uv, 14.0, 3, sd + 3)) * uAge;
+  col = mix(col, rgb(176.0, 164.0, 150.0), bloom * 0.22);
   s.albedo = col;
   s.rough = 0.58 + 0.12 * burnish + 0.25 * bloom + 0.08 * sand;
   s.h = 0.1 + sand * 0.05 + (burnish - 0.5) * 0.02 + bloom * 0.03 + (fbm(uv, 3.0, 2, sd + 4) - 0.5) * 0.02;
@@ -897,66 +1132,76 @@ void surface (vec2 uv, inout S s) {
   // ---------------------------------------------------------------- paper and cloth
   washi: {
     ja: '障子紙 (和紙)', en: 'Washi',
-    life: 'Paper of kozo bark fibre for shoji: warm white, matt, uneven in thickness like thin cloud, long fibres lying in it every way; light from behind shows the clouds and the fibres darker against the glow; it yellows with years.',
-    size: [512, 512], tile: [0.3, 0.3], heightMM: 0.1, ao: [1, 0.1],
+    life: 'Paper of kozo bark fibre for shoji: warm white, matt, uneven in thickness like thin cloud, long fibres lying in it every way, a few of them in bundles that show on the surface; light from behind shows the clouds and the fibres darker against the glow; it yellows with years.',
+    size: [512, 512], tile: [0.15, 0.15], heightMM: 0.12, ao: [1, 0.1],
     glsl: /* glsl */`
 void surface (vec2 uv, inout S s) {
   int sd = SEED();
-  float cloud = fbm(uv, 35.0, 5, sd);
-  vec2 f1 = fibres(uv, 10.0, 3, 16.0, 0.22, 0.0, sd + 1);
-  vec2 f2 = fibres(uv, 5.0, 2, 6.0, 0.12, 0.0, sd + 2);
-  float fib = max(f1.x, f2.x * 0.7);
-  vec3 col = mix(rgb(242.0, 238.0, 226.0), rgb(232.0, 222.0, 196.0), uAge);
-  col *= 0.98 + 0.03 * cloud + 0.02 * fib;
-  float fox = smoothstep(0.2, 0.0, cellsMM(uv, 60.0, sd + 3, 1.0).f1) * step(0.9, h1(ivec2(cellsMM(uv, 60.0, sd + 3, 1.0).cid), sd)) * uAge;
+  float cloud = fbm(uv, 30.0, 5, sd);
+  float flock = fbm(uv, 6.0, 3, sd + 4);
+  vec2 f1 = fibres(uv, 8.0, 3, 18.0, 0.22, 0.0, sd + 1);
+  vec2 f2 = fibres(uv, 4.0, 3, 7.0, 0.14, 0.0, sd + 2);
+  vec2 f3 = fibres(uv, 18.0, 1, 45.0, 0.6, 0.0, sd + 5);
+  float bundle = f3.x * step(0.8, f3.y) * (0.6 + 0.4 * f3.y);
+  float fib = max(max(f1.x, f2.x * 0.7), bundle);
+  vec3 col = mix(rgb(240.0, 236.0, 224.0), rgb(230.0, 218.0, 192.0), uAge);
+  col *= 0.975 + 0.035 * cloud + 0.02 * fib - 0.02 * bundle;
+  Cell fx = cellsMM(uv, 60.0, sd + 3, 1.0);
+  float fox = smoothstep(0.2, 0.0, fx.f1) * step(0.9, fx.id) * uAge;
   col = mix(col, rgb(200.0, 170.0, 120.0), fox * 0.4);
   s.albedo = col;
   s.rough = 0.9 - 0.08 * fib;
-  // Thickness: the fourth channel; light from behind passes the thin places.
-  s.h = 0.03 + cloud * 0.045 + fib * 0.03;
+  // Thickness (the fourth channel): light from behind passes the thin places and the fibres hold it back.
+  s.h = 0.025 + cloud * 0.04 + flock * 0.012 + fib * 0.008 + bundle * 0.025;
 }
 `,
     run: { hex: 2, porosity: 0.9, macro: [0.6, 0.03, 0.02, 0.02], vary: [0.02, 0.02, 0.0], backlight: true, detail: 0.5 },
     shelf: { pose: 'upright' }
   },
 
+
   tatami: {
     ja: '畳表', en: 'Tatami',
-    life: 'Igusa rush stems laid side by side across the mat and bound by warp threads: each stem a smooth, waxy little cylinder, so the weave catches light in stripes that change as you walk; green and grassy when new, golden straw with years, a stem here and there darker.',
-    size: [512, 512], tile: [0.2, 0.2], heightMM: 1.1, ao: [2, 0.6],
+    life: 'Igusa rush stems about a millimetre and a half thick laid side by side across the mat and woven over hidden warp threads, which press a fine groove along the mat every fourteen millimetres or so (the 目); each stem a smooth, waxy little cylinder, its own shade from green to gold, so the mat shines one way and is dull the other as you walk round it; fresh green-gold when new, honey with years, darker and glossier where feet go.',
+    size: [512, 512], tile: [0.2, 0.2], heightMM: 0.9, ao: [1.5, 0.5],
     glsl: /* glsl */`
 void surface (vec2 uv, inout S s) {
   int sd = SEED();
   float age = uAge;
-  // Stems run along x; rows of them stacked along y, about 2.4 mm each.
-  float rows = cells(2.4).y;
+  // Stems run along x, stacked along y about 1.45 mm each.
+  float rows = cells(1.45).y;
   float vy = uv.y * rows;
   float row = floor(vy);
   float fy = fract(vy) - 0.5;
-  // Warp threads every 15 mm pinch the stems, alternately for each pair of rows.
-  float wcols = cells(15.0).x;
-  float wx = fract(uv.x * wcols + 0.5 * mod(floor(row * 0.5), 2.0));
-  float pinch = smoothstep(0.08, 0.0, abs(wx - 0.5));
-  float stemH = sqrt(max(0.0, 1.0 - fy * fy * 4.2)) * (1.0 - 0.45 * pinch);
   float rh = h1(ivec2(int(mod(row, rows)), 0), sd);
-  float along = fbmXY(uv + vec2(rh, 0.0), vec2(60.0, 2.4), 3, sd + 1);
-  vec3 green = mix(rgb(158.0, 164.0, 98.0), rgb(146.0, 154.0, 90.0), rh);
-  vec3 gold = mix(rgb(202.0, 180.0, 118.0), rgb(190.0, 166.0, 104.0), rh);
-  float a = clamp(age * 1.2 - 0.1 + (rh - 0.5) * 0.3, 0.0, 1.0);
-  vec3 col = mix(green, gold, a) * (0.92 + 0.14 * along);
-  col = mix(col, col * vec3(0.82, 0.78, 0.7), step(0.96, rh));
-  col *= 0.78 + 0.22 * stemH;
-  col = mix(col, rgb(130.0, 122.0, 96.0), pinch * 0.25);
+  float rh2 = h1(ivec2(int(mod(row, rows)), 1), sd);
+  // The warp lies under the rush in pairs every 目; the stems dip over it, alternately row by row.
+  float wcols = cells(14.5).x;
+  float wx = fract(uv.x * wcols);
+  float dip = (1.0 - smoothstep(0.0, 0.06, abs(wx - 0.5))) * (0.75 + 0.25 * mod(row, 2.0));
+  float stemH = sqrt(max(0.0, 1.0 - fy * fy * 4.0)) * (1.0 - 0.7 * dip);
+  float along = fbmXY(uv + vec2(rh, 0.0), vec2(40.0, 1.45), 3, sd + 1);
+  // Each stem its own colour: most green-gold, some greener, a few brown.
+  vec3 green = mix(rgb(164.0, 170.0, 104.0), rgb(140.0, 154.0, 92.0), rh);
+  vec3 gold = mix(rgb(204.0, 182.0, 128.0), rgb(186.0, 162.0, 112.0), rh);
+  float a = clamp(age * 1.1 - 0.15 + (rh2 - 0.5) * 0.35, 0.0, 1.0);
+  vec3 col = mix(green, gold, a) * (0.9 + 0.16 * along);
+  col = mix(col, col * vec3(0.78, 0.7, 0.58), step(0.95, rh2));
+  col = mix(col, col * vec3(1.06, 1.08, 0.9), step(rh2, 0.08));
+  // The seams between stems are dark; the groove over the warp a little darker.
+  col *= 0.7 + 0.3 * smoothstep(0.0, 0.5, stemH);
+  col *= 1.0 - 0.14 * dip;
   s.albedo = col;
-  s.rough = 0.42 + 0.1 * (1.0 - stemH) + 0.06 * along + 0.1 * age;
-  s.h = stemH * 0.9 + (along - 0.5) * 0.1;
-  s.ao = 0.75 + 0.25 * stemH;
+  s.rough = 0.36 + 0.1 * (1.0 - stemH) + 0.06 * along + 0.08 * age;
+  s.h = stemH * 0.7 + (along - 0.5) * 0.06;
+  s.ao = 0.7 + 0.3 * stemH;
 }
 `,
-    mat: { anisotropy: 0.35 },
-    run: { hex: 0, porosity: 0.6, macro: [0.9, 0.07, 0.05, 0.05], vary: [0.06, 0.04, 0.04] },
+    mat: { anisotropy: 0.55, anisotropyRotation: 1.5708 },
+    run: { hex: 0, porosity: 0.6, macro: [0.9, 0.06, 0.05, 0.05], vary: [0.06, 0.04, 0.04], worn: '#f2dcb4', detail: 0.4 },
     shelf: { pose: 'flat' }
   },
+
 
   tatamiHeri: {
     ja: '畳縁', en: 'Tatami border cloth',
@@ -1031,7 +1276,7 @@ void surface (vec2 uv, inout S s) {
   vec3 green = mix(rgb(74.0, 108.0, 46.0), rgb(96.0, 124.0, 52.0), streak);
   green = mix(green, rgb(150.0, 150.0, 80.0), age * 0.5 * streak);
   vec3 col = green * (0.95 + 0.08 * fib);
-  col = mix(col, rgb(188.0, 194.0, 178.0), bloom * 0.7 * smoothstep(0.3, 0.7, fbm(uv, 6.0, 3, sd + 2)));
+  col = mix(col, rgb(170.0, 180.0, 160.0), bloom * 0.4 * smoothstep(0.3, 0.7, fbm(uv, 6.0, 3, sd + 2)));
   col = mix(col, col * vec3(0.8, 0.85, 0.65), smoothstep(0.0, 1.0, node) * 0.6);
   Cell L2 = cellsMM(uv, 14.0, sd + 3, 1.0);
   float lich = smoothstep(0.2, 0.08, L2.f1) * step(1.0 - 0.25 * age, L2.id);

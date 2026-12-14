@@ -609,6 +609,8 @@ interface Built {
   /** Leafy nodes, and the light and the normal out of the crown at each. */
   leafy: TNode[]
   leaves: InstancedMesh | null
+  /** What casts the crown's shadow: a fifth of the leaves, each 1.8 times as large, drawn only into the sun's shadow map. */
+  shade: InstancedMesh | null
   leafMat: MeshStandardMaterial | null
   loCount: number
   fruit: InstancedMesh | null
@@ -619,6 +621,9 @@ interface Built {
   isLo: boolean
   dress: Dress | null
 }
+
+/** The layer the sun's shadow camera sees and the eye does not (room.ts). */
+const SHADOW_ONLY = 1
 
 export function buildGardenTrees (assets: TreeAssets, plantings: GardenPlanting[]): GardenTrees {
   const group = new Group()
@@ -760,17 +765,20 @@ export function buildGardenTrees (assets: TreeAssets, plantings: GardenPlanting[
       w.geometry.setAttribute('aLeafOcc', new BufferAttribute(occ, 1))
       w.geometry.setAttribute('aRed', new BufferAttribute(red, 1))
       const m = new Mesh(keep(w.geometry), mat)
+      m.receiveShadow = true
       m.userData.info = g.userData.info
       void s
       return m
     }
     const hi = skin(gr.root, gr.bark, 1)
     const lo = skin(coarse(gr.root, gr.twig * 2.6), undefined, 0)
-    lo.visible = false
+    lo.layers.set(SHADOW_ONLY)
+    lo.castShadow = true
+    lo.userData.caster = true
     g.add(hi, lo)
     group.add(g)
     return {
-      p, g, scale, grown: gr, hi, lo, leafy, leaves: null, leafMat: null, loCount: 0, fruit: null, litter: null, litterMat: null, u,
+      p, g, scale, grown: gr, hi, lo, leafy, leaves: null, shade: null, leafMat: null, loCount: 0, fruit: null, litter: null, litterMat: null, u,
       woodOcc: new Float32Array(0), isLo: false, dress: null,
       light, outN
     } as Built & { light: Map<TNode, number>, outN: Map<TNode, Vector3> }
@@ -785,7 +793,8 @@ export function buildGardenTrees (assets: TreeAssets, plantings: GardenPlanting[
     for (const x of [b.leaves, b.fruit, b.litter]) {
       if (x) { b.g.remove(x); group.remove(x); x.geometry.dispose(); x.dispose() }
     }
-    b.leaves = null; b.fruit = null; b.litter = null
+    if (b.shade) { b.g.remove(b.shade); b.shade.dispose() }
+    b.leaves = null; b.shade = null; b.fruit = null; b.litter = null
     b.u.uLeafOcc.value = d.kind === 'none' ? 0 : d.fill
     const r = makeRng(b.p.seed * 31 + season.length)
     // Leaves, or flowers.
@@ -871,9 +880,23 @@ export function buildGardenTrees (assets: TreeAssets, plantings: GardenPlanting[
       mesh.frustumCulled = true
       mesh.computeBoundingSphere()
       mesh.userData.info = b.g.userData.info
+      mesh.receiveShadow = true
       b.leaves = mesh
       b.loCount = Math.ceil(k / 3)
       b.g.add(mesh)
+      // The crown's shadow, cheaply: the first fifth of the leaves (spread through it), each card 1.8 times as large, on the shadow-only layer.
+      const nShade = Math.ceil(k / 5)
+      const shade = new InstancedMesh(geo, b.leafMat, nShade)
+      for (let i = 0; i < nShade; i++) {
+        mesh.getMatrixAt(i, M)
+        shade.setMatrixAt(i, M.scale(S3.setScalar(1.8)))
+      }
+      shade.layers.set(SHADOW_ONLY)
+      shade.castShadow = true
+      shade.userData.caster = true
+      shade.computeBoundingSphere()
+      b.shade = shade
+      b.g.add(shade)
     }
     // Fruit: persimmons at the ends of the shoots, hanging.
     if (d.fruit) {
@@ -931,7 +954,8 @@ export function buildGardenTrees (assets: TreeAssets, plantings: GardenPlanting[
 
   const applyLod = (b: Built, lo: boolean) => {
     b.isLo = lo
-    b.hi.visible = !lo; b.lo.visible = lo
+    // The coarse wood is always there for the sun's shadow; the eye sees it only from afar.
+    b.hi.visible = !lo; b.lo.layers.set(lo ? 0 : SHADOW_ONLY)
     b.u.uLo.value = lo ? 1 : 0
     if (b.leaves) { b.leaves.count = lo ? b.loCount : b.leaves.instanceMatrix.count }
   }
@@ -969,7 +993,7 @@ export function buildGardenTrees (assets: TreeAssets, plantings: GardenPlanting[
       })
     },
     dispose () {
-      for (const b of built) { for (const x of [b.leaves, b.fruit, b.litter]) { if (x) { x.geometry.dispose(); x.dispose() } } }
+      for (const b of built) { for (const x of [b.leaves, b.fruit, b.litter]) { if (x) { x.geometry.dispose(); x.dispose() } } b.shade?.dispose() }
       for (const d of disposables) { d.dispose() }
     }
   }

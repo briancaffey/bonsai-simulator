@@ -10,7 +10,7 @@
 import {
   Group, Mesh, InstancedMesh, BoxGeometry, PlaneGeometry, CircleGeometry, CylinderGeometry, TorusGeometry, SphereGeometry, ShapeGeometry,
   Shape, Path, MeshStandardMaterial, MeshPhysicalMaterial, MeshBasicMaterial, PointsMaterial, Points, BufferGeometry, Float32BufferAttribute,
-  DirectionalLight, HemisphereLight, PointLight, Color, Vector2, Vector3, Matrix4, Quaternion, DoubleSide, AdditiveBlending,
+  DirectionalLight, HemisphereLight, PointLight, WebGLRenderTarget, DepthTexture, RedFormat, UnsignedShortType, DepthFormat, LessEqualCompare, LinearFilter, Color, Vector2, Vector3, Matrix4, Quaternion, DoubleSide, AdditiveBlending,
   type Material, type Texture, type Object3D
 } from 'three'
 import { makeRng, rand, lerp, smooth } from './rng'
@@ -957,7 +957,17 @@ export function buildRoom (seed: number, wind: Wind): Room {
   sun.target.position.set(0, 0.4, 0)
   sun.castShadow = true
   // One map, fitted round what the eye can see from where it is (see `fitShadow`).
+  // Made here rather than by three, which would give it a 32-bit depth and an
+  // unused four-byte colour: 16 bits of depth over the shadow camera's 60-odd
+  // units is a step of a millimetre, and the colour a byte. 48 MB, not 128.
   sun.shadow.mapSize.set(SHADOW_MAP, SHADOW_MAP)
+  const shadowMap = new WebGLRenderTarget(SHADOW_MAP, SHADOW_MAP, { format: RedFormat, generateMipmaps: false })
+  const shadowDepth = new DepthTexture(SHADOW_MAP, SHADOW_MAP, UnsignedShortType)
+  shadowDepth.format = DepthFormat
+  shadowDepth.compareFunction = LessEqualCompare
+  shadowDepth.minFilter = LinearFilter; shadowDepth.magFilter = LinearFilter
+  shadowMap.depthTexture = shadowDepth
+  sun.shadow.map = shadowMap
   const sc = sun.shadow.camera
   sc.left = -5.9; sc.right = 5.9; sc.top = 6.5; sc.bottom = -4.2; sc.near = 0.5; sc.far = 24
   sun.shadow.bias = -0.0004
@@ -969,6 +979,14 @@ export function buildRoom (seed: number, wind: Wind): Room {
   const fillDay = new Vector3(-6, 1.6, 5); const fillNight = new Vector3(3, 4, 6)
   fill.position.copy(fillDay)
   root.add(fill)
+  // After dark, two small lights with no shadow: the candle in the snow-viewing
+  // lantern by the pond (pond.ts, LANTERN_W) on the stones round it, and the
+  // lit west screens on the veranda boards and the near bank.
+  const pondLamp = new PointLight('#ffa04a', 0, 5, 2)
+  pondLamp.position.set(5.35, -0.25, 17.2)
+  const spill = new PointLight('#ffc48a', 0, 11, 2)
+  spill.position.set(3, 1.4, 6.2)
+  root.add(pondLamp, spill)
   const sunDir = sun.target.position.clone().sub(sun.position).normalize()
   // The other walls keep out the morning and evening sun: unseen sheets, drawn only into the sun's shadow.
   caster(add(root, new PlaneGeometry(HALF * 2 + 0.4, CEIL - FLOOR + 0.4), unseen, 0, (CEIL + FLOOR) / 2, -HALF - 0.04))
@@ -1146,22 +1164,27 @@ export function buildRoom (seed: number, wind: Wind): Room {
     woods: { dark: darkWood, post: postWood, cedar }
   }
   let light = 1; let beam = 1; let byMoon = false; let eyeInside = true
-  const moonCol = new Color('#9db0d8'); const coolFill = new Color('#dfe8ff'); const warmFill = new Color('#ffc890'); const lampLit = new Color('#ffb66a')
+  const moonCol = new Color('#9db0d8'); const coolFill = new Color('#e6ecf8'); const warmFill = new Color('#ffc890'); const lampLit = new Color('#ffb66a')
   /** Everything the day's light touches, from its level and the sun's beam. */
   const relight = () => {
     const v = light
-    sun.intensity = byMoon ? 0.5 * beam : lerp(0.05, 3.3, v) * beam
+    sun.intensity = byMoon ? 0.5 * beam : lerp(0.05, 4.6, v) * beam
     if (byMoon) { sun.color.copy(moonCol) } else { sun.color.copy(warm).lerp(day, Math.min(1, v * 1.4)) }
     // Under a grey sky the light comes from all of it.
-    hemi.intensity = lerp(0.03, 1.1, v) * (1 + 0.12 * (1 - beam) * v)
+    // Never quite nothing: the night sky's own glow, more under the moon.
+    hemi.intensity = lerp(0.15 + (byMoon ? 0.12 * beam : 0), 0.95, v) * (1 + 0.15 * (1 - beam) * v)
     hemi.color.copy(dusk).lerp(day, smooth(0.05, 0.5, v))
     // After dark the table keeps a soft warm light to work by, as from a lamp behind the kneeler.
     const dark = 1 - Math.min(1, v / 0.32)
-    fill.intensity = lerp(0.05, 0.75, v) * (1 + 0.3 * (1 - beam) * v) + dark * 0.55
+    // By day the screens' light is the table's key, cool and soft from the garden side, and the lamp is all but out; after dark the lamp is.
+    fill.intensity = lerp(0.05, 1.05, v) * (1 + 0.3 * (1 - beam) * v) + dark * 0.55
     fill.color.copy(coolFill).lerp(warmFill, dark)
     fill.position.lerpVectors(fillDay, fillNight, dark)
-    lantern.intensity = lerp(20, 2.5, v)
-    lanternPaper.emissiveIntensity = lerp(2.6, 0.7, v)
+    const lampOn = 1 - smooth(0.12, 0.45, v)
+    lantern.intensity = lerp(0.5, 20, lampOn)
+    lanternPaper.emissiveIntensity = lerp(0.15, 2.6, lampOn)
+    pondLamp.intensity = 2.2 * lampOn
+    spill.intensity = 4 * lampOn
     // Paper glows with the light on its far side: the day from inside, the lamps from outside after dark.
     for (const m of paperMats) {
       if (eyeInside) {

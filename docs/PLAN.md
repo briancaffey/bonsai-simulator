@@ -115,18 +115,20 @@ variation (`docs/VARIATION.md`, the workshop at `/?vary`): every piece from
 here on builds its boards, posts, stones, tiles and fences with them. The shelf
 of surfaces has landed too (`docs/SURFACES.md`, the shelf view at `/?shelf`):
 33 generated materials, of which only the garden wall's earth plaster is in
-the scene so far; the rest are applied piece by piece, and the weakest
-(cedar and floor-board grain, moss, granite, gravel) are in a second round. The next two make everything after them look
+the scene so far; the rest are applied piece by piece. Tool steel and
+the roof tile's lichen are still short and are tuned where they are used. The next two make everything after them look
 better, so they go first.
 
-### 2. Light, second round
+### 2. Light: what is left
 
-The light has landed (`light.ts`, `post.ts`): shadows that follow the eye,
-sky light by place, ambient occlusion in a post pass that films share,
-exposure by place and hour, glowing screens, fog with depth. Still to do:
-sunny noon reads dull and the night garden nearly black; the living room
-is at 2.65 million triangles with the garden's leaf cards casting; the
-shadow map is 128 MB and the post targets another 57.
+The light has had two rounds (`light.ts`, `post.ts`): shadows that follow
+the eye and cast through cheap stand-ins, sky light by place, ambient
+occlusion at two scales in a post pass that films share, exposure by
+place and hour, a sunny noon and a night that can be read, glowing
+screens, fog with depth. Left: the table by day is a little dim and cool;
+ambient occlusion darkens distant foliage; the living room is 2.38
+million triangles, nearly all of it the scene itself and not shadow;
+none of it has been measured on the laptop.
 
 ### 4. The house, made true
 
@@ -141,21 +143,23 @@ As `docs/HOUSE.md`: entrance hall, second formal room, north corridor,
 altar room, store, bath and washroom, workroom, the veranda carried round,
 the roof an L with a lean-to. One room per agent, the plan first.
 
-### 6. Water and koi
+### 6. Water and koi, second round
 
-Water with depth: clear at the edge and dark in the middle, reflecting the
-sky and the maple, refracting the stones under it, with slow wind ripple.
-Rings from a rising fish and from rain that spread, cross and fade. Koi
-that glide, turn slowly, idle under the bridge, and come up only now and
-then.
+The pond has landed (`pond.ts`, `koi.ts`): a planar mirror at half size,
+depth shaded in the bed, a wave simulation that carries rings, koi with
+moods that glide. Still to do: from the veranda the water is a dark olive
+pit with a hard line across it and no sky in it; the koi are saturated
+like toys and their fins opaque; a rise leaves hardly a ring; the mirror
+tints the maple. The veranda view is at 1.55 million triangles.
 
-### 7. Snow
+### 7. Snow and rain, second round
 
-Study first (how snow falls, drifts and rests; how films and games draw
-it). Then: flakes with size, tumble, drift and depth instead of circles;
-on a tree in close-up, flakes that land on needles and twigs and build
-from where they land, bridging between needles, sagging, and sliding off
-when heavy. The general snow on roofs and ground stays and is refined.
+The snow has landed (`precip.ts`, `flakes.ts`, `treeSnow.ts`, `snowNets.ts`):
+flakes in layers of depth, and on a tree snow that lands, builds, bridges
+and lets go. Still to do: rain cannot be seen; snow in the pot piles into
+a pillow over the rim; heavy masses are too round; flakes against lit
+screens are dark; the general snow's edge at walls and eaves. Snow on the
+Pine wants re-shooting when this is right.
 
 ### 8. Trees and plants
 

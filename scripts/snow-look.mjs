@@ -14,11 +14,17 @@
 //
 // Uses the installed Chrome on the graphics card (scripts/chrome.mjs) and
 // refuses to go on in software rendering.
+//
+// Also: rainmotion (1.5 s of heavy rain against the house's dark eave, every
+// third frame), night (heavy snow before the lit screens, depth of field on
+// and off), pot (the pot of the pine filling, close), yuki (the first shot of
+// the yukimochi film, a frame every 4 s).
 import { chromium } from '@playwright/test'
 import { mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { launchOptions, rendererOf, isSoftware } from './chrome.mjs'
+import yukimochi from './film/shots/yukimochi.mjs'
 
 const base = process.env.BASE_URL || `http://localhost:${process.env.PORT || 4187}`
 const args = process.argv.slice(2)
@@ -47,6 +53,8 @@ const tree = (species, extra = {}) => ({
 /** The pond garden from the west veranda. */
 const POND_CAM = { t: 0, eye: [2.5, 2.6, 6.4], at: [1.5, -0.6, 16], lens: 28 }
 const ROOM_CAM = { t: 0, eye: [-14, 0.2, -1.2], at: [0, 0.6, -0.6], lens: 35 }
+/** Across the garden to the wall and the trees, level. */
+const WALL_CAM = { t: 0, eye: [2.5, 1.0, 6.4], at: [1.0, 0.2, 16], lens: 35 }
 const fall = (name, amount, hour, cam = POND_CAM) => ({
   name, duration: 4,
   world: { day: 100, hour, weather: 'snow', sky: { snow: amount, wind: 0.2 }, snow: 0.45, treeSnow: 0.5 },
@@ -88,7 +96,10 @@ const SEQ = {
     shots: [
       { name: 'rain-light', duration: 4, world: { day: 40, hour: 12, weather: 'rain', sky: { rain: 0.3, wind: 0.1 }, wet: 1 }, camera: [POND_CAM], look: { ...clean } },
       { name: 'rain-heavy', duration: 4, world: { day: 40, hour: 12, weather: 'rain', sky: { rain: 1, wind: 0.4 }, wet: 1 }, camera: [POND_CAM], look: { ...clean } },
-      { name: 'rain-dusk', duration: 4, world: { day: 40, hour: 19.1, weather: 'rain', sky: { rain: 1, wind: 0.2 }, wet: 1 }, camera: [POND_CAM], look: { ...clean } }
+      { name: 'rain-dusk', duration: 4, world: { day: 40, hour: 19.1, weather: 'rain', sky: { rain: 1, wind: 0.2 }, wet: 1 }, camera: [POND_CAM], look: { ...clean } },
+      { name: 'rain-eave', duration: 4, world: { day: 40, hour: 12, weather: 'rain', sky: { rain: 1, wind: 0.3 }, wet: 1 }, camera: [ROOM_CAM], look: { ...clean } },
+      { name: 'rain-light-eave', duration: 4, world: { day: 40, hour: 12, weather: 'rain', sky: { rain: 0.25, wind: 0.1 }, wet: 1 }, camera: [ROOM_CAM], look: { ...clean } },
+      { name: 'rain-wall', duration: 4, world: { day: 40, hour: 15, weather: 'rain', sky: { rain: 0.8, wind: 0.3 }, wet: 1 }, camera: [WALL_CAM], look: { ...clean } }
     ],
     times: [3]
   },
@@ -96,11 +107,23 @@ const SEQ = {
     shots: [{
       name: 'house', duration: 4,
       world: { day: 102, hour: 15.5, weather: 'snow', sky: { snow: 1, wind: 0.25 }, snow: 0.7, treeSnow: 0.7, trees: { 'bench:0': 'pine' } },
-      camera: [{ t: 0, eye: [-24, 1.2, 9], at: [0, 1, -1], lens: 28 }],
+      camera: [{ t: 0, eye: [-13.5, 1.0, 2.5], at: [-7, -0.6, -1.5], lens: 28 }],
       look: { ...clean, dof: 0.4, fstop: 5.6 }
     }],
     times: [3]
   },
+  rainmotion: { shot: { name: 'rainmotion', duration: 6, world: { day: 40, hour: 12, weather: 'rain', sky: { rain: 1, wind: 0.35 }, wet: 1 }, camera: [ROOM_CAM], look: { ...clean } }, from: 1, frames: 45, every: 3 },
+  night: {
+    shots: [
+      { ...fall('night-dof', 1, 21, ROOM_CAM), look: { ...clean, dof: 1, fstop: 2.8 } },
+      { ...fall('night-sharp', 1, 21, ROOM_CAM), look: { ...clean, dof: 0 } },
+      { ...fall('night-near-dof', 0.8, 21, { t: 0, eye: [-9.5, 0.4, 1.2], at: [-4, 0.6, -0.6], lens: 35 }), look: { ...clean, dof: 1, fstop: 2.8 } },
+      { ...fall('night-near-sharp', 0.8, 21, { t: 0, eye: [-9.5, 0.4, 1.2], at: [-4, 0.6, -0.6], lens: 35 }), look: { ...clean, dof: 0 } }
+    ],
+    times: [3]
+  },
+  pot: { shot: tree('pine', { name: 'pot', camera: [{ t: 0, eye: [-8.45, 0.75, 6.3], at: [-8.55, 0.3, 7.56], lens: 40 }] }), times: [10, 20, 30, 40, 50, 60] },
+  yuki: { shot: yukimochi[0], times: Array.from({ length: 25 }, (_, i) => i * 4) },
   motion: { shot: fall('motion', 0.7, 12.5, { t: 0, eye: [-9.6, 0.6, 3.2], at: [-8.6, 0.5, 7.5], lens: 35 }), from: 1, frames: 90, every: 3 }
 }
 

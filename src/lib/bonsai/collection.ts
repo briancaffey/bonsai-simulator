@@ -262,6 +262,7 @@ export class Collection {
   private season: Season = 'spring'
   private next = 0
   private standsBuilt = false
+  private standsWork: Generator<void, void> | null = null
   /** Whether the trees' coarse shapes are cast into the sun's shadow: not while the eye is inside the house. */
   cast = true
   /** The stands' timber and stone, shown with their group. */
@@ -444,7 +445,8 @@ export class Collection {
     const spec = new Specimen(h.assets, this.data(t), this.season, h.blob)
     const p = t.plan
     const s = t.scale
-    if (p.wire) { wire(spec) }
+    // Wire is only seen on a full tree: one drawn only cheaply is not grown twice for it.
+    if (p.wire && !p.cheapOnly) { wire(spec) }
     spec.group.scale.setScalar(s)
     spec.setFace(t.face, false)
     const pos = t.seat.clone()
@@ -575,27 +577,33 @@ export class Collection {
   private dirty (t: Item) { const b = this.batches.get(t.plan.batch); if (b) { b.dirty = true } }
   private dirtyShade (t: Item) { const b = this.batches.get(t.plan.batch); if (b) { b.shadeDirty = true } }
 
-  /** The stands, the nursery and the small things: built once. */
-  private buildStands () {
-    this.standsBuilt = true
+  /** The stands, the nursery and the small things: built once, a piece at a time (`update` runs it a few ms a frame). */
+  private * standSteps (): Generator<void, void> {
     const kit = this.host.kit
     const r = makeRng(kit.seed + 4400)
     const wood = this.disposable(new MeshStandardMaterial({ map: kit.woods.cedar.map, normalMap: kit.woods.cedar.normalMap, normalScale: new Vector2(1.3, 1.3), color: '#a29b8e', roughness: 0.92 }))
     const stone = this.disposable(new MeshStandardMaterial({ color: '#a9a69e', roughness: 0.95, map: kit.speckle.map, normalMap: kit.speckle.normalMap, normalScale: new Vector2(1.2, 1.2) }))
     weathered(wood); weathered(stone)
     this.standMats = { wood, stone }
+    yield
     const west: { wood: Part[], stone: Part[] } = { wood: [], stone: [] }
     const yard: { wood: Part[], stone: Part[] } = { wood: [], stone: [] }
     const add = (to: { wood: Part[], stone: Part[] }, s: { wood: Part[], stone?: Part[] }) => { to.wood.push(...s.wood); to.stone.push(...(s.stone ?? [])) }
     const hs = shohinStand(r, at(SHOHIN.x, 0, SHOHIN.z))
     add(west, hs)
+    yield
     add(west, monkeyPole(r, POLE.x, POLE.z, POLE.top))
+    yield
     add(west, tallStand(r, CASCADE.x, CASCADE.z, CASCADE.top, 0.3))
+    yield
     const ra = plankRun(r, RUN_A.x0, RUN_A.x1, RUN_A.z, RUN_A.high)
+    yield
     const rb = plankRun(r, RUN_B.x0, RUN_B.x1, RUN_B.z, RUN_B.high)
     add(yard, ra); add(yard, rb)
+    yield
     const box = growBox(r, BOX.x, BOX.z, BOX.w, BOX.d, BOX.h, 0.04)
     add(yard, box)
+    yield
     const mesh = (parts: Part[], mat: Material, info: string, batch: BatchId) => {
       if (!parts.length) { return }
       const m = new Mesh(this.disposable(merge(parts)), mat)
@@ -611,9 +619,13 @@ export class Collection {
     const westWood = named([['hinadan', hs.wood], ['sarubo', west.wood.slice(hs.wood.length, hs.wood.length + 7)], ['kengaidai', west.wood.slice(hs.wood.length + 7)]])
     const wm = mesh(westWood.parts, wood, 'hinadan', 'west')
     if (wm) { wm.geometry.userData.infoRanges = westWood.ranges }
+    yield
     mesh(west.stone, stone, 'sarubo', 'west')
+    yield
     mesh(yard.wood, wood, 'naeba', 'nursery')
+    yield
     mesh(yard.stone, stone, 'naeba', 'nursery')
+    yield
     // The small things go into the cheap meshes of their group, always drawn.
     const west0 = this.batches.get('west') as Batch
     const nursery = this.batches.get('nursery') as Batch
@@ -623,9 +635,12 @@ export class Collection {
     west0.decor.add(paper, at(TT.x, TT.top + 0.002, TT.z, 0.2), new Color('#ffffff'), 'shinbun'); paper.dispose()
     const wip = this.items.find(t => t.plan.id === 'potting') as Item
     put(west0, rootMass(r, 0.24 * wip.scale, 0.18 * wip.scale, 0.11 * wip.scale), at(TT.x, TT.top + 0.006, TT.z, 0.5))
+    yield
     // The veranda's edge: a moss ball, and grass in a shallow pot.
     put(west0, mossBall(91), at(7.85, BOARDS, 6.58, 0))
+    yield
     put(west0, accentPlant(r), at(8.45, BOARDS, 6.55, 0))
+    yield
     // The nursery's pots, a tray of cuttings, the box's soil.
     for (const t of this.items) {
       const k = t.plan.pot
@@ -636,8 +651,11 @@ export class Collection {
       const soil = potSoil(rr * 0.94)
       nursery.decor.add(soil, at(t.seat.x, t.seat.y + hh * 0.95, t.seat.z), new Color('#5a4232'), 'ikuseibachi'); soil.dispose()
     }
+    yield
     put(nursery, box.bits, new Matrix4())
+    yield
     put(nursery, cuttingsTray(r, 1.2, 0.75), at(RUN_B.x1 - 1.0, GY + 0.475 + 0.05, RUN_B.z, 0.05))
+    yield
     // Two more trays of rooted cuttings on the ground at the end of the planks.
     put(nursery, cuttingsTray(r, 1.2, 0.75), at(RUN_B.x1 + 0.3, GY, RUN_B.z - 0.1, 0.3))
   }
@@ -725,14 +743,14 @@ export class Collection {
    * outdoors, which count against `FULL_NEAR`.
    */
   update (eye: Vector3, shown: readonly ZoneId[], aloft: boolean, near: number, ahead?: Vector3) {
-    if (!this.standsBuilt) { this.buildStands() }
     const t0 = performance.now()
-    // The cheap trees, one or two a frame, until all are built; then a season's leaves the same way.
-    while (this.next < this.items.length && performance.now() - t0 < 6) {
-      const t = this.items[this.next++] as Item
-      this.cheap(t)
-    }
-    if (this.next >= this.items.length) {
+    // The stands first, a few ms a frame; then the cheap trees, one a frame (each is 8 to 25 ms of growing), until all
+    // are built; then a season's leaves, a few a frame.
+    if (!this.standsBuilt) {
+      const work = this.standsWork ??= this.standSteps()
+      while (performance.now() - t0 < 4) { if (work.next().done) { this.standsBuilt = true; this.standsWork = null; break } }
+    } else if (this.next < this.items.length) { this.cheap(this.items[this.next++] as Item) }
+    if (this.standsBuilt && this.next >= this.items.length) {
       for (const t of this.items) {
         if (performance.now() - t0 > 4) { break }
         if (t.stale) { this.reLeaf(t) }

@@ -779,6 +779,13 @@ function press (k: keyof typeof held, on: boolean) {
   game?.setMove((held.up ? 1 : 0) - (held.down ? 1 : 0), (held.right ? 1 : 0) - (held.left ? 1 : 0))
 }
 const walkKey: Record<string, keyof typeof held> = { w: 'up', arrowup: 'up', s: 'down', arrowdown: 'down', a: 'left', arrowleft: 'left', d: 'right', arrowright: 'right' }
+// Looking: I, J, K and L turn the head up, left, down and right, read where they sit on the keyboard, whatever its layout.
+const looking = { up: false, down: false, left: false, right: false }
+function lookPress (k: keyof typeof looking, on: boolean) {
+  looking[k] = on
+  game?.setLook((looking.left ? 1 : 0) - (looking.right ? 1 : 0), (looking.up ? 1 : 0) - (looking.down ? 1 : 0))
+}
+const lookKey: Record<string, keyof typeof looking> = { KeyI: 'up', KeyK: 'down', KeyJ: 'left', KeyL: 'right' }
 
 const rows = computed(() => ordered.value.filter(t => scope.value === 'all' || t.where === 'table').map(t => ({ t, o: outlooks.value[t.id] })))
 const troubled = computed(() => rows.value.filter(r => r.o && r.o.seasons.some(v => v !== 'ok')).length)
@@ -1123,6 +1130,8 @@ function onKeyUp (e: KeyboardEvent) {
   const k = e.key.toLowerCase()
   const dir = walkKey[k]
   if (dir && held[dir]) { press(dir, false) }
+  const way = lookKey[e.code]
+  if (way && looking[way]) { lookPress(way, false) }
   if (k === 'n' && bareKey) {
     if (performance.now() - bareKey > 350 && s.value) { game?.setBare(!s.value.bare) }
     bareKey = 0
@@ -1178,6 +1187,8 @@ function onKey (e: KeyboardEvent) {
   if (k === 'v') { game.setWalk(!s.value.walk); e.preventDefault(); return }
   if (k === 'g') { aerial(); e.preventDefault(); return }
   if (s.value.walk && walkKey[k]) { press(walkKey[k], true); e.preventDefault(); return }
+  const look = s.value.walk ? lookKey[e.code] : undefined
+  if (look) { lookPress(look, true); e.preventDefault(); return }
   if (k === 'c' && s.value.walk) { game.setKneel(!s.value.kneel); e.preventDefault(); return }
   // The house: on foot, E slides the screen in front of you.
   // Spots: and picks up or sets down a tree, which comes first.
@@ -1242,7 +1253,7 @@ watch(lang, () => { toast.value = '' })
 // The book on the table opens the guide.
 watch(() => s.value?.guide, (n, old) => { if (n !== undefined && old !== undefined && n > old) { menu.value = 'guide' } })
 watch(() => s.value?.about, (k) => { if (k) { asking.value = false } })
-watch(() => s.value?.walk, (on) => { if (!on) { held.up = held.down = held.left = held.right = false } else { menu.value = ''; branchView.value = false } })
+watch(() => s.value?.walk, (on) => { if (!on) { held.up = held.down = held.left = held.right = false; looking.up = looking.down = looking.left = looking.right = false } else { menu.value = ''; branchView.value = false } })
 
 onMounted(() => {
   const el = frame.value

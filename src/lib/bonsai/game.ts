@@ -215,6 +215,15 @@ const KNEEL_PACE = 1.1
 /** Seconds the pace takes to come up from a standstill, and to die away again. */
 const EASE_IN = 0.15
 const EASE_OUT = 0.12
+/** Turning the head from the keys, in radians a second: round (90 degrees), and up and down (60). */
+const TURN_RATE = Math.PI / 2
+const NOD_RATE = Math.PI / 3
+/** Seconds the turning takes to come up to its rate, and to stop: a tap nudges, a hold sweeps. */
+const TURN_IN = 0.12
+const TURN_OUT = 0.1
+/** How far the head tips down and up, the same from the keys as from a drag. */
+const PITCH_MIN = -1.2
+const PITCH_MAX = 1.1
 /** Distance covered by one step, standing and on the knees. */
 const STRIDE = 1.3
 const KNEEL_STRIDE = 0.55
@@ -324,6 +333,8 @@ export class BonsaiGame {
   private feet = { x: 0.2, z: 2.9, yaw: 0, pitch: -0.12, fwd: 0, side: 0, y: FLOOR, eye: EYE, vx: 0, vz: 0 }
   /** Which way the feet were last turned to get round something: -1, 0 or 1. */
   private steer = 0
+  /** The head turned from the keys: which way (-1, 0 or 1, left and up positive), and how fast now, in radians a second. */
+  private head = { yaw: 0, pitch: 0, vy: 0, vp: 0 }
   /** The hand is empty: the tool in use lies in the roll and nothing can be cut. */
   private empty = false
   private looking: { x: number, y: number } | null = null
@@ -2397,7 +2408,7 @@ export class BonsaiGame {
     }
     if (this.looking) {
       this.feet.yaw -= (ev.clientX - this.looking.x) * 0.0042
-      this.feet.pitch = clamp(this.feet.pitch - (ev.clientY - this.looking.y) * 0.0036, -1.2, 1.1)
+      this.feet.pitch = clamp(this.feet.pitch - (ev.clientY - this.looking.y) * 0.0036, PITCH_MIN, PITCH_MAX)
       this.looking = { x: ev.clientX, y: ev.clientY }
       return
     }
@@ -2661,6 +2672,7 @@ export class BonsaiGame {
       const d = this.camera.getWorldDirection(new Vector3())
       f.yaw = Math.atan2(-d.x, -d.z); f.pitch = clamp(Math.asin(clamp(d.y, -1, 1)), -0.6, 0.4)
       f.fwd = f.side = 0; f.vx = f.vz = 0
+      this.head = { yaw: 0, pitch: 0, vy: 0, vp: 0 }
       // Up from the table one starts on the knees, at the height the table was being looked at from,
       // and the eye eases from where the camera was.
       f.y = floorAt(f.x, f.z)?.y ?? FLOOR
@@ -2688,6 +2700,26 @@ export class BonsaiGame {
 
   /** Which way the walker is being told to go: -1, 0 or 1 on each axis. */
   setMove (fwd: number, side: number) { this.feet.fwd = fwd; this.feet.side = side }
+
+  /** Which way the walker is being told to look: -1, 0 or 1, to the left and up. */
+  setLook (yaw: number, pitch: number) { this.head.yaw = yaw; this.head.pitch = pitch }
+
+  /** Turn the head at an even rate while a key is held, easing to it and away from it. */
+  private turnHead (dt: number) {
+    const h = this.head; const f = this.feet
+    const ease = (v: number, want: number, full: number) => {
+      const most = full / (want ? TURN_IN : TURN_OUT) * dt
+      const goal = want * full
+      return Math.abs(goal - v) <= most ? goal : v + Math.sign(goal - v) * most
+    }
+    h.vy = ease(h.vy, h.yaw, TURN_RATE)
+    h.vp = ease(h.vp, h.pitch, NOD_RATE)
+    f.yaw += h.vy * dt
+    const pitch = clamp(f.pitch + h.vp * dt, PITCH_MIN, PITCH_MAX)
+    // At the end of its travel the head stops there, rather than easing back from beyond it.
+    if (pitch !== f.pitch + h.vp * dt) { h.vp = 0 }
+    f.pitch = pitch
+  }
 
   /** Whether a person standing on a floor at height `from` can stand at a point: the plan of the house says. */
   private clear (x: number, z: number, from: number): boolean {
@@ -3048,6 +3080,7 @@ export class BonsaiGame {
   private stepWalk (dt: number) {
     const f = this.feet
     const kneel = this.state.kneel
+    this.turnHead(dt)
     const under = floorAt(f.x, f.z)
     // A little quicker out of doors than in the rooms, on the verandas and over the earth floors.
     const zone = zoneAt(f.x, f.z, this.house.here)

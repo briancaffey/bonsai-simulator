@@ -603,3 +603,72 @@ test('in at the lattice door, shoes off at the step, through to the kitchen and 
   })
   expect(errors).toEqual([])
 })
+
+type Looking = {
+  feet: { yaw: number, pitch: number }
+  debug: {
+    stand(x: number, z: number, yaw: number, pitch?: number, kneel?: boolean): void
+    eye(): { x: number, y: number, z: number }
+  }
+}
+
+test('I, J, K and L turn the head at an even rate, beside W, A, S and D', async ({ page }) => {
+  test.skip(!!process.env.CI, 'needs a real graphics card')
+  test.setTimeout(120_000)
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.goto('./?notour')
+  const webgl = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl2'))
+  test.skip(!webgl, 'no WebGL here')
+  await expect(page.getByTestId('bonsai-water')).toBeVisible({ timeout: 90_000 })
+  const view = page.viewportSize() ?? { width: 1280, height: 720 }
+  const stand = (x: number, z: number, yaw: number, pitch: number) =>
+    page.evaluate(([x, z, yaw, pitch]) => (window as unknown as { __bonsai: Looking }).__bonsai.debug.stand(x, z, yaw, pitch), [x, z, yaw, pitch] as const)
+  const head = () => page.evaluate(() => { const f = (window as unknown as { __bonsai: Looking }).__bonsai.feet; return { yaw: f.yaw, pitch: f.pitch } })
+  const eye = () => page.evaluate(() => (window as unknown as { __bonsai: Looking }).__bonsai.debug.eye())
+  const deg = (r: number) => r * 180 / Math.PI
+
+  // On open tatami in the bonsai room, facing across it.
+  await stand(-3.6, 3.6, -Math.PI / 2, 0)
+  await page.mouse.move(view.width / 2, view.height / 2)
+  await page.waitForTimeout(200)
+
+  await test.step('L held for half a second turns the head right by about 45 degrees', async () => {
+    const from = await head()
+    await page.keyboard.down('KeyL')
+    await page.waitForTimeout(500)
+    await page.keyboard.up('KeyL')
+    await page.waitForTimeout(300)
+    const turned = deg(from.yaw - (await head()).yaw)
+    // About 90 degrees a second, less the moment it takes to come up to that.
+    expect(turned).toBeGreaterThan(28)
+    expect(turned).toBeLessThan(65)
+  })
+
+  await test.step('I raises the head, and it stops where dragging stops', async () => {
+    const from = await head()
+    await page.keyboard.down('KeyI')
+    await page.waitForTimeout(400)
+    expect((await head()).pitch).toBeGreaterThan(from.pitch + 0.2)
+    await page.waitForTimeout(2000)
+    await page.keyboard.up('KeyI')
+    expect((await head()).pitch).toBeCloseTo(1.1, 3)
+  })
+
+  await test.step('W with J held walks and turns at once', async () => {
+    await stand(-3.6, 3.6, -Math.PI / 2, 0)
+    // The eye follows the feet on the next frame drawn.
+    await page.waitForTimeout(200)
+    const from = await head(); const at = await eye()
+    await page.keyboard.down('KeyW')
+    await page.keyboard.down('KeyJ')
+    await page.waitForTimeout(600)
+    await page.keyboard.up('KeyJ')
+    await page.keyboard.up('KeyW')
+    await page.waitForTimeout(300)
+    const to = await eye()
+    expect(Math.hypot(to.x - at.x, to.z - at.z)).toBeGreaterThan(0.8)
+    expect(deg((await head()).yaw - from.yaw)).toBeGreaterThan(30)
+  })
+  expect(errors).toEqual([])
+})

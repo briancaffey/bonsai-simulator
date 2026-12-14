@@ -47,15 +47,39 @@ const LOW: ReadonlyArray<{ x0: number, x1: number, z0: number, z1: number, eave:
 ]
 /** The rooms inside their walls, and where their walls open: screens to the south and west, windows and a door elsewhere. */
 const WALLS = { x0: -5, x1: 17.53, z0: -5, z1: 5 }
-/** The wing and its lean-tos within their walls (layout.ts FOOTPRINT): shut behind storm shutters until their rooms are built, so dim. */
-const WING_IN: ReadonlyArray<{ x0: number, x1: number, z0: number, z1: number }> = [
-  { x0: 4.94, x1: 15.06, z0: -35.06, z1: -5.06 }, { x0: 15.06, x1: 17.53, z0: -22.5, z1: -5.06 }, { x0: 15.06, x1: 20, z0: -35.06, z1: -22.5 },
-  { x0: -0.06, x1: 4.94, z0: -35.06, z1: -27.5 }, { x0: 3.1, x1: 4.94, z0: -27.5, z1: -6.9 }, { x0: -5, x1: 4.94, z0: -6.9, z1: -5.06 }
+/**
+ * The wing and its lean-tos within their walls (layout.ts FOOTPRINT): shut
+ * behind storm shutters until their rooms are built, so dim. Each box is
+ * inside only under its own roof: below the highest of its planes, each
+ * [y at the origin, rise along x, rise along z], a hand under the roof's
+ * seat and over the rooms' ceilings (wing.ts: the lean-tos' falling 0.3 a
+ * unit from their heads, 5.4 on the wing's walls; the copper pent's 0.1614
+ * from its eaves, 3.765 at z -8.08 and x 1.92, meeting in its valley). The
+ * boxes' sides are the outer walls' faces, so a surface is tested a step
+ * along its normal (`WING_STEP`): an outer face falls outside, a room's own
+ * face of the same wall inside, and no point sits on the line between.
+ */
+type Plane = readonly [number, number, number]
+const lean = (head: number, fall: 1 | -1): Plane => [5.2 + fall * 0.3 * head, -fall * 0.3, 0]
+const PENT_A: Plane = [3.565 + 0.1614 * 8.08, 0, 0.1614]
+const PENT_W: Plane = [3.565 - 0.1614 * 1.92, 0.1614, 0]
+const WING_IN: ReadonlyArray<{ x0: number, x1: number, z0: number, z1: number, roof: readonly Plane[] }> = [
+  { x0: 4.94, x1: 15.06, z0: -35.06, z1: -5.06, roof: [[5.5, 0, 0]] },
+  { x0: 15.06, x1: 17.53, z0: -22.5, z1: -5.06, roof: [lean(15.06, 1)] }, { x0: 15.06, x1: 20, z0: -35.06, z1: -22.5, roof: [lean(15.06, 1)] },
+  { x0: -0.06, x1: 4.94, z0: -35.06, z1: -27.5, roof: [lean(4.94, -1)] },
+  { x0: 3.1, x1: 4.94, z0: -27.5, z1: -6.9, roof: [PENT_W] }, { x0: -5, x1: 4.94, z0: -6.9, z1: -5.06, roof: [PENT_A, PENT_W] }
 ]
+const WING_STEP = 0.05
+/**
+ * And it is inside only as far in as the plaster of the rooms (wing.ts, 0.16
+ * in from an outer wall's face): the reveal of an open window or door, in the
+ * wall's thickness, takes the light of the eaves outside it, not the rooms'.
+ */
+const WING_SKIN = 0.14
 const WEST_SCREENS = 12.5
 const GROUND = -1.35
 
-const inWing = (x: number, z: number) => WING_IN.some(r => x > r.x0 && x < r.x1 && z > r.z0 && z < r.z1)
+const inWing = (x: number, z: number, y = 0) => WING_IN.some(r => x > r.x0 && x < r.x1 && z > r.z0 && z < r.z1 && r.roof.some(([c, gx, gz]) => y < c + gx * x + gz * z))
 /** Whether a point is inside the rooms' walls: the house's, and the wing's. */
 export const indoors = (x: number, z: number) => (x > WALLS.x0 && x < WALLS.x1 && z > WALLS.z0 && z < WALLS.z1) || inWing(x, z)
 
@@ -68,7 +92,7 @@ const band = (tan: number) => 0.5 * tan * tan / (1 + tan * tan)
  * garden, about a half under the eaves, a fifth in the middle of a room.
  */
 export function skyOpen (x: number, y: number, z: number, out = { up: 1, down: 1 }) {
-  if (inWing(x, z) && y < 5.5) { out.up = 0.04; out.down = 0.04; return out }
+  if (inWing(x, z, y)) { out.up = 0.04; out.down = 0.04; return out }
   if (indoors(x, z) && y < CEIL) {
     // Inside: the sky seen through each opening, up to the lintel or the eave beyond it, whichever is lower.
     const through = (d: number, dEave: number) => Math.max(0, Math.min((BEAM - y) / Math.max(d, 1e-3), (PENT.eave - y) / Math.max(dEave, 1e-3)))
@@ -121,8 +145,12 @@ const f = (v: number) => v.toFixed(3)
 /** The same in GLSL, for the shader chunks. */
 const SKY_GLSL = /* glsl */`
 float skyBand (float t) { return 0.5 * t * t / (1.0 + t * t); }
-vec2 skyOpen (vec3 p) {
-  if (p.y < 5.5 && (${WING_IN.map(r => `(p.x > ${f(r.x0)} && p.x < ${f(r.x1)} && p.z > ${f(r.z0)} && p.z < ${f(r.z1)})`).join(' || ')})) { return vec2(0.04); }
+bool wingIn (vec3 q) {
+  return ${WING_IN.map(r => `(q.x > ${f(r.x0)} && q.x < ${f(r.x1)} && q.z > ${f(r.z0)} && q.z < ${f(r.z1)} && (${r.roof.map(([c, gx, gz]) => `q.y < ${f(c)} + ${f(gx)} * q.x + ${f(gz)} * q.z`).join(' || ')}))`).join(' ||\n    ')};
+}
+vec2 skyOpen (vec3 p, vec3 n) {
+  vec3 q = p + n * ${f(WING_STEP)};
+  if (wingIn(q) && wingIn(q + vec3(${f(WING_SKIN)}, 0.0, 0.0)) && wingIn(q - vec3(${f(WING_SKIN)}, 0.0, 0.0)) && wingIn(q + vec3(0.0, 0.0, ${f(WING_SKIN)})) && wingIn(q - vec3(0.0, 0.0, ${f(WING_SKIN)}))) { return vec2(0.04); }
   if (p.x > ${f(WALLS.x0)} && p.x < ${f(WALLS.x1)} && p.z > ${f(WALLS.z0)} && p.z < ${f(WALLS.z1)} && p.y < ${f(CEIL)}) {
     float lint = ${f(BEAM)} - p.y; float pent = ${f(PENT.eave)} - p.y;
     float up = 0.025 + skyBand(max(0.0, min(lint / max(p.x - ${f(WALLS.x0)}, 1e-3), pent / max(p.x - ${f(PENT.x0)}, 1e-3))));
@@ -259,7 +287,7 @@ function install () {
     .replace('IncidentLight directLight;', [
       'IncidentLight directLight;',
       '#ifdef USE_FOG',
-      '  vec2 skyVis = skyOpen( cameraPosition + ( vec4( geometryPosition, 0.0 ) * viewMatrix ).xyz );',
+      '  vec2 skyVis = skyOpen( cameraPosition + ( vec4( geometryPosition, 0.0 ) * viewMatrix ).xyz, ( vec4( geometryNormal, 0.0 ) * viewMatrix ).xyz );',
       '  float skyAmb = mix( skyVis.y, skyVis.x, ( vec4( geometryNormal, 0.0 ) * viewMatrix ).y * 0.5 + 0.5 );',
       '  vec3 kitchenAt = cameraPosition + ( vec4( geometryPosition, 0.0 ) * viewMatrix ).xyz;',
       '  float kitchenNight = kitchenLampOn() * kitchenIn( kitchenAt, ( vec4( geometryNormal, 0.0 ) * viewMatrix ).xyz );',

@@ -356,7 +356,8 @@ export class LookView {
       if (ownerFits) {
         a.owner.traverseVisible((o) => {
           const m = o as Mesh & { isMesh?: boolean, isBatchedMesh?: boolean, isInstancedMesh?: boolean }
-          if (!m.isMesh || m.isBatchedMesh || !solid(m, skip)) { return }
+          // What is drawn only into the sun's shadow (on a layer of its own) is not drawn here.
+          if (!m.isMesh || m.isBatchedMesh || !solid(m, skip) || !(m.layers.mask & 1)) { return }
           const pos = m.geometry.getAttribute('position')
           if (!pos || pos.count === 0) { return }
           if (m.isInstancedMesh) {

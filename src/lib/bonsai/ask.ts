@@ -8,7 +8,8 @@
 //   the run of its index that each named piece occupies: the triangle hit
 //   says which;
 // - an instanced mesh is one kind of thing many times: the instance hit is
-//   the one shown;
+//   the one shown (unless it is a part of a named whole with a body of its
+//   own, as a tree's leaves are of the tree: then the whole);
 // - the forest's single batched draw hands back, for the instance hit, a
 //   stand-in mesh that is never drawn and carries the kind's key.
 //
@@ -98,6 +99,13 @@ export function answerOf (hit: Intersection): Answer | null {
     if (typeof o.userData.info === 'string') { key = o.userData.info; owner = o }
   }
   if (!key || !owner) { return null }
+  // A mesh named as a part of a named whole (a tree's trunk, its leaves; a book's cover) is the whole,
+  // unless the whole is only many alike (stones, tiles), where the one hit is the one shown.
+  const up = owner.parent
+  if (owner === mesh && up && up.userData.info === key) {
+    const same = up.children.filter(c => c.userData.info === key)
+    if (!same.every(c => (c as Mesh & { isInstancedMesh?: boolean }).isInstancedMesh)) { owner = up }
+  }
   const out: Answer = { key, mesh, owner, point }
   if (hit.instanceId !== undefined && (mesh as unknown as { isInstancedMesh?: boolean }).isInstancedMesh) { out.instanceId = hit.instanceId }
   const batchId = (hit as Intersection & { batchId?: number }).batchId

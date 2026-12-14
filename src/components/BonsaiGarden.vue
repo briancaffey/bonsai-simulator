@@ -452,14 +452,25 @@
         <button class="zen__back" :title="L.ui.zenBack" data-testid="bonsai-zen-back" @click="setZen(false)"><span>禅</span>{{ L.ui.zenBack }}</button>
       </template>
 
-      <!-- What the thing the player asked about is. -->
+      <!-- On foot, while ? is held: the middle of the view, which is what will be asked about. -->
+      <i v-if="askHeld" class="reticle" aria-hidden="true" />
+
+      <!-- What the thing the player asked about is: the thing itself, turning, above its words. -->
       <transition name="fade">
-        <div v-if="thing" class="about" data-testid="bonsai-about" @click.self="game?.closeAbout()">
-          <article class="panel about__card">
-            <button class="x about__x" :title="L.ui.close" @click="game?.closeAbout()">✕</button>
-            <span v-if="thing.native" class="about__native">{{ thing.native }}</span>
-            <h3>{{ thing.name }}</h3>
-            <p>{{ thing.text }}</p>
+        <div v-if="thing" class="about" :class="aboutSide" data-testid="bonsai-about" @click.self="game?.closeAbout()">
+          <article ref="aboutCard" class="panel about__card" :class="{ 'about__card--view': hasView }" role="dialog" aria-modal="true" aria-labelledby="bonsai-about-name" tabindex="-1">
+            <div v-if="hasView" class="about__view">
+              <canvas :key="lookSerial" ref="lookCanvas" data-testid="bonsai-about-view" :title="L.ui.lookTip" :aria-label="thing.name" />
+              <button class="about__reset" :title="L.ui.lookReset" :aria-label="L.ui.lookReset" data-testid="bonsai-about-reset" @click="game?.resetLook()">⟲</button>
+            </div>
+            <div class="about__words">
+              <span v-if="thing.native" class="about__native">{{ thing.native }}</span>
+              <h3 id="bonsai-about-name">{{ thing.name }}</h3>
+              <p v-if="reading" class="about__reading" data-testid="bonsai-about-reading">{{ reading }}</p>
+              <p class="about__text">{{ thing.text }}</p>
+              <p v-if="whereText" class="about__where">{{ whereText }}</p>
+            </div>
+            <button class="x about__x" :title="L.ui.close" :aria-label="L.ui.close" data-testid="bonsai-about-close" @click="game?.closeAbout()">✕</button>
           </article>
         </div>
       </transition>
@@ -491,7 +502,7 @@ import type { PerfSnapshot, Budget } from '~/lib/bonsai/perf'
 import type { PlaceId } from '~/lib/bonsai/spots'
 import type { Outlook } from '~/lib/bonsai/care'
 import type { ToolId, TableWood } from '~/lib/bonsai/store'
-import { THINGS, type Thing } from '~/lib/bonsai/things'
+import { THINGS, READINGS, romaji, type Thing } from '~/lib/bonsai/things'
 import { treeCode, parseCode, newSeed } from '~/lib/bonsai/code'
 
 /** `page`: the widget is the whole page, not a figure in an article. */
@@ -754,7 +765,7 @@ function endTour () {
   if (was > 0 && was < lastStep) { game?.present(true) }
 }
 
-/** The entry for whatever was asked about. A tree answers with its species. */
+/** The entry for whatever was asked about. A tree answers with its species. The Japanese name is always shown. */
 const thing = computed<Thing | null>(() => {
   const key = s.value?.about
   if (!key) { return null }
@@ -763,7 +774,45 @@ const thing = computed<Thing | null>(() => {
     const sp = L.value.species[id]
     return sp ? { name: sp.name, native: allSpecies[id].kanji, text: sp.blurb } : null
   }
-  return THINGS[lang.value][key] ?? THINGS.en[key] ?? { name: key, text: '' }
+  const t = THINGS[lang.value][key] ?? THINGS.en[key] ?? { name: key, text: '' }
+  return { ...t, native: t.native ?? THINGS.en[key]?.native ?? (lang.value === 'ja' ? t.name : undefined) }
+})
+/** How the Japanese name is read: kana, and outside Japanese its romaji too. */
+const reading = computed(() => {
+  const kana = s.value?.about ? READINGS[s.value.about] : undefined
+  return kana ? (lang.value === 'ja' ? kana : kana + '\u2002' + romaji(kana)) : ''
+})
+/** Where it is, for a thing asked about in the scene. */
+const whereText = computed(() => {
+  const at = s.value?.aboutAt
+  return at ? fill(L.value.ui.where, { p: L.value.ui.places[at] }) : ''
+})
+/** A card opened by pointing at something shows it; one opened from a menu has words only. */
+const hasView = computed(() => !!s.value?.aboutAt)
+/** Beside the thing, not over it: the card opens on the side of the picture the thing is not on. */
+const aboutSide = computed(() => {
+  const xy = s.value?.aboutXY
+  if (!xy || narrow.value) { return '' }
+  return xy[0] < 0.5 ? 'about--right' : 'about--left'
+})
+const aboutCard = ref<HTMLElement | null>(null)
+const lookCanvas = ref<HTMLCanvasElement | null>(null)
+/** On foot, ? held down: the small ring at the middle of the view shows what will be asked about. */
+const askHeld = ref(false)
+let aboutFrom: HTMLElement | null = null
+// The card's view: opened on the card's canvas once it is in the page, let go when the card closes or changes.
+/** A fresh canvas for each thing: a canvas whose context has been let go cannot be drawn on again. */
+const lookSerial = ref(0)
+watch(() => (s.value?.about ?? '') + '|' + (s.value?.aboutXY?.join(',') ?? ''), () => {
+  const key = s.value?.about
+  game?.closeLook()
+  lookSerial.value++
+  if (!key) { aboutFrom?.focus?.(); aboutFrom = null; return }
+  if (!aboutFrom) { aboutFrom = document.activeElement as HTMLElement | null }
+  nextTick(() => {
+    if (lookCanvas.value && hasView.value) { game?.openLook(lookCanvas.value) }
+    aboutCard.value?.focus({ preventScroll: true })
+  })
 })
 
 function askMode () {
@@ -1128,6 +1177,7 @@ let bareKey = 0
 
 function onKeyUp (e: KeyboardEvent) {
   const k = e.key.toLowerCase()
+  if (askHeld.value && (e.key === '?' || e.key === '/' || e.code === 'Slash')) { askHeld.value = false; game?.askCentre() }
   const dir = walkKey[k]
   if (dir && held[dir]) { press(dir, false) }
   const way = lookKey[e.code]
@@ -1183,6 +1233,11 @@ function onKey (e: KeyboardEvent) {
     // During the tour the keys turn its pages and nothing else.
     if (k === 'arrowright' || k === 'enter' || k === ' ') { if (step.value === lastStep) { endTour() } else { goStep(step.value + 1) } e.preventDefault() } else if (k === 'arrowleft' && step.value > 1) { goStep(step.value - 1); e.preventDefault() }
     return
+  }
+  // What is this? On foot, hold ? and let go to ask about the middle of the view; at the table, ? is the button.
+  if (e.key === '?' || e.key === '/') {
+    if (!e.repeat) { if (s.value.walk) { askHeld.value = true } else { askMode() } }
+    e.preventDefault(); return
   }
   if (k === 'v') { game.setWalk(!s.value.walk); e.preventDefault(); return }
   if (k === 'g') { aerial(); e.preventDefault(); return }
@@ -1616,25 +1671,50 @@ kbd {
 @media (hover: none), (pointer: coarse) { .walk__pad { display: grid; } }
 
 /* What is this? A card of paper over the room. */
-.bonsai--asking .bonsai__stage :deep(canvas) { cursor: help !important; }
+.bonsai--asking .bonsai__stage :deep(canvas) { cursor: default !important; }
+/* Waiting to ask: the cursor says whether what is under it would answer. */
+.bonsai--asking .bonsai__stage :deep(canvas[data-ask]) { cursor: help !important; }
+.reticle {
+  position: absolute; left: 50%; top: 50%; z-index: 5; width: 14px; height: 14px; margin: -7px 0 0 -7px;
+  border: 1px solid rgba(243, 234, 216, 0.75); border-radius: 50%; box-shadow: 0 0 0 1px rgba(20, 14, 8, 0.25); pointer-events: none;
+}
 .about { position: absolute; inset: 0; z-index: 6; display: grid; place-items: center; padding: 16px; background: rgba(8, 6, 4, 0.45); }
+/* Beside the thing: the card on the other half, the picture behind it only a little dimmed. */
+.about--left, .about--right { background: rgba(8, 6, 4, 0.22); padding: 16px 4%; }
+.about--left { justify-items: start; }
+.about--right { justify-items: end; }
 .about__card {
-  position: relative; display: grid; grid-template-columns: 1fr auto; gap: 6px 16px;
-  width: min(400px, 100%); max-height: 100%; overflow: auto; padding: 20px 20px 18px 22px;
+  position: relative; display: flex; flex-direction: column;
+  width: min(400px, 100%); max-height: 100%; overflow: hidden; padding: 0;
   background: #f1e7d3; color: #2b231a; border: 0; border-radius: 4px;
   box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(43, 35, 26, 0.12), inset 0 0 60px rgba(160, 120, 60, 0.12);
   font-family: var(--serif); user-select: text; -webkit-user-select: text;
   -webkit-backdrop-filter: none; backdrop-filter: none;
 }
+.about__card:focus { outline: none; }
+.about__card:focus-visible { outline: 1px solid rgba(43, 35, 26, 0.4); outline-offset: 2px; }
+.about__view { position: relative; flex: none; margin: 10px 10px 0; aspect-ratio: 1; max-height: 46vh; border-radius: 2px; overflow: hidden; background: #ddd0b6; box-shadow: inset 0 0 0 1px rgba(43, 35, 26, 0.1); }
+.about__view canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+.about__view canvas:active { cursor: grabbing; }
+.about__reset {
+  position: absolute; right: 6px; bottom: 6px; width: 26px; height: 26px; border: 0; border-radius: 50%;
+  background: rgba(241, 231, 211, 0.75); color: #2b231a; font-size: 0.9rem; line-height: 26px; opacity: 0.55; cursor: pointer;
+}
+.about__reset:hover, .about__reset:focus-visible { opacity: 1; }
+.about__words { display: grid; grid-template-columns: 1fr auto; gap: 6px 16px; align-content: start; min-height: 0; overflow: auto; padding: 16px 20px 18px 22px; }
+.about__card:not(.about__card--view) .about__words { padding-top: 20px; }
 .about__card h3 { grid-column: 1; align-self: end; font-size: 1.2rem; font-weight: 600; letter-spacing: 0.01em; padding-right: 8px; }
 .about__card p { grid-column: 1; font-size: 0.92rem; line-height: 1.55; }
+.about__card .about__reading { margin-top: -4px; font-size: 0.8rem; letter-spacing: 0.04em; color: rgba(43, 35, 26, 0.62); }
+.about__card .about__where { font-size: 0.8rem; color: rgba(43, 35, 26, 0.62); font-style: italic; }
 .about__native {
-  grid-column: 2; grid-row: 1 / span 2; writing-mode: vertical-rl; align-self: start;
+  grid-column: 2; grid-row: 1 / span 3; writing-mode: vertical-rl; align-self: start;
   padding: 8px 5px; background: var(--seal); color: #f6eedd; border-radius: 3px;
   font-size: 1.25rem; letter-spacing: 0.12em; line-height: 1.2; white-space: nowrap;
 }
-.about__x { position: absolute; top: 4px; left: 6px; font-size: 0.8rem; opacity: 0.45; }
-.about__x:hover { opacity: 1; }
+.about__x { position: absolute; top: 4px; left: 6px; z-index: 1; font-size: 0.8rem; opacity: 0.45; }
+.about__card--view .about__x { top: 14px; left: 14px; width: 24px; height: 24px; border-radius: 50%; background: rgba(241, 231, 211, 0.75); opacity: 0.6; }
+.about__x:hover, .about__x:focus-visible { opacity: 1; }
 
 /* Below about 1360 px the bar keeps its drawings and drops its words. */
 .bonsai--compact { font-size: 12px; }

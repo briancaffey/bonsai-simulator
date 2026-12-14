@@ -1,0 +1,193 @@
+// "What is this?": which thing a ray falls on, and what that thing is called.
+//
+// A thing is named by the key of its entry in things.ts, carried in
+// `userData.info` on a mesh or on any group above it. Three kinds of
+// geometry hold more than one thing and answer for each:
+//
+// - a merged geometry (roomFabric.ts) keeps, in `geometry.userData.infoRanges`,
+//   the run of its index that each named piece occupies: the triangle hit
+//   says which;
+// - an instanced mesh is one kind of thing many times: the instance hit is
+//   the one shown;
+// - the forest's single batched draw hands back, for the instance hit, a
+//   stand-in mesh that is never drawn and carries the kind's key.
+//
+// Nothing here imports Vue.
+
+import type { BufferGeometry, Intersection, Material, Mesh, Object3D, Scene } from 'three'
+import { Sphere, Vector3 } from 'three'
+import { zoneAt } from './plan'
+import { CEIL } from './room'
+
+/** A run of a merged geometry's index that belongs to one named piece. */
+export interface InfoRange { start: number, count: number, info: string }
+
+/** What a question found: the key, the mesh hit, the node that carries the name, and which part of the mesh is meant. */
+export interface Answer {
+  key: string
+  mesh: Mesh
+  owner: Object3D
+  point: Vector3
+  /** The instance of an instanced mesh. */
+  instanceId?: number
+  /** The instance of a batched mesh (the forest), and the batch it is in. */
+  batchId?: number
+  batch?: Mesh
+  /** The run of a merged geometry that is the named piece. */
+  range?: InfoRange
+}
+
+/** The runs a merged geometry keeps, if any. */
+export const rangesOf = (geo: BufferGeometry | undefined): InfoRange[] | undefined => geo?.userData?.infoRanges as InfoRange[] | undefined
+
+/** The run of a merged geometry a triangle belongs to. */
+export function rangeAt (ranges: InfoRange[], face: number): InfoRange | undefined {
+  const i = face * 3
+  let lo = 0; let hi = ranges.length - 1
+  while (lo <= hi) {
+    const m = (lo + hi) >> 1
+    const r = ranges[m] as InfoRange
+    if (i < r.start) { hi = m - 1 } else if (i >= r.start + r.count) { lo = m + 1 } else { return r }
+  }
+  return undefined
+}
+
+/** Whether a mesh is drawn as a thing: not shade, a shaft of light, dust, an unseen shadow sheet, nor anything hidden or left out. */
+export function solid (o: Object3D, skip: ReadonlySet<Object3D>): boolean {
+  const m = o as Mesh & { isPoints?: boolean }
+  const mat = (Array.isArray(m.material) ? m.material[0] : m.material) as (Material & { colorWrite?: boolean }) | undefined
+  if (!m.visible || !mat || mat.colorWrite === false || (mat.transparent && !mat.depthWrite) || m.isPoints) { return false }
+  for (let p: Object3D | null = o; p; p = p.parent) { if (!p.visible || skip.has(p)) { return false } }
+  return true
+}
+
+/** Water is seen through to what swims in it. */
+const THROUGH: Record<string, string[]> = { ike: ['koi'] }
+
+/** The nearest named thing along the hits, looking through nameless helpers; null if nothing has a name. */
+export function answer (hits: Intersection[], skip: ReadonlySet<Object3D>): Answer | null {
+  let first: Answer | null = null
+  for (const hit of hits) {
+    const mesh = hit.object as Mesh
+    if (!solid(mesh, skip)) { continue }
+    const a = answerOf(hit)
+    if (!a) { continue }
+    if (!first) {
+      first = a
+      if (!THROUGH[a.key]) { return a }
+      continue
+    }
+    // Under the water: a fish answers before the water does; anything else, the water.
+    return THROUGH[first.key]?.includes(a.key) ? a : first
+  }
+  return first
+}
+
+/** What one hit is, or null if neither it nor anything it belongs to has a name. */
+export function answerOf (hit: Intersection): Answer | null {
+  const mesh = hit.object as Mesh
+  const point = hit.point.clone()
+  const ranges = rangesOf(mesh.geometry)
+  if (ranges && typeof hit.faceIndex === 'number') {
+    const r = rangeAt(ranges, hit.faceIndex)
+    if (r) { return { key: r.info, mesh, owner: mesh, point, range: r } }
+  }
+  let key: string | null = null
+  let owner: Object3D | null = null
+  for (let o: Object3D | null = mesh; o && !key; o = o.parent) {
+    if (typeof o.userData.info === 'string') { key = o.userData.info; owner = o }
+  }
+  if (!key || !owner) { return null }
+  const out: Answer = { key, mesh, owner, point }
+  if (hit.instanceId !== undefined && (mesh as unknown as { isInstancedMesh?: boolean }).isInstancedMesh) { out.instanceId = hit.instanceId }
+  const batchId = (hit as Intersection & { batchId?: number }).batchId
+  if (batchId !== undefined) {
+    // The forest's stand-in hangs from the batch it speaks for.
+    const b = (mesh as unknown as { isBatchedMesh?: boolean }).isBatchedMesh ? mesh : mesh.parent as Mesh | null
+    if (b && (b as unknown as { isBatchedMesh?: boolean }).isBatchedMesh) { out.batchId = batchId; out.batch = b }
+  }
+  return out
+}
+
+// ---------------------------------------------------------------- where
+
+/** The places a thing can be, for the card's second line. */
+export type Where = 'zashiki' | 'chanoma' | 'genkan' | 'daidokoro' | 'north' | 'south' | 'west' | 'roof' | 'valley'
+
+/** Which place a point is in: a room, a garden, the approach, the roof, or the valley beyond. */
+export function whereIs (p: Vector3): Where {
+  const z = zoneAt(p.x, p.z, 'valley' as never) as unknown as Where
+  if (z === 'valley' || Math.hypot(p.x - 6, p.z) > 46) { return 'valley' }
+  // Above the ceilings, under the roofs' drip lines, it is the roof.
+  if (p.y > CEIL + 0.3 && p.x > -7.4 && p.x < 19.9 && p.z > -7.4 && p.z < 7.4 && (z === 'zashiki' || z === 'chanoma' || z === 'genkan' || z === 'daidokoro')) { return 'roof' }
+  return z
+}
+
+// ---------------------------------------------------------------- the audit
+
+/** One mesh, or one run of a merged mesh, and what it answers to. */
+export interface AuditRow { id: number, hint: string, name: string, path: string, where: Where, key: string | null, tris: number, kind: 'mesh' | 'instanced' | 'batched' | 'range' }
+
+const pathOf = (o: Object3D): string => {
+  const names: string[] = []
+  for (let p: Object3D | null = o; p && p.parent; p = p.parent) { names.unshift(p.name || p.type) }
+  return names.join('/')
+}
+
+const _s = new Sphere(); const _c = new Vector3()
+
+/**
+ * Every visible mesh in the scene and what asking about it would say. A
+ * merged mesh is listed by its runs, and a gap between runs as nameless.
+ * Instanced and batched meshes answer per kind, so they are listed once.
+ */
+export function audit (scene: Scene, skip: ReadonlySet<Object3D>): AuditRow[] {
+  const rows: AuditRow[] = []
+  scene.updateMatrixWorld()
+  scene.traverseVisible((o) => {
+    const m = o as Mesh & { isMesh?: boolean, isInstancedMesh?: boolean, isBatchedMesh?: boolean, count?: number }
+    if (!m.isMesh || !solid(m, skip)) { return }
+    const geo = m.geometry
+    const pos = geo.getAttribute('position')
+    if (!pos || pos.count === 0) { return }
+    // Something that never answers a ray (the rings, helpers) is not asked about.
+    if (m.raycast.toString().length < 20) { return }
+    const tris = Math.round((geo.index ? geo.index.count : pos.count) / 3)
+    // Where it is: the middle of its instances, for an instanced mesh; of its geometry otherwise.
+    const own = (m as unknown as { boundingSphere: Sphere | null, computeBoundingSphere?: () => void })
+    if ((m.isInstancedMesh || m.isBatchedMesh) && own.computeBoundingSphere) {
+      if (!own.boundingSphere) { own.computeBoundingSphere() }
+      _s.copy(own.boundingSphere as Sphere).applyMatrix4(m.matrixWorld)
+    } else {
+      if (!geo.boundingSphere) { geo.computeBoundingSphere() }
+      _s.copy(geo.boundingSphere as Sphere).applyMatrix4(m.matrixWorld)
+    }
+    const where = whereIs(_c.copy(_s.center))
+    const mat = (Array.isArray(m.material) ? m.material[0] : m.material) as Material & { color?: { getHexString: () => string } }
+    const hint = `${geo.type} ${mat.type}${mat.color ? ' #' + mat.color.getHexString() : ''} at ${_s.center.x.toFixed(1)},${_s.center.y.toFixed(1)},${_s.center.z.toFixed(1)} r ${_s.radius.toFixed(1)}`
+    const kind = m.isBatchedMesh ? 'batched' : m.isInstancedMesh ? 'instanced' : 'mesh'
+    let key: string | null = null
+    for (let p: Object3D | null = m; p && !key; p = p.parent) { if (typeof p.userData.info === 'string') { key = p.userData.info } }
+    if (m.isBatchedMesh) {
+      // The forest: its stand-ins say what each kind is.
+      const kinds = m.children.filter(c => typeof c.userData.info === 'string').map(c => c.userData.info as string)
+      for (const k of new Set(kinds)) { rows.push({ id: m.id, hint, name: m.name, path: pathOf(m), where, key: k, tris, kind }) }
+      if (!kinds.length) { rows.push({ id: m.id, hint, name: m.name, path: pathOf(m), where, key, tris, kind }) }
+      return
+    }
+    const ranges = rangesOf(geo)
+    if (ranges && geo.index) {
+      let at = 0
+      const n = geo.index.count
+      for (const r of ranges) {
+        if (r.start > at) { rows.push({ id: m.id, hint, name: m.name, path: pathOf(m) + ` [${at}..${r.start})`, where, key, tris: (r.start - at) / 3, kind: 'range' }) }
+        rows.push({ id: m.id, hint, name: m.name, path: pathOf(m) + ` [${r.start}..${r.start + r.count})`, where, key: r.info, tris: r.count / 3, kind: 'range' })
+        at = r.start + r.count
+      }
+      if (at < n) { rows.push({ id: m.id, hint, name: m.name, path: pathOf(m) + ` [${at}..${n})`, where, key, tris: (n - at) / 3, kind: 'range' }) }
+      return
+    }
+    rows.push({ id: m.id, hint, name: m.name, path: pathOf(m), where, key, tris, kind })
+  })
+  return rows
+}

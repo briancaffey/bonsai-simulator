@@ -118,11 +118,11 @@ export type Where = 'zashiki' | 'chanoma' | 'genkan' | 'daidokoro' | 'north' | '
 const ROOMS = new Set<Where>(['zashiki', 'chanoma', 'genkan', 'daidokoro'])
 /**
  * The house's own fabric, and the verandas' (posts, rails, sills, boards,
- * eaves, gutters, walls, foundation stones, the doors and windows in the
+ * ceilings, eaves, gutters, walls, foundation stones, the doors and windows in the
  * outer wall): out under the eaves it belongs to the room it stands against,
  * not to the garden or the approach it stands in.
  */
-const FABRIC = new Set(['engawa', 'hashira', 'kamoi', 'shikii', 'nageshi', 'beams', 'hisashi', 'soseki', 'plaster', 'shitamiita', 'doban', 'toi', 'tatedoi', 'kusaritoi', 'shoji', 'fusuma', 'hikido', 'itado', 'koshido', 'mado', 'katteguchi', 'kutsunugi'])
+const FABRIC = new Set(['engawa', 'tenjo', 'hashira', 'kamoi', 'shikii', 'nageshi', 'beams', 'hisashi', 'soseki', 'plaster', 'shitamiita', 'doban', 'toi', 'tatedoi', 'kusaritoi', 'shoji', 'fusuma', 'hikido', 'itado', 'koshido', 'mado', 'katteguchi', 'kutsunugi'])
 /** The house's roof tiles, wherever over the eaves they are hit. */
 const ROOFING = new Set(['kawara', 'munagawara', 'onigawara', 'kemuridashi'])
 
@@ -134,9 +134,10 @@ const ROOFING = new Set(['kawara', 'munagawara', 'onigawara', 'kemuridashi'])
 export function whereIs (p: Vector3, key?: string): Where {
   const z = zoneAt(p.x, p.z, 'valley' as never) as unknown as Where
   if (Math.hypot(p.x - 6, p.z) > 46) { return 'valley' }
-  // Under the roofs' drip lines; the eaves' own edges and gutters reach a little past them.
+  // Under the roofs' drip lines; the eaves' own edges and gutters reach a little past them
+  // (the gutter round the bonsai room's lower roofs hangs out to 8.35 m, its outer lip past that).
   const eaves = p.x > -7.4 && p.x < 19.9 && p.z > -7.4 && p.z < 7.4
-  const edge = p.x > -8.2 && p.x < 20.5 && p.z > -8.2 && p.z < 8.2
+  const edge = p.x > -8.6 && p.x < 20.5 && p.z > -8.6 && p.z < 8.6
   if (edge && key && ROOFING.has(key)) { return 'roof' }
   if (edge && key && FABRIC.has(key) && !ROOMS.has(z)) {
     // The room it stands against: the nearest point inside the house's walls.

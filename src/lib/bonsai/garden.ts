@@ -12,8 +12,9 @@ import {
 import { makeRng, rand, lerp, smooth, noise3 } from './rng'
 import { lump, smoothNormals } from './pot'
 import type { Season } from './species'
-import { weathered, addRainWater } from './precip'
-import { skyTexture, mossSurface, gritSurface, stoneSurface, bambooSurface, bambooLeafTexture, earthWallSurface, hedgeSurface, dropTexture, type Surface } from './textures'
+import { weathered, addRainWater, OUTSIDE } from './precip'
+import { surface } from './surfaces'
+import { skyTexture, mossSurface, gritSurface, stoneSurface, bambooSurface, bambooLeafTexture, hedgeSurface, dropTexture, type Surface } from './textures'
 
 export interface Garden {
   group: Group
@@ -298,8 +299,8 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
   const grey = (lo: number, hi: number, warm = 0) => { const v = rand(r, lo, hi); return col.setRGB(v + warm, v + warm * 0.5, v) }
 
   const moss = mossSurface(seed + 1); const grit = gritSurface(seed + 2); const stone = stoneSurface(seed + 3); const cane = bambooSurface(seed + 4)
-  const plaster = earthWallSurface(seed + 7); const hedge = hedgeSurface(seed + 8)
-  for (const x of [moss, grit, stone, cane, plaster, hedge]) { keep(x.map); keep(x.normalMap) }
+  const hedge = hedgeSurface(seed + 8)
+  for (const x of [moss, grit, stone, cane, hedge]) { keep(x.map); keep(x.normalMap) }
 
   // ------------------------------------------------------------ far distance
   // A painted backdrop and bare ground, until the valley itself has been
@@ -577,7 +578,12 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
   // A tsuiji-bei: rammed earth plastered ochre, on a footing of fieldstones,
   // between timber posts, under a coping of grey tiles.
   const wall = group('gardenwall')
-  const plasterMat = std(plaster, [1, 1], 0.1, { color: '#e2dccb' })
+  // The plaster from the shelf of surfaces: earth and straw at its real scale (UVs in world units below),
+  // splashed and damp above the footing, streaked from the coping, wet with the rain.
+  const plasterMat = surface('tsuchikabe', { seed: seed + 7, age: 0.6, frame: { foot: GY, top: GY + 2.52 }, skyFill: true, wet: OUTSIDE.uWet })
+  plasterMat.userData.sky = 0.1
+  plasterMat.userData.ownWet = true
+  lit.push(plasterMat)
   const timber = std(stone, [1, 3], 0.05, { color: '#8a684a', roughness: 0.85 })
   const tileMat = std(stone, [3, 3], 0.1, { color: '#7c8286', roughness: 0.55, metalness: 0.15 })
   const footing = std(stone, [4, 1], 0.05, { color: '#6f6c62' })
@@ -614,7 +620,7 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
     const face = add(new PlaneGeometry(L, PLATE - FOOT + 0.1), plasterMat, 0, (PLATE + FOOT) / 2, L / 2, part)
     face.rotation.y = Math.PI / 2
     const fu = face.geometry.getAttribute('uv')
-    for (let i = 0; i < fu.count; i++) { fu.setX(i, fu.getX(i) * L / 5.5) }
+    for (let i = 0; i < fu.count; i++) { fu.setXY(i, fu.getX(i) * L, fu.getY(i) * (PLATE - FOOT + 0.1)) }
     if (back) {
       // Seen from the other side too: plaster on the back, under the coping.
       const rear = add(face.geometry.clone(), plasterMat, -0.52, (PLATE + FOOT) / 2, L / 2, part)
@@ -811,7 +817,7 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
   let sunNow = 1
 
   // Everything out here gets wet in the rain and takes snow on what faces up.
-  for (const m of lit) { weathered(m) }
+  for (const m of lit) { if (!m.userData.ownWet) { weathered(m) } }
   addRainWater(BASIN.x + DX, GY + mossAt(BASIN.x, BASIN.z) * 0.5 + 0.42, BASIN.z, 0.33)
   let raining = 0
 

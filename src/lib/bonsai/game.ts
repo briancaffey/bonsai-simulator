@@ -8,6 +8,7 @@ import {
 } from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
+import { attachShelf, detachShelf } from './surfaces'
 import { makeRng, rand, clamp, lerp, smooth as smoothstep } from './rng'
 import { SPECIES, barkOf, type SpeciesId, type StyleId, type Season } from './species'
 import { subtree, type TNode } from './tree'
@@ -393,6 +394,7 @@ export class BonsaiGame {
     container.appendChild(renderer.domElement)
     renderer.domElement.style.display = 'block'
     renderer.domElement.style.touchAction = 'none'
+    attachShelf(renderer)
 
     this.scene.background = new Color('#14110d')
     this.pmrem = new PMREMGenerator(renderer)
@@ -1389,6 +1391,7 @@ export class BonsaiGame {
     this.marker.geometry.dispose(); (this.marker.material as Material).dispose()
     this.env?.dispose()
     this.pmrem.dispose()
+    detachShelf()
     this.renderer.dispose()
     el.remove()
   }

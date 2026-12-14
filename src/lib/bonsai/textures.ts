@@ -742,34 +742,6 @@ export function gritSurface (seed: number): Surface {
   return { map: tex(p.c), normalMap: tex(normalFromHeight(p.height, W, W, 2.6), { srgb: false }), roughness: 1 }
 }
 
-/**
- * The plaster of an earthen garden wall, from the coping (top of the tile)
- * down to the footing: ochre clay patched and rain-streaked, damp and green
- * toward the ground. Repeats along the wall only.
- */
-export function earthWallSurface (seed: number): Surface {
-  const a = hex('#ddd0ae'); const b = hex('#c9b68c'); const pale = hex('#ece5cf'); const damp = hex('#8a8062'); const alga = hex('#6f7a52'); const soot = hex('#5c5443')
-  const W = 512; const H = 256
-  const p = paint(W, H, (u, v) => {
-    const blotch = pfbm2(u * 5, v * 3, 5, 3, 4, seed)
-    const grit = pfbm2(u * 90, v * 45, 90, 45, 2, seed + 3)
-    const strata = pfbm2(u * 2, v * 22, 2, 22, 2, seed + 5)
-    const run = smooth(0.5, 0.78, pfbm2(u * 70, v * 2, 70, 2, 3, seed + 7)) * smooth(0.8, 0.0, v)
-    const w = pworley2(u * 7 + 0.3 * blotch, v * 4, 7, 4, seed + 9)
-    const crack = smooth(0.012, 0.0, w.f2 - w.f1) * smooth(0.6, 0.72, pfbm2(u * 3, v * 2, 3, 2, 2, seed + 11))
-    const foot = smooth(0.6, 1.0, v + 0.2 * (blotch - 0.5))
-    let c = mix(a, b, clamp(blotch * 0.8 + strata * 0.3))
-    c = mix(c, pale, smooth(0.58, 0.8, pfbm2(u * 9, v * 5, 9, 5, 3, seed + 13)) * 0.45)
-    c = mix(c, soot, run * 0.4)
-    c = mix(c, damp, foot * 0.55)
-    c = mix(c, alga, foot * smooth(0.4, 0.7, grit * 0.5 + blotch * 0.5) * 0.55)
-    c = mix(c, [c[0] * 0.7, c[1] * 0.7, c[2] * 0.7], crack * 0.25)
-    c = mix(c, [c[0] * 0.88, c[1] * 0.87, c[2] * 0.85], grit * 0.5)
-    return { c, h: grit * 0.5 + strata * 0.2 + blotch * 0.3 - crack * 0.1 }
-  })
-  return { map: tex(p.c), normalMap: tex(normalFromHeight(p.height, W, H, 1.7), { srgb: false }), roughness: 0.96 }
-}
-
 /** The clipped face of an azalea: small leaves lying every way, the deeper ones in shade. */
 export function hedgeSurface (seed: number): Surface {
   const W = 256

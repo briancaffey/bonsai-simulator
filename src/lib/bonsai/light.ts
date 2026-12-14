@@ -122,9 +122,73 @@ const FOG_FALL = 0.01
  */
 export class SkyFog extends FogExp2 {
   readonly isFog = true
-  far = 0
+  private env = 0
   get near () { return this.density * 0.45 }
+  /** Carries a second number to the shaders, as 2 × (the kitchen's lamp in 255ths) on top of the environment's 0 or 1. */
+  get far () { return this.env + 2 * Math.round(clamp(kitchenLamp.on, 0, 1) * 255) }
+  set far (v: number) { this.env = v }
 }
+
+/**
+ * How far the kitchen's lamp is lit: 0 by day, 1 after dark. The kitchen
+ * (daidokoro.ts) switches it on as the light goes; it reaches the shaders
+ * with the fog's far (above).
+ */
+export const kitchenLamp = { on: 0 }
+
+// ---------------------------------------------------------------- the kitchen's lamp
+
+/**
+ * The kitchen after dark is lit by one lamp (daidokoro.ts, LAMP): a ring
+ * fluorescent tube under a shallow white shade, hung over the way between the
+ * stove and the sink. It is drawn here, in the shaders, rather than as one of
+ * three's lights: it lights only inside the kitchen's walls (a light of three's
+ * would shine through them into the living room and out onto the north
+ * garden), and the big things in the room shadow it, as boxes tested along
+ * the way to four points round the ring. Above the shade only its bounce
+ * reaches. Inside the kitchen, while it is lit, the evening fill and the
+ * photograph of the lamplit bonsai room give way to it.
+ *
+ * If the kitchen's plan or its furniture move, change them here.
+ */
+const KITCHEN = { x0: 12.44, x1: 17.62, z0: -0.02, z1: 5.06, top: CEIL + 1.0 }
+export const KITCHEN_LAMP = { x: 15.95, y: 3.15, z: 2.4, r: 0.28, color: [1.0, 0.97, 0.9] as const, power: 12 }
+/** What stands between the lamp and the room: [x0, y0, z0, x1, y1, z1]. */
+const KITCHEN_BLOCKS: ReadonlyArray<readonly [number, number, number, number, number, number]> = [
+  [16.72, 0.58, 2.5, 17.53, 0.67, 4.1], // the sink's top
+  [16.1, -1.3, 0.1, 17.5, 0.0, 2.42], // the stove
+  [12.62, -0.82, 4.42, 14.42, 1.1, 4.97], // the cupboard
+  [12.62, 1.9, 4.6, 14.42, 1.96, 4.97], // the shelves
+  [12.62, 2.6, 4.6, 14.42, 2.66, 4.97],
+  [12.6, -0.82, 3.18, 13.78, 1.95, 4.36], // the refrigerator
+  [16.65, -1.3, 4.08, 17.4, 0.05, 4.92] // the water jar
+]
+const v3 = (x: number, y: number, z: number) => `vec3( ${f(x)}, ${f(y)}, ${f(z)} )`
+const KITCHEN_GLSL = /* glsl */`
+float kitchenLampOn () { return floor( fogFar * 0.5 + 0.25 ) / 255.0; }
+float envFar () { return fogFar - 2.0 * floor( fogFar * 0.5 + 0.25 ); }
+float kitchenIn (vec3 p, vec3 n) {
+  float box = step( ${f(KITCHEN.x0)}, p.x ) * step( p.x, ${f(KITCHEN.x1)} ) * step( ${f(KITCHEN.z0)}, p.z ) * step( p.z, ${f(KITCHEN.z1)} ) * step( p.y, ${f(KITCHEN.top)} );
+  // The walls' other faces, turned away from the kitchen, belong to the rooms and the garden beyond.
+  float away = step( p.x, ${f(KITCHEN.x0 + 0.16)} ) * step( 0.5, - n.x ) + step( ${f(KITCHEN.x1 - 0.16)}, p.x ) * step( 0.5, n.x )
+    + step( p.z, ${f(KITCHEN.z0 + 0.16)} ) * step( 0.5, - n.z ) + step( ${f(KITCHEN.z1 - 0.12)}, p.z ) * step( 0.5, n.z );
+  return box * ( 1.0 - min( away, 1.0 ) );
+}
+float kitchenBlocked (vec3 o, vec3 d, vec3 lo, vec3 hi) {
+  vec3 inv = 1.0 / d;
+  vec3 t0 = ( lo - o ) * inv; vec3 t1 = ( hi - o ) * inv;
+  vec3 tn = min( t0, t1 ); vec3 tf = max( t0, t1 );
+  float a = max( max( tn.x, tn.y ), tn.z ); float b = min( min( tf.x, tf.y ), tf.z );
+  return ( b > max( a, 0.0 ) && a < 1.0 ) ? 1.0 : 0.0;
+}
+float kitchenSees (vec3 o, vec3 lamp) {
+  vec3 d = lamp - o;
+  d = vec3( abs( d.x ) < 1e-4 ? 1e-4 : d.x, abs( d.y ) < 1e-4 ? 1e-4 : d.y, abs( d.z ) < 1e-4 ? 1e-4 : d.z );
+  float shut = 0.0;
+${KITCHEN_BLOCKS.map(([a, b, c, x, y, z]) => `  shut = max( shut, kitchenBlocked( o, d, ${v3(a, b, c)}, ${v3(x, y, z)} ) );`).join('\n')}
+  return 1.0 - shut;
+}
+`
 
 // ---------------------------------------------------------------- the chunks
 
@@ -134,7 +198,7 @@ function install () {
   if (installed) { return }
   installed = true
   const C = ShaderChunk as unknown as Record<string, string>
-  C.lights_pars_begin = `#ifdef USE_FOG\n${SKY_GLSL}\n#endif\n` + C.lights_pars_begin
+  C.lights_pars_begin = `#ifdef USE_FOG\n${SKY_GLSL}\n${KITCHEN_GLSL}\n#endif\n` + C.lights_pars_begin
   const begin = C.lights_fragment_begin as string
   const hemiCall = 'irradiance += getHemisphereLightIrradiance( hemisphereLights[ i ], geometryNormal );'
   const dirInfo = 'getDirectionalLightInfo( directionalLight, directLight );'
@@ -145,13 +209,15 @@ function install () {
       '#ifdef USE_FOG',
       '  vec2 skyVis = skyOpen( cameraPosition + ( vec4( geometryPosition, 0.0 ) * viewMatrix ).xyz );',
       '  float skyAmb = mix( skyVis.y, skyVis.x, ( vec4( geometryNormal, 0.0 ) * viewMatrix ).y * 0.5 + 0.5 );',
+      '  vec3 kitchenAt = cameraPosition + ( vec4( geometryPosition, 0.0 ) * viewMatrix ).xyz;',
+      '  float kitchenNight = kitchenLampOn() * kitchenIn( kitchenAt, ( vec4( geometryNormal, 0.0 ) * viewMatrix ).xyz );',
       '#endif'
     ].join('\n'))
     // The room's fill is light come in through the openings: it lights what is under the roof, not the open garden.
     .replace(dirInfo, [
       dirInfo,
       '#if defined( USE_FOG ) && !( defined( USE_SHADOWMAP ) && ( UNROLLED_LOOP_INDEX < NUM_DIR_LIGHT_SHADOWS ) )',
-      '  directLight.color *= 1.0 - skyVis.x;',
+      '  directLight.color *= ( 1.0 - skyVis.x ) * ( 1.0 - 0.93 * kitchenNight );',
       '#endif'
     ].join('\n'))
     .replace(hemiCall, [
@@ -163,14 +229,45 @@ function install () {
       '#endif'
     ].join('\n'))
     .replace('#if ( NUM_HEMI_LIGHTS > 0 )', '#if ( NUM_HEMI_LIGHTS > 0 )\n\tHemisphereLight skyHemi;')
+  // The kitchen's lamp: its light straight from the tubes, shadowed by what stands in the way, and its bounce off the room.
+  C.lights_fragment_begin += '\n' + [
+    '#if defined( USE_FOG ) && defined( RE_Direct )',
+    'if ( kitchenNight > 0.0 ) {',
+    '  vec3 kLamp = ' + v3(KITCHEN_LAMP.x, KITCHEN_LAMP.y, KITCHEN_LAMP.z) + ';',
+    '  vec3 kN = ( vec4( geometryNormal, 0.0 ) * viewMatrix ).xyz;',
+    '  vec3 kFrom = kitchenAt + kN * 0.03;',
+    '  float kR = ' + f(KITCHEN_LAMP.r) + ';',
+    '  float kSee = 0.25 * ( kitchenSees( kFrom, kLamp + vec3( kR, 0.0, 0.0 ) ) + kitchenSees( kFrom, kLamp - vec3( kR, 0.0, 0.0 ) ) + kitchenSees( kFrom, kLamp + vec3( 0.0, 0.0, kR ) ) + kitchenSees( kFrom, kLamp - vec3( 0.0, 0.0, kR ) ) );',
+    '  vec3 kTo = kLamp - kitchenAt;',
+    '  float kD2 = dot( kTo, kTo );',
+    '  vec3 kDir = kTo * inversesqrt( kD2 );',
+    // The shade: nothing straight up past its rim; a little spills round its edge.
+    '  float kShade = mix( 0.03, 1.0, smoothstep( -0.04, 0.16, kDir.y ) );',
+    '  vec3 kCol = vec3( ' + KITCHEN_LAMP.color.map(f).join(', ') + ' ) * ' + f(KITCHEN_LAMP.power) + ' * kitchenNight;',
+    '  directLight.direction = normalize( ( viewMatrix * vec4( kDir, 0.0 ) ).xyz );',
+    // (The fitting itself, within a hand of the tubes, takes its light from its own glow.)
+    '  directLight.color = kCol * kSee * kShade * smoothstep( 0.04, 0.4, kD2 ) / max( kD2, 0.25 );',
+    '  directLight.visible = true;',
+    '  RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );',
+    '  #if defined( RE_IndirectDiffuse )',
+    // The bounce: off the earth floor, the plaster and the smoked roof, warmer and much weaker, falling off slowly; least under things.
+    '  irradiance += kCol * vec3( 0.95, 0.86, 0.72 ) * 0.05 * mix( 0.4, 1.0, kSee ) / ( 1.0 + kD2 * 0.22 );',
+    '  #endif',
+    '}',
+    '#endif'
+  ].join('\n')
   // The sky's environment, when it is the one lighting the scene, reaches under the roof only as far as the sky does.
   C.lights_fragment_end = [
     '#if defined( USE_FOG )',
-    '  float envVis = mix( 1.0, skyAmb, fogFar );',
+    '  float envFlag = envFar();',
+    '  float envVis = mix( 1.0, skyAmb, envFlag );',
+    // In the kitchen after dark the photograph of the lamplit bonsai room is not what is round it. (Its glossy things
+    // reflect a picture of the kitchen's own: daidokoro.ts.)
+    '  float envKitchen = 1.0 - 0.85 * kitchenNight;',
     '  #if defined( RE_IndirectDiffuse )',
-    '    iblIrradiance *= envVis;',
+    '    iblIrradiance *= envVis * envKitchen;',
     // The photographed sky is bluer than the light it gives: the bounce from the ground and the garden warms what is in shade.
-    '    iblIrradiance = mix( iblIrradiance, vec3( dot( iblIrradiance, vec3( 0.2126, 0.7152, 0.0722 ) ) ), 0.5 * fogFar );',
+    '    iblIrradiance = mix( iblIrradiance, vec3( dot( iblIrradiance, vec3( 0.2126, 0.7152, 0.0722 ) ) ), 0.5 * envFlag );',
     '  #endif',
     '  #if defined( RE_IndirectSpecular )',
     '    radiance *= envVis; clearcoatRadiance *= envVis;',

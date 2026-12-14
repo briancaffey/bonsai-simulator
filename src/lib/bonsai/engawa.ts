@@ -11,13 +11,17 @@
 
 import {
   Group, Mesh, InstancedMesh, PlaneGeometry, CylinderGeometry, MeshStandardMaterial, MeshBasicMaterial, BufferGeometry,
-  Color, Vector2, Vector3, Matrix4, Quaternion, Euler, BackSide,
+  Color, Vector2, Vector3, Matrix4, Quaternion, Euler, BackSide, type Box3,
   type Material, type Object3D
 } from 'three'
 import { makeRng, rand } from './rng'
 import { gritSurface, skyTexture } from './textures'
-import { lump, smoothNormals } from './pot'
-import { woodBox, merge, at, tube, type Part, type WoodOpts } from './roomParts'
+import { lump } from './pot'
+import { woodBox, merge, at, tube, uvMap, type Part } from './roomParts'
+import { Fabric, eased, type Shade } from './roomFabric'
+import { post as woodPost } from './variationShapes'
+import { stone } from './variationStones'
+import { vary } from './variation'
 import { FLOOR, BEAM, type HouseKit } from './room'
 import { GARDEN_BOUNDS, WEST_WALL } from './garden'
 import type { Floor } from './plan'
@@ -57,15 +61,6 @@ export interface Engawa {
   setSun (v: number): void
 }
 
-/** A flat stone: a lump worn level on top. */
-function flatStone (seed: number, flat: number) {
-  const geo = lump(2, 0.14, seed)
-  const p = geo.getAttribute('position')
-  for (let i = 0; i < p.count; i++) { p.setY(i, flat * Math.tanh(p.getY(i) / flat * 1.6)) }
-  smoothNormals(geo)
-  return geo
-}
-
 export function buildEngawa (kit: HouseKit): Engawa {
   const g = new Group()
   const { keep } = kit
@@ -80,16 +75,6 @@ export function buildEngawa (kit: HouseKit): Engawa {
     return m
   }
   const part = (info: string) => { const x = new Group(); x.userData.info = info; g.add(x); return x }
-  const batch = () => {
-    const parts: Part[] = []
-    return {
-      put (geo: BufferGeometry, m?: Matrix4) { parts.push({ geo, m }) },
-      box (w: number, h: number, d: number, x: number, y: number, z: number, o: WoodOpts & { ry?: number, rx?: number, rz?: number } = {}) {
-        parts.push({ geo: woodBox(w, h, d, { off: r(), ...o }), m: at(x, y, z, o.ry, o.rx, o.rz) })
-      },
-      build (parent: Object3D, mat: Material, o: { cast?: boolean, receive?: boolean } = {}) { return add(parent, merge(parts), mat, 0, 0, 0, o) }
-    }
-  }
   /** Outdoor materials take some light from the open sky, as the garden's do. */
   const outdoor = (o: ConstructorParameters<typeof MeshStandardMaterial>[0], sky: number) => {
     const m = keep(new MeshStandardMaterial({ emissive: new Color('#ffffff'), ...o }))
@@ -100,15 +85,17 @@ export function buildEngawa (kit: HouseKit): Engawa {
   }
 
   // ------------------------------------------------------------ the veranda
+  // As the south veranda (room.ts): boards laid across with their ends at
+  // the edge, on an edge beam; posts on stones; the eave on its rafters,
+  // boarded between them; a dark board closing the gap under the floor.
   const veranda = part('engawa')
+  const V = kit.veranda
   const VX0 = -5; const VX1 = ENGAWA.x1; const VZ0 = ENGAWA.z0; const VZ1 = ENGAWA.z1
-  const boards = new PlaneGeometry(VZ1 - VZ0, VX1 - VX0)
-  {
-    // The boards run along the veranda, at the south veranda's scale (1.9 by 14).
-    const uv = boards.getAttribute('uv')
-    for (let i = 0; i < uv.count; i++) { uv.setY(i, uv.getY(i) * (VX1 - VX0) / 14) }
-  }
-  add(veranda, boards, kit.boards, (VX0 + VX1) / 2, BOARDS, (VZ0 + VZ1) / 2, { rx: -Math.PI / 2 }).rotation.z = Math.PI / 2
+  const boards = V.run(kit.seed + 301, VX1 - VX0, VZ1 - VZ0)
+  boards.position.set(VX0, BOARDS, VZ0)
+  veranda.add(boards)
+  /** Weathered outside: greyer at the arrises, dirtier toward the ground. */
+  const outdoors: Shade = (p, w) => (1 - 0.18 * Math.max(0, w[2] - 0.3)) * (1 - 0.25 * Math.exp(-Math.max(0, p.y - GY) / 0.5))
   // The eave: the south veranda's, turned to face west, from the corner on to the end of the house.
   const turn = new Group()
   turn.rotation.y = Math.PI / 2
@@ -118,35 +105,39 @@ export function buildEngawa (kit: HouseKit): Engawa {
   eaveGroup.position.set(-6.5, BEAM + 0.42, EC)
   eaveGroup.rotation.set(Math.PI / 2, 0.16, 0)
   turn.add(eaveGroup)
-  // Cut along the hip (world z = -x), where the south eave ends (roofs.ts).
+  // Cut along the hip (world z = -x), where the south eave ends (roofs.ts); boards laid in world units.
   const eh = (EX1 - EX0) / 2
-  add(eaveGroup, hipCutQuad(3.2, EX1 - EX0, [[-1.6, -eh], [1.6, -eh + 3.2], [1.6, eh], [-1.6, eh]]), kit.eave, 0, 0, 0, { cast: true, receive: false })
-  const rafters = batch()
-  // Rafters from the corner of the house on; within the corner the hip takes them.
-  for (let x = -4.75; x < EX1 - 0.2; x += 0.5) { rafters.box(2.95, 0.07, 0.1, -0.125, x - EC, 0.052, { grain: 'x', r: 0.006 }) }
-  rafters.build(eaveGroup, kit.post, { receive: false })
-  // The hip rafter, where the two eaves meet at the corner.
-  const hip = batch()
+  add(eaveGroup, uvMap(hipCutQuad(3.2, EX1 - EX0, [[-1.6, -eh], [1.6, -eh + 3.2], [1.6, eh], [-1.6, eh]]), p => [p.x, p.y + EC]), V.soffit, 0, 0, 0, { cast: true, receive: false })
+  // The hip rafter, where the two eaves meet at the corner; the rafters; the beam they rest on, its posts, the edge of the boards: one mesh.
+  const porch = new Fabric(kit.seed + 311)
+  // Rafters from the corner of the house on; within the corner the hip takes them. Laid in the eave's frame.
+  turn.updateMatrix(); eaveGroup.updateMatrix()
+  const eaveM = turn.matrix.clone().multiply(eaveGroup.matrix)
+  let i = 0
+  for (let x = -4.75; x < EX1 - 0.2; x += 0.5) {
+    porch.put(eased(2.95, 0.085, 0.11, { grain: 0, r: 0.008, seed: kit.seed * 31 + i }), eaveM.clone().multiply(at(-0.125, x - EC + vary(kit.seed, i++, 0.008, 2), 0.056)))
+  }
+  const stones = new Fabric(kit.seed + 312)
   {
     const a = new Vector3(-4.95, BEAM + 0.42 + 0.2, 4.95); const b = new Vector3(-8.05, BEAM + 0.42 - 0.27, 8.05)
     const len = a.distanceTo(b)
     const mid = a.clone().add(b).multiplyScalar(0.5)
     const m = new Matrix4().lookAt(a, b, new Vector3(0, 1, 0)).setPosition(mid)
-    hip.put(woodBox(0.12, 0.12, len, { grain: 'z', r: 0.008, off: r() }), m.multiply(new Matrix4().makeTranslation(0, -0.07, 0)))
+    porch.put(eased(0.14, 0.14, len, { grain: 2, r: 0.01 }), m.multiply(new Matrix4().makeTranslation(0, -0.07, 0)))
   }
-  // The beam the rafters rest on, its posts, and the edge of the boards.
-  const porch = batch()
-  porch.box(VX1 + 6.9, 0.2, 0.16, (VX1 - 6.9) / 2, FLOOR + 4.56, 6.75, { r: 0.012, grain: 'x' })
-  for (const x of POSTS) { porch.box(0.2, 4.5, 0.2, x, BOARDS + 2.25, 6.75, { r: 0.02, grain: 'y' }) }
-  porch.box(VX1 + 6.9, 0.07, 0.12, (VX1 - 6.9) / 2, BOARDS - 0.035, VZ1 - 0.06, { r: 0.01, grain: 'x' })
-  porch.box(0.12, 0.07, VZ1 - VZ0, VX1 - 0.06, BOARDS - 0.035, (VZ0 + VZ1) / 2, { r: 0.01, grain: 'z' })
-  hip.build(veranda, kit.post, { receive: false })
-  porch.build(veranda, kit.post, { cast: true })
+  porch.box(VX1 + 6.9, 0.2, 0.16, (VX1 - 6.9) / 2, FLOOR + 4.56, 6.75, { grain: 0, r: 0.01 })
+  for (const x of POSTS) {
+    const foot = GY + 0.1
+    porch.put(woodPost(FLOOR + 4.46 - foot, 0.2, 0.2, kit.seed + 320 + Math.round(x * 10), { r: 0.014, wear: 0.6 }), at(x, foot, 6.75), { shade: outdoors })
+    stones.put(V.base(kit.seed + 330 + Math.round(x * 10)), at(x, GY, 6.75, vary(kit.seed, Math.round(x), 1.5, 1)))
+  }
+  porch.box(VX1 + 6.95, 0.14, 0.13, (VX1 - 6.95) / 2, BOARDS - 0.075 - 0.07, VZ1 - 0.07, { grain: 0, r: 0.008, shade: outdoors })
+  porch.box(0.13, 0.14, VZ1 - VZ0, VX1 - 0.07, BOARDS - 0.075 - 0.07, (VZ0 + VZ1) / 2, { grain: 2, r: 0.008, shade: outdoors })
   // The dark board over the gap under the veranda, seen from the garden.
-  const lip = batch()
-  lip.box(VX1 + 6.95, 0.48, 0.08, (VX1 - 6.95) / 2, GY + 0.24, VZ1 + 0.02, { grain: 'x' })
-  lip.box(0.08, 0.48, VZ1 - VZ0, VX1 + 0.02, GY + 0.24, (VZ0 + VZ1) / 2, { grain: 'z' })
-  lip.build(veranda, kit.dark)
+  porch.box(VX1 + 6.95, BOARDS - 0.215 - GY, 0.04, (VX1 - 6.95) / 2, (GY + BOARDS - 0.215) / 2, VZ1 - 0.05, { grain: 0, r: 0.004, color: 0.55, shade: outdoors })
+  porch.box(0.04, BOARDS - 0.215 - GY, VZ1 - VZ0, VX1 - 0.05, (GY + BOARDS - 0.215) / 2, (VZ0 + VZ1) / 2, { grain: 2, r: 0.004, color: 0.55, shade: outdoors })
+  add(veranda, porch.build(), V.timber, 0, 0, 0, { cast: true })
+  add(veranda, stones.build(), V.footing, 0, 0, 0, { cast: true })
 
   // ------------------------------------------------------------ the ground
   const ground = part('amaochi')
@@ -174,9 +165,18 @@ export function buildEngawa (kit: HouseKit): Engawa {
   kerbList.forEach((m, i) => { kerb.setMatrixAt(i, m); kerb.setColorAt(i, new Color().setScalar(rand(r, 0.72, 1))) })
   kerb.userData.info = 'amaochi'
   ground.add(kerb)
-  const shoe = add(part('kutsunugi'), flatStone(kit.seed + 304, 0.3), stoneMat, SHOE.x, SHOE.top - 0.3 * 0.62, SHOE.z, { receive: false })
-  shoe.scale.set(SHOE.r * 1.25, 1, SHOE.r)
-  shoe.rotation.y = 0.2
+  {
+    // The shoe stone (沓脱石): a long block of granite, its top dressed flat and worn smooth where feet step.
+    const geo = stone('step', kit.seed + 304, 'near')
+    geo.computeBoundingBox()
+    const bb = geo.boundingBox as Box3
+    const h = SHOE.top - GY + 0.08
+    const k = new Vector3(SHOE.r * 2.5 / (bb.max.x - bb.min.x), h / bb.max.y, SHOE.r * 2 / (bb.max.z - bb.min.z))
+    geo.translate(-(bb.max.x + bb.min.x) / 2, 0, -(bb.max.z + bb.min.z) / 2)
+    const shoe = add(part('kutsunugi'), geo, V.footing, SHOE.x, GY - 0.08, SHOE.z, { receive: true })
+    shoe.scale.copy(k)
+    shoe.rotation.y = 0.2
+  }
 
   // A pair of garden sandals on the shoe stone, stepped out of and left a little apart.
   const geta = part('geta')

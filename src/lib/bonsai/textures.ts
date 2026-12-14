@@ -422,25 +422,6 @@ export function woodSurface (c1: string, c2: string, seed: number, rings = 30): 
   return { map: tex(p.c), normalMap: tex(normalFromHeight(p.height, W, W, 1.2), { srgb: false }), roughness: 0.55 }
 }
 
-export function tatamiSurface (seed: number): Surface {
-  const a = hex('#b7b06f'); const b = hex('#cfc68a'); const d = hex('#8f8a55')
-  const W = 512
-  const p = paint(W, W, (u, v) => {
-    // Rush runs along u; cotton warp threads cross it every few millimetres.
-    const row = Math.floor(v * 128)
-    const rush = pnoise2(u * 6 + row * 0.37, row * 0.71, 6, 128, seed)
-    const within = (v * 128) % 1
-    const round = Math.sin(within * Math.PI)
-    const warp = smooth(0.42, 0.5, Math.abs(((u * 24) % 1) - 0.5))
-    const tone = pfbm2(u * 3, v * 3, 3, 3, 3, seed + 2)
-    let c = mix(a, b, rush * 0.7 + tone * 0.3)
-    c = mix(d, c, 0.55 + 0.45 * round)
-    c = mix(c, d, warp * 0.35)
-    return { c, h: round * 0.7 - warp * 0.5 }
-  })
-  return { map: tex(p.c, { aniso: 16 }), normalMap: tex(normalFromHeight(p.height, W, W, 1.4), { srgb: false, aniso: 16 }), roughness: 0.85 }
-}
-
 export function plasterSurface (c1: string, c2: string, seed: number): Surface {
   const a = hex(c1); const b = hex(c2)
   const W = 256
@@ -544,10 +525,23 @@ export function scrollTexture (seed: number): CanvasTexture {
   return tex(c, { repeat: false })
 }
 
-/** Sliding door painting: mountains in mist on dull gold. */
+/** How much of the fusuma texture's height, at the bottom, is plain paper for the backs. */
+export const FUSUMA_PLAIN = 64 / 576
+
+/** Sliding door painting: mountains in mist on dull gold; under it a strip of plain paper. */
 export function fusumaTexture (seed: number): CanvasTexture {
   const W = 1024; const H = 512
-  const { c, ctx } = canvas(W, H)
+  // Below the painting, a strip of plain paper for the doors' backs (FUSUMA_PLAIN of the height).
+  const { c, ctx } = canvas(W, H + 64)
+  {
+    ctx.fillStyle = '#e8dfca'; ctx.fillRect(0, H, W, 64)
+    const rp = makeRng(seed + 9)
+    // Kozo fibre and the faint mica of a printed paper, nothing that the stretch along the door would show.
+    for (let i = 0; i < 1400; i++) {
+      ctx.fillStyle = `rgba(${rand(rp, 0, 1) < 0.5 ? '255,250,236' : '170,150,120'},${rand(rp, 0.03, 0.1)})`
+      ctx.fillRect(rand(rp, 0, W), H + rand(rp, 0, 64), rand(rp, 1, 3), rand(rp, 1, 2))
+    }
+  }
   const r = makeRng(seed)
   const g = ctx.createLinearGradient(0, 0, 0, H)
   g.addColorStop(0, '#d9c48c'); g.addColorStop(0.6, '#e6d8ae'); g.addColorStop(1, '#cdb67c')
@@ -864,16 +858,3 @@ export function weaveSurface (seed: number): Surface {
   return { map: tex(p.c), normalMap: tex(normalFromHeight(p.height, W, W, 3), { srgb: false }), roughness: 0.7 }
 }
 
-/** Cloth edging of a tatami mat. */
-export function heriTexture (): CanvasTexture {
-  const { c, ctx } = canvas(64, 64)
-  ctx.fillStyle = '#1d2433'; ctx.fillRect(0, 0, 64, 64)
-  ctx.strokeStyle = 'rgba(190,170,110,0.55)'; ctx.lineWidth = 1.5
-  for (let i = 0; i < 2; i++) {
-    for (let j = 0; j < 2; j++) {
-      const x = 16 + i * 32; const y = 16 + j * 32
-      ctx.beginPath(); ctx.moveTo(x, y - 9); ctx.lineTo(x + 9, y); ctx.lineTo(x, y + 9); ctx.lineTo(x - 9, y); ctx.closePath(); ctx.stroke()
-    }
-  }
-  return tex(c)
-}

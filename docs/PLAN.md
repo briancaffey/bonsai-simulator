@@ -191,8 +191,10 @@ faceted.
 The garden trees have landed (`gardenTrees.ts`, `gardenLeaves.ts`):
 painted leaf sprays by species, bark, trees that keep off the house,
 three levels of detail; then a bright tiered maple, falling leaves and
-a bamboo grove (`gardenBamboo.ts`, `gardenFall.ts`). In a third round
-now: pines as real needle tufts, the maple's foot and bark.
+a bamboo grove (`gardenBamboo.ts`, `gardenFall.ts`). A third round
+gave the pines fine needles on thin twigs and the maple a foot that
+widens into its roots. Left: the red pine's twigs read as a net from
+below; the maple's trunk is plain above the flare.
 
 ### 9. Tighter land, the road, the yard
 
@@ -247,6 +249,13 @@ room, garden tools, benches, the bicycle. The newspaper as a Japanese
 newspaper: a vertical masthead at the right, a headline in heavy type,
 columns of vertical text divided by rules, a photograph, a weather box,
 the date in the era's calendar.
+
+Landed (`shinbun.ts`, `shinbunText.ts`): the newspaper on the living
+room's table is an invented regional broadsheet of April 1985, vertical
+columns under a masthead, with four earlier fronts in the rack. Drawn
+with the system's Japanese font; its Japanese has not been read by a
+native reader. A second round fixes three overprinted headlines and adds
+a fallback where no Japanese font exists.
 
 ### 13. Looking
 

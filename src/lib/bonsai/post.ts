@@ -23,6 +23,14 @@ export interface Grade {
   film?: { lens: number, focus: number, fstop: number, dof: number, grain: number, vignette: number, rolloff: number, seed: number }
 }
 
+/**
+ * The lens of the frame being drawn, for what draws its own blur (the
+ * falling snow, precip.ts): `a` the circle of confusion far behind the plane
+ * of focus in pixels (0 without depth of field), `focus` in units, `max` the
+ * largest blur. Set before the scene is drawn.
+ */
+export const LENS = { a: 0, focus: 5, max: 1 }
+
 const VERT = /* glsl */`
 varying vec2 vUv;
 void main () { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
@@ -254,6 +262,12 @@ export class Post {
   /** Draw the scene through the whole pipeline to the canvas. */
   render (renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera, o: Grade = {}) {
     const was = renderer.getRenderTarget()
+    const fl = o.film
+    if (fl) {
+      const L = fl.lens / 1000; const S = Math.max(fl.focus * 0.4, L * 1.5)
+      LENS.a = L * L / (Math.max(0.7, fl.fstop) * (S - L)) * 1000 / LONG_SIDE_MM * Math.max(this.size.x, this.size.y) * Math.max(0, fl.dof)
+      LENS.focus = fl.focus; LENS.max = Math.max(this.size.x, this.size.y) * 0.014
+    } else { LENS.a = 0 }
     renderer.setRenderTarget(this.rt)
     renderer.render(scene, camera)
     const u = this.mat.uniforms as unknown as Record<'uAO' | 'uNear' | 'uFar' | 'uA' | 'uMax' | 'uStep' | 'uFocus' | 'uGrain' | 'uVignette' | 'uRoll' | 'uSeed', { value: number }>

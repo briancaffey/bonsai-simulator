@@ -235,6 +235,7 @@ export class House {
       d.group.visible = d.plan.id === 'shiorido' ? seen.has('west') : seen.has(a) || seen.has(b) || (outside && OUTER.has(d.plan.id))
     }
     this.shown = [...seen]
+    for (const [id] of WING) { const live = this.groups[id]?.userData.live as ((season: Season, sun: number, time: number) => void) | undefined; if (live && seen.has(id)) { live(this.season, this.sun, time) } }
     if (this.chanoma && seen.has('chanoma')) { this.chanoma.update(time, dt) }
     if (this.daidokoro && seen.has('daidokoro')) { this.daidokoro.update(time, dt) }
     // Seen from outside, an opening whose room is not drawn shows dark.

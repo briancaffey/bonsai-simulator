@@ -97,6 +97,16 @@ const VIEWS = {
   'hall-phone': { cam: [[6.7, 1.2, -6.6], [5.4, 0.8, -7.75], 32], doors: {}, hours: [12, 21] },
   'hall-shikidai': { stand: [16.0, -2.0, 0.05, -0.2], doors: {} },
   'hall-getabako': { stand: [16.4, -3.6, PI, -0.15], doors: {}, hours: [12] },
+  // Step 5, the tsugi-no-ma (tsuginoma.ts): from the hall door, at each wall, close on the transom, the table and cushions, the lamp; the kotatsu in winter.
+  'tsugi-hall': { cam: [[13.9, 2.9, -8.6], [9.0, 1.0, -18.5], 40], doors: { toritsugiTsugi: 1 } },
+  'tsugi-ranma': { cam: [[10.0, 1.35, -11.2], [10.0, 3.6, -20], 42], doors: {} },
+  'tsugi-carve': { cam: [[8.2, 2.7, -17.4], [7.6, 4.35, -20], 34], doors: {}, hours: [12, 21] },
+  'tsugi-glass': { cam: [[10.5, 1.15, -14.2], [4.9, 0.35, -15.2], 42], doors: {} },
+  'tsugi-north': { cam: [[6.6, 2.4, -14.0], [15.0, 3.0, -15.2], 44], doors: {} },
+  'tsugi-west': { cam: [[13.0, 2.4, -18.0], [7.6, 0.6, -10.2], 44], doors: {} },
+  'tsugi-stack': { cam: [[10.9, 1.6, -12.6], [9.1, 0.0, -10.9], 34], doors: {}, hours: [12] },
+  'tsugi-kotatsu': { cam: [[13.4, 2.3, -11.6], [10.0, 0.2, -15.0], 42], doors: {}, day: 102 },
+  'tsugi-engawa': { cam: [[3.5, 0.55, -10.6], [5.6, 0.15, -15.5], 40], doors: {} },
   // Shot first in a set (the page opens there): the eye is never brought back to it.
   'table-view': { table: true, doors: {}, day: 12, hours: [10, 21] },
   // Step 8: the washroom, the bath and the toilet (furo.ts), and the boiler outside. --set furo

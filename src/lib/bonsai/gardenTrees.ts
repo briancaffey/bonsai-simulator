@@ -2,33 +2,46 @@
 // kitchen door, and the others the house is seen among. They are made by
 // the same hand as the bonsai: a skeleton of nodes (tree.ts) skinned by the
 // bonsai's own wood builder (treeMesh.ts), with its bark, its collars and
-// its relief, and foliage cut from the bonsai's own leaf textures. Each is
-// grown at about the size of a large bonsai and then scaled up, so the
-// bark, the joints and the leaves keep the detail they were made for when
-// seen at the distance a garden tree is seen from.
+// its relief. Each is grown at about the size of a large bonsai and then
+// scaled up, so the bark, the joints and the taper keep the detail they were
+// made for when seen at the distance a garden tree is seen from.
 //
 // What a bonsai does not need, these do: a habit for each kind of tree
 // (the maple's layered tiers, the pine's clouds on bare limbs, the plum's
 // angular wood and its upright shoots, the zelkova's vase), light that
-// falls on a whole crown (a soft field of leaf density gives each cluster
-// a normal out of the crown and the shade of the leaves between it and the
-// sky), a sway in the wind, snow on the limbs, fruit and fallen leaves.
+// falls on a whole crown (a soft field of leaf density gives each spray a
+// normal out of the crown and the shade of the leaves between it and the
+// sky), a sway in the wind that moves the twigs and hardly the trunk, snow
+// on the limbs, wet bark in rain, fruit and fallen leaves, and a house to
+// grow beside without growing through it (KEEP_OUT).
 //
-// Each tree is a few draw calls: its wood, its leaves, and what hangs on it
-// or lies under it. Far off, or seen only through the screens of the room,
-// a coarser copy of the wood and a third of the leaves are drawn.
+// Foliage is worn as sprays (gardenLeaves.ts): each card a shoot's end with
+// its leaves as the species carries them, so a few thousand cards make a
+// crown whose leaves read at their true size, each leaf its own shade, and
+// in autumn its own colour. In winter the deciduous trees wear their bare
+// shoots instead, the fine tracery a crown is at that season.
+//
+// Each tree is drawn at three levels by its distance from the eye: whole
+// within about 8 m, a coarser skeleton and half the sprays (larger) to about
+// 25 m, and beyond that the coarsest wood and a third of the sprays. A level
+// changes only past a margin, so a tree does not flicker between two. Two
+// plain meshes per tree (the wood seen, and the coarse wood that casts the
+// shadow and is drawn far off) and one instanced mesh of sprays (and its
+// shadow copy): the pond's mirror reads exactly these (pondWater.ts).
 
 import {
-  Group, Mesh, InstancedMesh, BufferGeometry, BufferAttribute, InstancedBufferAttribute, SphereGeometry, PlaneGeometry,
-  MeshStandardMaterial, Color, Vector2, Vector3, Matrix4, Quaternion, DoubleSide, type Camera, type Texture, type IUniform,
+  Group, Mesh, InstancedMesh, BufferGeometry, BufferAttribute, InstancedBufferAttribute, SphereGeometry, PlaneGeometry, ConeGeometry, Box3,
+  MeshStandardMaterial, Color, Vector2, Vector3, Matrix4, Quaternion, DoubleSide, type Camera, type IUniform,
   type WebGLProgramParametersWithUniforms
 } from 'three'
 import { makeRng, rand, clamp, lerp, smooth, type Rng } from './rng'
 import { TNode, subtree } from './tree'
 import { buildWood, foliageGeometry } from './treeMesh'
 import { barkShader, type TreeAssets } from './assets'
-import type { BarkId, FoliageKind, Season } from './species'
+import type { BarkId, Season } from './species'
 import type { FoliageTexture } from './textures'
+import { sprayTexture, sprayGeometry, type SprayKind } from './gardenLeaves'
+import { weathered } from './precip'
 
 export type GardenKind = 'momiji' | 'kaede' | 'matsu' | 'ume' | 'kaki' | 'akamatsu' | 'keyaki' | 'yamazakura' | 'konara' | 'sugi' | 'hinoki'
 
@@ -78,7 +91,33 @@ interface Walk {
   kink?: number
 }
 
-/** A chain of nodes from `from`, heading `dir`. */
+// ---------------------------------------------------------------- the house
+
+/**
+ * Where no wood may grow, in world units: the house under its roofs (the
+ * main eaves 2.3 out from the walls at about y 5.3, the copper pents over
+ * the verandas and the tiled pent on the north-east, roofs.ts and
+ * houseShell.ts), and the plot's walls up to their copings. A tree beside a
+ * house is kept off it by the gardener's saw; here a shoot that would enter
+ * one of these simply stops, so limbs and twigs end short of the eaves and
+ * the coping, and the crown is shaped by the house as a real one is.
+ */
+const KEEP_OUT: Box3[] = [
+  // The house's walls and verandas, with a hand's width to spare; and above the pents' height, every roof out to its eaves.
+  new Box3(new Vector3(-6.0, -9, -9.0), new Vector3(24.4, 12, 6.0)),
+  new Box3(new Vector3(-7.9, 3.2, -10.9), new Vector3(26.3, 12, 7.9)),
+  // Walls, to the top of their copings: the dry garden's south and east, the divide to the pond garden, the pond garden's west and north.
+  new Box3(new Vector3(-15.0, -9, -10.7), new Vector3(-13.1, 2.5, 21.5)),
+  new Box3(new Vector3(-9.9, -9, -10.7), new Vector3(-4.7, 2.5, -8.8)),
+  new Box3(new Vector3(-14.0, -9, 7.8), new Vector3(-4.6, 2.5, 9.1)),
+  new Box3(new Vector3(-15.0, -9, 20.0), new Vector3(20.5, 2.5, 21.5)),
+  new Box3(new Vector3(19.5, -9, 3.6), new Vector3(20.5, 2.5, 21.5))
+]
+
+/** Whether a point in a tree's own space (model units) would be inside the house or a wall. */
+let blocked: (p: Vector3) => boolean = () => false
+
+/** A chain of nodes from `from`, heading `dir`; it stops short where it would enter the house or a wall. */
 function walk (from: TNode, dir: Vector3, len: number, seg: number, w: Walk, order: number, r: Rng): TNode[] {
   const out: TNode[] = []
   const d = dir.clone().normalize()
@@ -94,7 +133,9 @@ function walk (from: TNode, dir: Vector3, len: number, seg: number, w: Walk, ord
       d.addScaledVector(tmp, rand(r, 0.45, 0.8))
     }
     d.normalize()
-    const q = new TNode(p, p.pos.clone().addScaledVector(d, s), d.clone(), order)
+    const at = p.pos.clone().addScaledVector(d, s)
+    if (blocked(at)) { break }
+    const q = new TNode(p, at, d.clone(), order)
     out.push(q)
     p = q
   }
@@ -135,6 +176,7 @@ interface Habit {
 /** Side branches along a chain, and theirs in turn, down to the twigs; the last nodes of every shoot carry leaves. */
 function ramify (chain: TNode[], depth: number, h: Habit, r: Rng) {
   const n = chain.length
+  if (!n) { return }
   if (depth < h.levels.length && n > 2) {
     const L = h.levels[depth] as Level
     const seg = (chain[1] as TNode).pos.distanceTo((chain[0] as TNode).pos)
@@ -213,15 +255,21 @@ function grow (kind: GardenKind, lean: Vector3, r: Rng): Grown {
   let h: Habit
   switch (kind) {
     case 'momiji': {
-      // A short trunk leaning out, parting low into three or four sinuous
-      // leaders that arch outward; the side branches spread in flat tiers
-      // and end in a fine brush of twigs.
+      // Iroha-momiji as a garden grows it: a short trunk leaning out over
+      // the water, parting low into three or four sinuous leaders that arch
+      // outward and down at their ends, so the crown is wider than tall; the
+      // branches are opposite, in pairs, and lay their shoots out in flat
+      // horizontal tiers with light between them; the last shoots are fine
+      // and zigzag from bud to bud. Bark smooth and grey-green with paler
+      // streaks on young wood, fissured grey at the foot, the root flare
+      // visible and mossy.
       h = {
         twig: 0.0036, pipe: 2.75, leafy: 3,
         levels: [
-          { every: 2, start: 0.1, angle: 1.15, ratio: 0.5, taper: 0.55, max: 0.85, min: 0.1, flat: 0.72, pair: true, seg: 0.06, walk: { up: -0.1, wander: 0.07 } },
-          { every: 2, start: 0.08, angle: 0.95, ratio: 0.55, taper: 0.6, max: 0.42, min: 0.05, flat: 0.82, pair: true, seg: 0.042, walk: { up: 0.05, wander: 0.09 } },
-          { every: 1, start: 0.15, angle: 0.8, ratio: 0.5, taper: 0.55, max: 0.16, min: 0.028, flat: 0.78, seg: 0.028, walk: { up: 0.15, wander: 0.11 } }
+          { every: 2, start: 0.1, angle: 1.15, ratio: 0.5, taper: 0.55, max: 0.85, min: 0.1, flat: 0.8, pair: true, seg: 0.06, walk: { up: -0.1, wander: 0.07 } },
+          { every: 2, start: 0.08, angle: 0.95, ratio: 0.55, taper: 0.6, max: 0.42, min: 0.05, flat: 0.86, pair: true, seg: 0.042, walk: { up: 0.04, wander: 0.09 } },
+          // The fine shoots zigzag from bud to bud.
+          { every: 1, start: 0.15, angle: 0.8, ratio: 0.5, taper: 0.55, max: 0.16, min: 0.028, flat: 0.8, pair: true, seg: 0.028, walk: { up: 0.12, wander: 0.11, kink: 0.22 } }
         ]
       }
       const trunk = trunkTo(root, lean.clone().multiplyScalar(1.1).add(UP), 0.62, 0.07, { up: 0.12, wander: 0.04 })
@@ -232,18 +280,25 @@ function grow (kind: GardenKind, lean: Vector3, r: Rng): Grown {
         // Leaders on the side it leans to reach furthest.
         const toward = Math.cos(a - a0) * 0.5 + 0.5
         const top = trunk[Math.max(0, trunk.length - 1 - (i % 3) * 2)] as TNode
-        const lead = walk(top, out(UP, a, rand(r, 0.7, 1.0) + toward * 0.2), rand(r, 1.4, 1.75) * (0.85 + toward * 0.3), 0.075, { up: -0.32, wander: 0.07 }, 1, r)
+        const lead = walk(top, out(UP, a, rand(r, 0.85, 1.1) + toward * 0.2), rand(r, 1.4, 1.75) * (0.85 + toward * 0.3), 0.075, { up: -0.3, wander: 0.07 }, 1, r)
         ramify(lead, 0, h, r)
       }
       ramify(trunk.slice(Math.floor(trunk.length * 0.5)), 1, h, r)
       pipe(root, h.twig, h.pipe)
-      return { root, twig: h.twig, height: MODEL, bark: 'maple', tint: '#9a9a8c', red: '#6e6a5a', redFrom: 2 }
+      return { root, twig: h.twig, height: MODEL, bark: 'maple', tint: '#a8aaa6', red: '#6e6a5a', redFrom: 2 }
     }
     case 'matsu':
     case 'akamatsu': {
-      // A sinuous trunk with a strong lean that turns back toward the sky;
-      // a few long limbs out from it, bare to their ends, where the
-      // gardener's shears have kept the shoots as flat clouds.
+      // Niwaki pine (black pine, kuromatsu; red pine, akamatsu), as a
+      // garden keeps it: a sinuous trunk with a lean that turns back toward
+      // the sky; a few strong limbs held out nearly level, bare along their
+      // inner part so trunk and branch show between the pads; at their ends
+      // the shoots, thinned and pinched every year (midori-tsumi, momiage),
+      // make flat cloud pads, each a crowd of brushes of paired needles
+      // pointing up and out. Old cones sit behind the brushes. The black
+      // pine's bark is dark grey in deep plates to the top; the red pine's
+      // is grey and plated at the foot and red-orange, thin and flaking,
+      // above. The red pine is taller and lighter, its needles finer.
       const tall = kind === 'akamatsu'
       h = {
         twig: 0.0048, pipe: 2.45, leafy: 3,
@@ -273,11 +328,19 @@ function grow (kind: GardenKind, lean: Vector3, r: Rng): Grown {
       // The crown at the top of the trunk.
       ramify(trunk.slice(Math.floor(n * 0.9)), 0, h, r)
       pipe(root, h.twig, h.pipe)
-      return { root, twig: h.twig, height: MODEL, bark: 'pine', tint: tall ? '#a08070' : '#8a8078', red: '#a8603e', redFrom: tall ? 0.4 : 0.55 }
+      // The red pine's bark turns from grey plates at the foot to thin red-orange flakes above; the black pine's stays dark grey, deeply plated.
+      return tall
+        ? { root, twig: h.twig, height: MODEL, bark: 'pine', tint: '#7a706a', red: '#946250', redFrom: 0.3 }
+        : { root, twig: h.twig, height: MODEL, bark: 'pine', tint: '#a09a94', red: '#5a504a', redFrom: 2 }
     }
     case 'ume': {
-      // An old plum: a stout trunk, split and leaning, its wood dark and
-      // angular, and the straight young whips that carry the flowers.
+      // Ume, an old garden plum: a stout trunk, split and leaning, its wood
+      // dark, rough and angular, turning sharply where it was cut back; the
+      // young whips (zuchi, water shoots) rising straight up from the old
+      // wood, green, carrying the flowers in late winter, sitting singly or
+      // in pairs right on the bare wood: five round petals, white or pale
+      // pink, and a ring of long stamens. Small round leaves after, with a
+      // drawn-out tip; green fruit in early summer.
       h = {
         twig: 0.004, pipe: 2.3, leafy: 3,
         levels: [
@@ -295,7 +358,7 @@ function grow (kind: GardenKind, lean: Vector3, r: Rng): Grown {
         ramify(lead, 0, h, r)
       }
       pipe(root, h.twig, h.pipe)
-      return { root, twig: h.twig, height: MODEL, bark: 'pine', tint: '#5a5250', red: '#3a3430', redFrom: 2 }
+      return { root, twig: h.twig, height: MODEL, bark: 'pine', tint: '#9a908c', red: '#3a3430', redFrom: 2 }
     }
     case 'kaki': {
       // An upright, open, rounded tree with a few strong limbs and zigzag twigs.
@@ -361,7 +424,7 @@ function grow (kind: GardenKind, lean: Vector3, r: Rng): Grown {
         ramify(lead, 0, h, r)
       }
       pipe(root, h.twig, h.pipe)
-      if (kind === 'kaede') { return { root, twig: h.twig, height: MODEL, bark: 'maple', tint: '#8a8a7c', red: '#6e6a5a', redFrom: 2 } }
+      if (kind === 'kaede') { return { root, twig: h.twig, height: MODEL, bark: 'maple', tint: '#a0a29c', red: '#6e6a5a', redFrom: 2 } }
       return kind === 'yamazakura'
         ? { root, twig: h.twig, height: MODEL, bark: 'sakura', tint: '#6a5652', red: '#5a4642', redFrom: 2 }
         : { root, twig: h.twig, height: MODEL, bark: 'elm', tint: '#8a8a80', red: '#6a6a60', redFrom: 2 }
@@ -410,86 +473,117 @@ function coarse (root: TNode, min: number): TNode {
 
 // ---------------------------------------------------------------- dress
 
+/** How the sprays sit on a shoot: flat in the light, brushes standing up, flowers along the wood, or hanging. */
+type Hold = 'flat' | 'tuft' | 'bloom' | 'hang'
+
 /** How a kind looks in a season. */
 interface Dress {
-  /** Leaves, or flowers: the cluster's shape and texture, its colours, its size (model units) and how many to a leafy node. */
-  kind: FoliageKind
-  tex: FoliageTexture
+  /** What each card is, or none (bare: the wood alone). */
+  spray: SprayKind | null
+  hold: Hold
+  /** Colours of whole sprays (picked by light in the crown), and a second colour some single leaves take, and how many. */
   colors: string[]
+  alt?: string
+  altK?: number
+  /** How far each leaf's hue strays from its spray's. */
+  hue?: number
+  /** The painted twig's colour, and the accent's (stamens, buds, a pine's candle). */
+  twig: string
+  accent?: string
+  /** Length of a card (model units) and how many to a leafy node. */
   size: number
   per: number
   /** Share of the leafy nodes still dressed. */
   fill: number
   /** Leaves lying under the tree. */
   litter?: { tex: FoliageTexture, colors: string[], n: number }
-  /** Fruit hanging on: how many. */
-  fruit?: number
+  /** Fruit or cones hanging on: how many, their colour, size (model units) and length over width. */
+  fruit?: { n: number, color: string, size: number, long: number, cone?: boolean }
   /** Snow can lie on the foliage. */
   evergreen?: boolean
 }
 
-const NONE: Dress = { kind: 'none', tex: 'maple', colors: ['#000'], size: 0, per: 0, fill: 0 }
+/** A winter crown: no leaves, the season's bare shoots in their place. */
+const twigs = (twig: string, accent: string, size: number, litter?: Dress['litter'], straight = false): Dress =>
+  ({ spray: straight ? 'plumTwigs' : 'twigs', hold: 'flat', colors: [twig], twig, accent, size, per: 1, fill: 0.85, litter })
 
 const DRESS: Record<Exclude<GardenKind, 'kaede'>, Record<Season, Dress>> = {
+  // Iroha-momiji. Spring: the new leaves come red-bronze and turn a fresh,
+  // bright green within weeks, some trees and some shoots later than others.
+  // Summer: deep green, the light through them yellow-green. Autumn: red,
+  // orange and gold, unevenly: the sunny outside first and reddest, the
+  // inside later and yellower, and leaf by leaf on one shoot. Winter: bare,
+  // the fine zigzag shoots red-brown at their tips.
   momiji: {
-    spring: { kind: 'leaf', tex: 'maple', colors: ['#a8c858', '#c4c860', '#d07a48', '#b8d070'], size: 0.056, per: 4, fill: 0.95 },
-    summer: { kind: 'leaf', tex: 'maple', colors: ['#3e7428', '#4c8230', '#386a26', '#5a8e36'], size: 0.06, per: 4, fill: 1 },
-    autumn: { kind: 'leaf', tex: 'maple', colors: ['#d02a14', '#e04a18', '#b81c14', '#ec7a1c', '#f09a28'], size: 0.06, per: 4, fill: 0.85, litter: { tex: 'maple', colors: ['#c02814', '#d84a18', '#a82014', '#e07a20'], n: 900 } },
-    winter: { ...NONE, litter: { tex: 'maple', colors: ['#6a3a24', '#7a4a2c', '#5a3020'], n: 260 } }
+    spring: { spray: 'maple', hold: 'flat', colors: ['#9cc24e', '#b4c85a', '#a8c050', '#c07a44'], alt: '#b8563a', altK: 0.3, hue: 0.08, twig: '#7a3a2a', size: 0.15, per: 1, fill: 0.95 },
+    summer: { spray: 'maple', hold: 'flat', colors: ['#467e2a', '#548a32', '#40742a', '#5e9436'], alt: '#6a9a30', altK: 0.25, hue: 0.04, twig: '#5a5a30', size: 0.16, per: 1, fill: 1 },
+    autumn: { spray: 'maple', hold: 'flat', colors: ['#d8261a', '#e4441a', '#c41e18', '#ec701c', '#f09a28'], alt: '#f0b030', altK: 0.35, hue: 0.12, twig: '#6a3428', size: 0.16, per: 1, fill: 0.8, litter: { tex: 'maple', colors: ['#c02814', '#d84a18', '#a82014', '#e07a20'], n: 900 } },
+    winter: twigs('#5a4038', '#4a2a24', 0.15, { tex: 'maple', colors: ['#6a3a24', '#7a4a2c', '#5a3020'], n: 260 })
   },
+  // Kuromatsu, the black pine: needles in pairs, stiff, dark green, the
+  // shoots' ends brushes pointing up and out; in spring the pale candles.
   matsu: {
-    spring: { kind: 'needle', tex: 'pine', colors: ['#3e6a30', '#5a8a3a', '#a8b870'], size: 0.115, per: 3, fill: 1, evergreen: true },
-    summer: { kind: 'needle', tex: 'pine', colors: ['#2c5a2a', '#3e6e32'], size: 0.115, per: 3, fill: 1, evergreen: true },
-    autumn: { kind: 'needle', tex: 'pine', colors: ['#2c5629', '#3e6a32', '#6a7a3a'], size: 0.115, per: 3, fill: 1, evergreen: true },
-    winter: { kind: 'needle', tex: 'pine', colors: ['#2a4c2a', '#3a5e32'], size: 0.115, per: 3, fill: 1, evergreen: true }
+    spring: { spray: 'pine', hold: 'tuft', colors: ['#34602c', '#43703a', '#2c5628'], hue: 0.03, twig: '#5a4a3a', accent: '#c8c49a', size: 0.15, per: 2, fill: 1, evergreen: true },
+    summer: { spray: 'pine', hold: 'tuft', colors: ['#2a5428', '#345e2e', '#24482a'], hue: 0.03, twig: '#4a3c30', accent: '#6a7a4a', size: 0.15, per: 2, fill: 1, evergreen: true, fruit: { n: 22, color: '#6a5034', size: 0.011, long: 1.4, cone: true } },
+    autumn: { spray: 'pine', hold: 'tuft', colors: ['#2a5228', '#365e30', '#4a6232'], alt: '#8a8a40', altK: 0.06, hue: 0.03, twig: '#4a3c30', accent: '#6a7a4a', size: 0.15, per: 2, fill: 1, evergreen: true, fruit: { n: 22, color: '#5a4430', size: 0.011, long: 1.4, cone: true } },
+    winter: { spray: 'pine', hold: 'tuft', colors: ['#28482a', '#32542e'], hue: 0.03, twig: '#4a3c30', accent: '#5a6a40', size: 0.15, per: 2, fill: 1, evergreen: true, fruit: { n: 18, color: '#5a4430', size: 0.011, long: 1.4, cone: true } }
   },
+  // Akamatsu, the red pine: finer, softer, brighter needles than the black pine's.
   akamatsu: {
-    spring: { kind: 'needle', tex: 'pine', colors: ['#4a7232', '#62883c', '#9ab068'], size: 0.12, per: 2, fill: 1, evergreen: true },
-    summer: { kind: 'needle', tex: 'pine', colors: ['#3a6430', '#4c7436'], size: 0.12, per: 2, fill: 1, evergreen: true },
-    autumn: { kind: 'needle', tex: 'pine', colors: ['#3a602e', '#4c7034', '#7a7a3a'], size: 0.12, per: 2, fill: 1, evergreen: true },
-    winter: { kind: 'needle', tex: 'pine', colors: ['#3a5a2e', '#4a6834'], size: 0.12, per: 2, fill: 1, evergreen: true }
+    spring: { spray: 'pine', hold: 'tuft', colors: ['#447036', '#547c3c', '#3c6430'], hue: 0.03, twig: '#7a4a32', accent: '#d0c49a', size: 0.1, per: 3, fill: 1, evergreen: true },
+    summer: { spray: 'pine', hold: 'tuft', colors: ['#3a6430', '#467034', '#345a2c'], hue: 0.03, twig: '#6a4030', accent: '#6a7a4a', size: 0.1, per: 3, fill: 1, evergreen: true, fruit: { n: 30, color: '#7a5a3a', size: 0.008, long: 1.3, cone: true } },
+    autumn: { spray: 'pine', hold: 'tuft', colors: ['#3a602e', '#467034', '#5a6a34'], alt: '#9a9040', altK: 0.08, hue: 0.03, twig: '#6a4030', accent: '#6a7a4a', size: 0.1, per: 3, fill: 1, evergreen: true, fruit: { n: 30, color: '#6a4a30', size: 0.008, long: 1.3, cone: true } },
+    winter: { spray: 'pine', hold: 'tuft', colors: ['#3a5a2e', '#466432'], hue: 0.03, twig: '#6a4030', accent: '#5a6a40', size: 0.1, per: 3, fill: 1, evergreen: true, fruit: { n: 24, color: '#6a4a30', size: 0.008, long: 1.3, cone: true } }
   },
+  // Ume. Late winter: white or pale pink five-petalled flowers sitting on
+  // the bare wood, their long stamens in a ring; then small round leaves
+  // with a drawn-out tip; green fruit by early summer; yellowing leaves
+  // that fall early.
   ume: {
-    spring: { kind: 'leaf', tex: 'cherryLeaf', colors: ['#9ac058', '#b0c868'], size: 0.06, per: 2, fill: 0.8 },
-    summer: { kind: 'leaf', tex: 'cherryLeaf', colors: ['#4c7a30', '#5a8838'], size: 0.065, per: 2, fill: 1 },
-    autumn: { kind: 'leaf', tex: 'cherryLeaf', colors: ['#a8a040', '#8a8a38', '#b88a3a'], size: 0.065, per: 2, fill: 0.5, litter: { tex: 'cherryLeaf', colors: ['#8a7a3a', '#a08a40'], n: 160 } },
-    winter: { kind: 'blossom', tex: 'blossom', colors: ['#fbf4f0', '#f6e6e8', '#f2d8dc'], size: 0.038, per: 2, fill: 0.75, litter: { tex: 'blossom', colors: ['#f6eeee', '#f0e0e2'], n: 220 } }
+    spring: { spray: 'plumLeaf', hold: 'flat', colors: ['#90b850', '#a0c058', '#88b048'], hue: 0.05, twig: '#3e5a2a', size: 0.11, per: 1, fill: 0.85 },
+    summer: { spray: 'plumLeaf', hold: 'flat', colors: ['#4a7a30', '#568636', '#447030'], hue: 0.04, twig: '#3a4a28', size: 0.12, per: 1, fill: 1, fruit: { n: 40, color: '#a8b848', size: 0.011, long: 1.05 } },
+    autumn: { spray: 'plumLeaf', hold: 'flat', colors: ['#a0a040', '#8a8a38', '#b0943a'], alt: '#6a7a30', altK: 0.3, hue: 0.06, twig: '#3a3a28', size: 0.12, per: 1, fill: 0.45, litter: { tex: 'cherryLeaf', colors: ['#8a7a3a', '#a08a40'], n: 160 } },
+    winter: { spray: 'plumBloom', hold: 'bloom', colors: ['#f8f2ee', '#f4e4e6', '#f0d4da'], alt: '#e8b8c4', altK: 0.12, hue: 0.02, twig: '#2e2a26', accent: '#e8c870', size: 0.13, per: 1, fill: 0.9, litter: { tex: 'blossom', colors: ['#f6eeee', '#f0e0e2'], n: 220 } }
   },
+  // Kaki: large leathery leaves that shine; in autumn they turn scarlet and
+  // orange and fall, and the fruit hangs on the bare wood into winter.
   kaki: {
-    spring: { kind: 'leaf', tex: 'oval', colors: ['#a8c850', '#98bc48'], size: 0.072, per: 2, fill: 0.9 },
-    summer: { kind: 'leaf', tex: 'oval', colors: ['#3a6a28', '#467830', '#2e5c24'], size: 0.08, per: 2, fill: 1 },
-    autumn: { kind: 'leaf', tex: 'oval', colors: ['#d0581c', '#e07a24', '#b8401a', '#c89a30'], size: 0.08, per: 2, fill: 0.14, fruit: 190, litter: { tex: 'oval', colors: ['#b8501c', '#d07a28', '#9a4a1c', '#c09030'], n: 700 } },
-    winter: { ...NONE, fruit: 7, litter: { tex: 'oval', colors: ['#6a4a30', '#5a4028'], n: 200 } }
+    spring: { spray: 'kaki', hold: 'flat', colors: ['#a8c850', '#98bc48'], hue: 0.04, twig: '#6a6a40', size: 0.13, per: 1, fill: 0.9 },
+    summer: { spray: 'kaki', hold: 'flat', colors: ['#3a6a28', '#467830', '#2e5c24'], hue: 0.03, twig: '#4a4430', size: 0.14, per: 1, fill: 1 },
+    autumn: { spray: 'kaki', hold: 'flat', colors: ['#d0581c', '#e07a24', '#b8401a', '#c89a30'], alt: '#8a8a30', altK: 0.2, hue: 0.1, twig: '#4a4030', size: 0.14, per: 1, fill: 0.2, fruit: { n: 190, color: '#f28c26', size: 0.0135, long: 0.82 }, litter: { tex: 'oval', colors: ['#b8501c', '#d07a28', '#9a4a1c', '#c09030'], n: 700 } },
+    winter: { ...twigs('#4a4038', '#5a4a3a', 0.13, { tex: 'oval', colors: ['#6a4a30', '#5a4028'], n: 200 }), fruit: { n: 7, color: '#e07020', size: 0.0135, long: 0.82 } }
   },
   keyaki: {
-    spring: { kind: 'leaf', tex: 'elm', colors: ['#a0b860', '#90ac54'], size: 0.08, per: 2, fill: 0.9 },
-    summer: { kind: 'leaf', tex: 'elm', colors: ['#4a6a30', '#567838'], size: 0.085, per: 2, fill: 1 },
-    autumn: { kind: 'leaf', tex: 'elm', colors: ['#b8682c', '#c88a3a', '#a05028', '#c4a040'], size: 0.085, per: 2, fill: 0.8, litter: { tex: 'elm', colors: ['#a0602c', '#b88a3a'], n: 500 } },
-    winter: { ...NONE, litter: { tex: 'elm', colors: ['#6a5a40', '#5a4a34'], n: 200 } }
+    spring: { spray: 'zelkova', hold: 'flat', colors: ['#a0b860', '#90ac54'], hue: 0.04, twig: '#5a5040', size: 0.09, per: 2, fill: 0.9 },
+    summer: { spray: 'zelkova', hold: 'flat', colors: ['#4a6a30', '#567838'], hue: 0.03, twig: '#4a4434', size: 0.095, per: 2, fill: 1 },
+    autumn: { spray: 'zelkova', hold: 'flat', colors: ['#b8682c', '#c88a3a', '#a05028', '#c4a040'], alt: '#8a4a24', altK: 0.3, hue: 0.08, twig: '#4a4030', size: 0.095, per: 2, fill: 0.8, litter: { tex: 'elm', colors: ['#a0602c', '#b88a3a'], n: 500 } },
+    winter: twigs('#5a5048', '#5a4a3a', 0.09, { tex: 'elm', colors: ['#6a5a40', '#5a4a34'], n: 200 })
   },
   yamazakura: {
-    spring: { kind: 'blossom', tex: 'blossom', colors: ['#f6e4e8', '#f0d4dc', '#e8c4cc', '#fbeef0'], size: 0.075, per: 3, fill: 0.95, litter: { tex: 'blossom', colors: ['#f4e0e4', '#ecd2d8'], n: 400 } },
-    summer: { kind: 'leaf', tex: 'cherryLeaf', colors: ['#4a6e30', '#567a36'], size: 0.08, per: 2, fill: 1 },
-    autumn: { kind: 'leaf', tex: 'cherryLeaf', colors: ['#c4602c', '#d8923a', '#a8402a', '#b83a24'], size: 0.08, per: 2, fill: 0.6, litter: { tex: 'cherryLeaf', colors: ['#b05a2c', '#c88a3a'], n: 400 } },
-    winter: NONE
+    spring: { spray: 'cherryBloom', hold: 'bloom', colors: ['#f6e4e8', '#f0d4dc', '#e8c4cc', '#fbeef0'], alt: '#a85a48', altK: 0.15, hue: 0.02, twig: '#4a3030', accent: '#c87a6a', size: 0.09, per: 2, fill: 0.95, litter: { tex: 'blossom', colors: ['#f4e0e4', '#ecd2d8'], n: 400 } },
+    summer: { spray: 'cherryLeaf', hold: 'flat', colors: ['#4a6e30', '#567a36'], hue: 0.03, twig: '#4a3a30', size: 0.09, per: 2, fill: 1 },
+    autumn: { spray: 'cherryLeaf', hold: 'flat', colors: ['#c4602c', '#d8923a', '#a8402a', '#b83a24'], alt: '#c8a040', altK: 0.3, hue: 0.08, twig: '#4a3a30', size: 0.09, per: 2, fill: 0.6, litter: { tex: 'cherryLeaf', colors: ['#b05a2c', '#c88a3a'], n: 400 } },
+    winter: twigs('#4a3634', '#5a3a30', 0.09)
   },
   konara: {
-    spring: { kind: 'leaf', tex: 'oval', colors: ['#a8b868', '#b8b870'], size: 0.08, per: 2, fill: 0.9 },
-    summer: { kind: 'leaf', tex: 'oval', colors: ['#4a6830', '#566e36'], size: 0.085, per: 2, fill: 1 },
-    autumn: { kind: 'leaf', tex: 'oval', colors: ['#a8782e', '#b88c3c', '#8a5a2a'], size: 0.085, per: 2, fill: 0.85 },
-    winter: { kind: 'leaf', tex: 'oval', colors: ['#8a6a44', '#7a5a3a'], size: 0.08, per: 2, fill: 0.25 }
+    spring: { spray: 'oak', hold: 'flat', colors: ['#a8b868', '#b8b870'], hue: 0.04, twig: '#5a5040', size: 0.09, per: 2, fill: 0.9 },
+    summer: { spray: 'oak', hold: 'flat', colors: ['#4a6830', '#566e36'], hue: 0.03, twig: '#4a4434', size: 0.095, per: 2, fill: 1 },
+    autumn: { spray: 'oak', hold: 'flat', colors: ['#a8782e', '#b88c3c', '#8a5a2a'], alt: '#7a6a30', altK: 0.3, hue: 0.06, twig: '#4a4030', size: 0.095, per: 2, fill: 0.85 },
+    // The young oak keeps some of its dead brown leaves through the winter.
+    winter: { spray: 'oak', hold: 'flat', colors: ['#8a6a44', '#7a5a3a'], hue: 0.03, twig: '#4a4030', size: 0.09, per: 1, fill: 0.3 }
   },
   sugi: {
-    spring: { kind: 'scale', tex: 'cedar', colors: ['#3e5a3a', '#4a6a40'], size: 0.13, per: 3, fill: 1, evergreen: true },
-    summer: { kind: 'scale', tex: 'cedar', colors: ['#2e4a34', '#3a5a3a'], size: 0.13, per: 3, fill: 1, evergreen: true },
-    autumn: { kind: 'scale', tex: 'cedar', colors: ['#344a32', '#40543a'], size: 0.13, per: 3, fill: 1, evergreen: true },
-    winter: { kind: 'scale', tex: 'cedar', colors: ['#4a4a32', '#555436'], size: 0.13, per: 3, fill: 1, evergreen: true }
+    spring: { spray: 'cedar', hold: 'hang', colors: ['#3e5a3a', '#4a6a40'], hue: 0.03, twig: '#5a4a3a', size: 0.15, per: 2, fill: 1, evergreen: true },
+    summer: { spray: 'cedar', hold: 'hang', colors: ['#2e4a34', '#3a5a3a'], hue: 0.03, twig: '#5a4a3a', size: 0.15, per: 2, fill: 1, evergreen: true },
+    autumn: { spray: 'cedar', hold: 'hang', colors: ['#344a32', '#40543a'], hue: 0.03, twig: '#5a4a3a', size: 0.15, per: 2, fill: 1, evergreen: true },
+    // Cedars bronze a little in the cold.
+    winter: { spray: 'cedar', hold: 'hang', colors: ['#4a4a32', '#555436'], hue: 0.03, twig: '#5a4a3a', size: 0.15, per: 2, fill: 1, evergreen: true }
   },
   hinoki: {
-    spring: { kind: 'scale', tex: 'juniper', colors: ['#3a5a38', '#486a40'], size: 0.13, per: 3, fill: 1, evergreen: true },
-    summer: { kind: 'scale', tex: 'juniper', colors: ['#2e4a30', '#3a5a38'], size: 0.13, per: 3, fill: 1, evergreen: true },
-    autumn: { kind: 'scale', tex: 'juniper', colors: ['#2e4a30', '#3a5634'], size: 0.13, per: 3, fill: 1, evergreen: true },
-    winter: { kind: 'scale', tex: 'juniper', colors: ['#3a4a30', '#445234'], size: 0.13, per: 3, fill: 1, evergreen: true }
+    spring: { spray: 'cypress', hold: 'hang', colors: ['#3a5a38', '#486a40'], hue: 0.03, twig: '#5a4a3a', size: 0.15, per: 2, fill: 1, evergreen: true },
+    summer: { spray: 'cypress', hold: 'hang', colors: ['#2e4a30', '#3a5a38'], hue: 0.03, twig: '#5a4a3a', size: 0.15, per: 2, fill: 1, evergreen: true },
+    autumn: { spray: 'cypress', hold: 'hang', colors: ['#2e4a30', '#3a5634'], hue: 0.03, twig: '#5a4a3a', size: 0.15, per: 2, fill: 1, evergreen: true },
+    winter: { spray: 'cypress', hold: 'hang', colors: ['#3a4a30', '#445234'], hue: 0.03, twig: '#5a4a3a', size: 0.15, per: 2, fill: 1, evergreen: true }
   }
 }
 
@@ -597,28 +691,57 @@ vec3 gtSway (vec3 p) {
 }
 `
 
+/** Bark by kind: how much pale striation the young wood has, and how much lichen the old. */
+/**
+ * Bark by kind, over the bonsai's bark texture: pale striations on the young
+ * wood (the maple's grey-green, the cherry's), lichen on the old, and
+ * fissures: how far up the trunk they run (a share of the tree's height:
+ * the maple is smooth but for its foot, the persimmon's blocky bark and the
+ * plum's rough wood go all the way) and how strong.
+ */
+const BARK_LOOK: Record<GardenKind, { streak: number, lichen: number, fissure: number, up: number, grey?: number, dark?: number }> = {
+  momiji: { streak: 0.45, lichen: 0.5, fissure: 0.9, up: 0.22, grey: 0.45 }, kaede: { streak: 0.45, lichen: 0.5, fissure: 0.9, up: 0.22, grey: 0.45 },
+  matsu: { streak: 0, lichen: 0.3, fissure: 0.5, up: 0.5, dark: 0.62 }, akamatsu: { streak: 0, lichen: 0.2, fissure: 0.6, up: 0.3 },
+  ume: { streak: 0, lichen: 0.8, fissure: 0.9, up: 0.6, dark: 0.55 }, kaki: { streak: 0, lichen: 0.4, fissure: 1, up: 0.7 },
+  keyaki: { streak: 0.2, lichen: 0.4, fissure: 0.3, up: 0.15 }, yamazakura: { streak: 0.35, lichen: 0.5, fissure: 0.4, up: 0.12 },
+  konara: { streak: 0, lichen: 0.5, fissure: 0.9, up: 0.5 }, sugi: { streak: 0, lichen: 0.15, fissure: 0.7, up: 0.8 }, hinoki: { streak: 0, lichen: 0.15, fissure: 0.7, up: 0.8 }
+}
+
 // ---------------------------------------------------------------- build
+
+/** Levels of detail: whole, middle, far. */
+type Lod = 0 | 1 | 2
+/** Distances from the eye to the edge of a crown (units) where a tree goes to the next level, and the margin either side. */
+const LOD_AT = [20, 62]
+const LOD_MARGIN = 2.5
+/** At each level: the share of the sprays drawn, and how much larger each is drawn to stand for the rest. */
+const LOD_SHARE = [1, 0.5, 0.3]
+const LOD_GROW = [1, 1.4, 1.75]
 
 interface Built {
   p: GardenPlanting
   g: Group
   scale: number
   grown: Grown
+  /** The wood the eye sees: its geometry is the whole wood near, the coarser one at the middle distance. */
   hi: Mesh
+  full: BufferGeometry
+  mid: BufferGeometry
+  /** The coarse wood: always casts the shadow; the eye sees it only far off. */
   lo: Mesh
   /** Leafy nodes, and the light and the normal out of the crown at each. */
   leafy: TNode[]
+  light: Map<TNode, number>
+  outN: Map<TNode, Vector3>
   leaves: InstancedMesh | null
-  /** What casts the crown's shadow: a fifth of the leaves, each 1.8 times as large, drawn only into the sun's shadow map. */
+  /** What casts the crown's shadow: a fifth of the sprays, each 1.8 times as large, drawn only into the sun's shadow map. */
   shade: InstancedMesh | null
   leafMat: MeshStandardMaterial | null
-  loCount: number
   fruit: InstancedMesh | null
   litter: InstancedMesh | null
   litterMat: MeshStandardMaterial | null
-  u: { uPhase: IUniform<number>, uSwayAmp: IUniform<number>, uLeafOcc: IUniform<number>, uLo: IUniform<number> }
-  woodOcc: Float32Array
-  isLo: boolean
+  u: { uPhase: IUniform<number>, uSwayAmp: IUniform<number>, uLeafOcc: IUniform<number>, uLodScale: IUniform<number> }
+  level: Lod
   dress: Dress | null
 }
 
@@ -631,64 +754,107 @@ export function buildGardenTrees (assets: TreeAssets, plantings: GardenPlanting[
   const disposables: Array<{ dispose(): void }> = []
   const keep = <T extends { dispose(): void }>(x: T): T => { disposables.push(x); return x }
   const wind = assets.uniforms
-  const uSnow = { value: 0 }
+  const uTreeSnow = { value: 0 }
   const uSky = { value: 1 }
   let season: Season = 'spring'
   let view: 'room' | 'out' | 'aerial' = 'out'
 
-  // ---- materials, one bark and one leaf program for every tree
-  const barkMat = (g: Grown, u: Built['u']) => {
+  // ---- the bark: the bonsai's bark and its shader, and what a tree in a garden has besides
+  const barkMat = (g: Grown, kind: GardenKind, u: Built['u'], scale: number) => {
+    // The damp, mossy foot: the lowest half metre or so, whatever the tree's size.
+    const foot = 0.9 / scale
     const s = assets.surface(g.bark)
     const m = keep(new MeshStandardMaterial({ map: s.map, normalMap: s.normalMap, roughness: s.roughness, color: g.tint }))
     m.normalScale = new Vector2(1.5, 1.5)
     m.customProgramCacheKey = () => 'gardenBark'
     const red = new Color(g.red)
+    const look = BARK_LOOK[kind]
     m.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
       barkShader(shader)
-      Object.assign(shader.uniforms, { uTime: wind.uTime, uBreeze: wind.uBreeze, uSnow, uSky, ...u, uRed: { value: red } })
+      Object.assign(shader.uniforms, { uTime: wind.uTime, uBreeze: wind.uBreeze, uTreeSnow, uSky, ...u, uRed: { value: red }, uStreak: { value: look.streak }, uLichen: { value: look.lichen }, uFissure: { value: look.fissure }, uFissUp: { value: look.up * MODEL }, uGrey: { value: look.grey ?? 0 }, uFoot: { value: foot }, uDark: { value: look.dark ?? 1 } })
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute float aLeafOcc;\nattribute float aRed;\nvarying float vLeafOcc;\nvarying float vRed;\nvarying vec3 vUpW;\n' + SWAY_GLSL)
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed += gtSway(transformed);\nvLeafOcc = aLeafOcc;\nvRed = aRed;\nvUpW = normalize(mat3(modelMatrix) * objectNormal);')
+        .replace('#include <common>', '#include <common>\nattribute float aLeafOcc;\nattribute float aRed;\nattribute float aBend;\nvarying float vLeafOcc;\nvarying float vRed;\nvarying vec3 vUpW;\n' + SWAY_GLSL)
+        // The trunk hardly moves; the limbs more; the twigs go with the leaves.
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed += gtSway(transformed) * aBend;\nvLeafOcc = aLeafOcc;\nvRed = aRed;\nvUpW = normalize(mat3(modelMatrix) * objectNormal);')
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform float uSnow;\nuniform float uLeafOcc;\nuniform float uSky;\nuniform vec3 uRed;\nvarying float vLeafOcc;\nvarying float vRed;\nvarying vec3 vUpW;')
+        .replace('#include <common>', '#include <common>\nuniform float uTreeSnow;\nuniform float uLeafOcc;\nuniform float uSky;\nuniform vec3 uRed;\nuniform float uStreak;\nuniform float uLichen;\nuniform float uFissure;\nuniform float uFissUp;\nuniform float uGrey;\nuniform float uFoot;\nuniform float uDark;\nvarying float vLeafOcc;\nvarying float vRed;\nvarying vec3 vUpW;')
         .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, uRed * (0.45 + 0.9 * dot(diffuseColor.rgb, vec3(0.5))), vRed * 0.85);')
         .replace('#include <emissivemap_fragment>', [
           '#include <emissivemap_fragment>',
+          '{',
+          '  vec3 nW = normalize(vUpW);',
+          // Dark barks are darkened here, after the bonsai's shader, which reads dark bark as wet and greens it.
+          '  diffuseColor.rgb *= uDark;',
+          // Pale striations along the young wood (the maple's grey-green, the cherry's bands are across, but read alike at a distance).
+          '  float stri = smoothstep(0.55, 0.85, woodNoise(vec3(vWood.x * 160.0, vWood.y * 7.0, vWood.z * 160.0)));',
+          '  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.4 + 0.025, stri * uStreak * (1.0 - smoothstep(0.0, 0.5, vMoss)));',
+          // Lichen: pale grey-green rosettes on the older wood, never on the twigs.
+          '  float lich = smoothstep(0.68, 0.74, woodNoise(vWood * 48.0 + 7.0) * 0.65 + woodNoise(vWood * 160.0) * 0.35);',
+          '  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.15, 1.22, 1.05) + vec3(0.03, 0.04, 0.02), lich * uLichen * 0.6 * smoothstep(0.2, 0.9, vLeafOcc + vMoss));',
+          // Fissures: the bark of the lower trunk split into long ridges and plates, darker in the cracks.
+          '  float fz = (1.0 - smoothstep(uFissUp * 0.3, uFissUp, vWood.y)) * uFissure;',
+          '  float fn = woodNoise(vec3(vWood.x * 120.0, vWood.y * 5.0, vWood.z * 120.0)) * 0.75 + woodNoise(vec3(vWood.x * 300.0, vWood.y * 24.0, vWood.z * 300.0)) * 0.25;',
+          '  float crack = 1.0 - smoothstep(0.0, 0.045, abs(fn - 0.5));',
+          '  diffuseColor.rgb *= 1.0 - fz * (0.38 * crack - 0.1 * smoothstep(0.55, 0.8, fn));',
+          // Grey, as old bark is under its weathering: the tint alone leaves it too green.
+          '  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.33))), uGrey);',
+          // Damp at the foot, most on the north (+x), which the sun never dries; moss climbs out of the ground there.
+          '  float foot = 1.0 - smoothstep(0.0, uFoot, vWood.y);',
+          '  float north = smoothstep(-0.35, 0.85, nW.x);',
+          '  float mn = woodNoise(vWood * 60.0) * 0.6 + woodNoise(vWood * 170.0) * 0.4;',
+          '  float mk = foot * foot * north * smoothstep(0.5, 0.64, mn);',
+          '  diffuseColor.rgb *= 1.0 - 0.2 * foot * (0.4 + 0.6 * north);',
+          '  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.17, 0.2, 0.09) * (0.75 + 0.5 * mn), mk * 0.7);',
+          '}',
           // Under a full crown the wood is in the leaves' shade.
           'diffuseColor.rgb *= mix(1.0, vLeafOcc, uLeafOcc);',
           // Snow along the tops of the limbs, in ridges, not on their flanks.
-          'float lie = uSnow * smoothstep(0.35, 0.75, normalize(vUpW).y + 0.25 * (woodNoise(vWood * 37.0) - 0.5));',
+          'float lie = uTreeSnow * smoothstep(0.35, 0.75, normalize(vUpW).y + 0.25 * (woodNoise(vWood * 37.0) - 0.5));',
           'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92, 0.94, 0.97), lie);',
           // The open sky's own light, a little, as everything outdoors has.
           'totalEmissiveRadiance += diffuseColor.rgb * 0.06 * uSky;'
         ].join('\n'))
     }
+    // Rain darkens the bark and makes it shine on its upper faces (precip.ts).
+    weathered(m, { snow: 0, wet: 1 })
     return m
   }
 
-  const leafMaterial = (t: Texture, u: Built['u'], evergreen: boolean) => {
-    const m = keep(new MeshStandardMaterial({ map: t, alphaTest: 0.42, side: DoubleSide, roughness: 0.75, metalness: 0 }))
-    m.customProgramCacheKey = () => 'gardenLeaf'
+  // ---- the sprays: one program for every tree, the painted spray read as data
+  const leafMaterial = (spray: SprayKind, d: Dress, u: Built['u']) => {
+    const tx = sprayTexture(spray)
+    const m = keep(new MeshStandardMaterial({ map: tx.map, normalMap: tx.normalMap, alphaTest: 0.42, side: DoubleSide, roughness: d.hold === 'tuft' || d.hold === 'hang' ? 0.7 : 0.55, metalness: 0 }))
+    m.normalScale = new Vector2(0.8, 0.8)
+    m.customProgramCacheKey = () => 'gardenSpray'
+    const pal = d.colors.map(c => new Color(c))
+    const avg = pal.reduce((a, c) => a.add(c), new Color(0, 0, 0)).multiplyScalar(1 / pal.length)
+    const lumOf = (c: Color) => c.r * 0.3 + c.g * 0.59 + c.b * 0.11
+    const uni = {
+      uData: { value: tx.data }, uTwig: { value: new Color(d.twig) }, uAccent: { value: new Color(d.accent ?? d.twig) },
+      uAlt: { value: new Color(d.alt ?? d.colors[0]) }, uAltK: { value: d.alt ? (d.altK ?? 0.2) : 0 }, uHue: { value: d.hue ?? 0.03 }, uPalLum: { value: Math.max(0.02, lumOf(avg)) },
+      uEver: { value: d.evergreen ? 1 : 0 }
+    }
     m.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
-      Object.assign(shader.uniforms, { uTime: wind.uTime, uBreeze: wind.uBreeze, uSunDir: wind.uSunDir, uSun: wind.uSun, uSnow, uSky, ...u, uEver: { value: evergreen ? 1 : 0 } })
+      Object.assign(shader.uniforms, { uTime: wind.uTime, uBreeze: wind.uBreeze, uSunDir: wind.uSunDir, uSun: wind.uSun, uTreeSnow, uSky, ...u, ...uni })
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute vec4 aPad;\nattribute float aLoS;\nuniform float uLo;\nvarying float vPadUp;\n' + SWAY_GLSL)
+        .replace('#include <common>', '#include <common>\nattribute vec4 aPad;\nattribute float aLoS;\nuniform float uLodScale;\nvarying float vPadUp;\nvarying float vRnd;\n' + SWAY_GLSL)
         .replace('#include <begin_vertex>', [
           '#include <begin_vertex>',
-          // Far off, a third of the clusters stand for all of them, larger.
-          'transformed *= mix(1.0, aLoS, uLo);',
-          // Each cluster flutters about where it is attached.
+          // Farther off, fewer sprays stand for all of them, larger.
+          'transformed *= uLodScale;',
+          // Each spray flutters about where it is attached, its tip most.
           'float ph = dot(instanceMatrix[3].xyz, vec3(37.0, 17.0, 29.0));',
-          'float fl = (sin(uTime * 1.9 + ph) + 0.5 * sin(uTime * 3.1 + ph * 1.7)) * uBreeze;',
-          'transformed.x += fl * 0.05 * max(position.y, 0.0);',
-          'transformed.z += fl * 0.035 * max(position.y, 0.0) * cos(ph);',
-          'vPadUp = aPad.y * aPad.w;'
+          'float fl = (sin(uTime * 1.9 + ph) + 0.5 * sin(uTime * 3.1 + ph * 1.7) + 0.3 * sin(uTime * 5.3 + ph * 2.9)) * uBreeze;',
+          'transformed.z += fl * 0.07 * position.y;',
+          'transformed.x += fl * 0.03 * position.y * cos(ph);',
+          'vPadUp = aPad.y * aPad.w;',
+          'vRnd = aLoS;'
         ].join('\n'))
         .replace('#include <defaultnormal_vertex>', [
           '#include <defaultnormal_vertex>',
           // The crown is lit as one rounded mass: each card's normal leans out of it.
           'vec3 padN = normalMatrix * aPad.xyz;',
-          'transformedNormal = normalize(mix(transformedNormal * (dot(transformedNormal, padN) < 0.0 ? -1.0 : 1.0), padN, 0.55 + 0.3 * aPad.w));'
+          'transformedNormal = normalize(mix(transformedNormal * (dot(transformedNormal, padN) < 0.0 ? -1.0 : 1.0), padN, 0.5 + 0.3 * aPad.w));'
         ].join('\n'))
         .replace('#include <project_vertex>', [
           'vec4 mvPosition = vec4(transformed, 1.0);',
@@ -700,43 +866,100 @@ export function buildGardenTrees (assets: TreeAssets, plantings: GardenPlanting[
           'gl_Position = projectionMatrix * mvPosition;'
         ].join('\n'))
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform vec3 uSunDir;\nuniform float uSun;\nuniform float uSnow;\nuniform float uSky;\nuniform float uEver;\nvarying float vPadUp;')
-        .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);')
-        .replace('#include <color_fragment>', [
-          '#include <color_fragment>',
-          'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.92, 0.96), uSnow * uEver * 0.85 * smoothstep(0.35, 0.75, vPadUp));'
+        .replace('#include <common>', [
+          '#include <common>',
+          'uniform vec3 uSunDir; uniform float uSun; uniform float uTreeSnow; uniform float uSky; uniform float uEver;',
+          'uniform sampler2D uData; uniform vec3 uTwig; uniform vec3 uAccent; uniform vec3 uAlt; uniform float uAltK; uniform float uHue; uniform float uPalLum;',
+          'varying float vPadUp; varying float vRnd;',
+          'float sprWood = 0.0; float sprBri = 1.0;'
         ].join('\n'))
+        .replace('#include <map_fragment>', [
+          '#ifdef USE_MAP',
+          'vec4 sprT = texture2D(map, vMapUv);',
+          'vec2 sprD = texture2D(uData, vMapUv).rg;',
+          // Far off the mipmaps thin the coverage out: hold it up as the texels shrink.
+          'vec2 sprG = fwidth(vMapUv) * 512.0;',
+          'float sprMip = max(0.0, log2(max(sprG.x, sprG.y)));',
+          'diffuseColor.a *= clamp(sprT.a * (1.0 + 0.28 * sprMip), 0.0, 1.0);',
+          'sprWood = smoothstep(0.75, 0.9, sprD.g);',
+          'float sprAcc = smoothstep(0.3, 0.4, sprD.g) * (1.0 - sprWood);',
+          'sprBri = mix(sprT.r, min(1.0, sprT.r / 0.45), sprWood);',
+          '#endif'
+        ].join('\n'))
+        .replace('#include <color_fragment>', [
+          '#if defined( USE_COLOR_ALPHA ) || defined( USE_COLOR ) || defined( USE_INSTANCING_COLOR )',
+          'vec3 leafC = vColor.rgb;',
+          '#else',
+          'vec3 leafC = vec3(0.4, 0.6, 0.3);',
+          '#endif',
+          '#ifdef USE_MAP',
+          // Each leaf its own: some take the season's second colour, each a shade and a hue of its own.
+          'float lid = fract(sprD.r * 3.7 + vRnd);',
+          'float lum = dot(leafC, vec3(0.3, 0.59, 0.11));',
+          'leafC = mix(leafC, uAlt * lum / uPalLum, step(1.0 - uAltK, lid));',
+          'leafC *= 0.82 + 0.36 * fract(sprD.r * 7.31 + vRnd * 3.0);',
+          'leafC.r *= 1.0 + (fract(sprD.r * 5.13 + vRnd * 1.7) - 0.5) * uHue * 4.0;',
+          'leafC.g *= 1.0 - (fract(sprD.r * 5.13 + vRnd * 1.7) - 0.5) * uHue * 1.5;',
+          // The back of a leaf is paler and greyer than its face.
+          'if (!gl_FrontFacing) { leafC = mix(leafC, vec3(dot(leafC, vec3(0.3, 0.59, 0.11))) * vec3(0.92, 1.08, 0.8), 0.4) * 1.12; }',
+          'vec3 sprC = mix(leafC, uAccent, sprAcc);',
+          'sprC = mix(sprC, uTwig, sprWood);',
+          'diffuseColor.rgb = sprC * sprBri;',
+          '#endif',
+          'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.92, 0.96), uTreeSnow * uEver * 0.85 * smoothstep(0.35, 0.75, vPadUp) * (1.0 - sprWood));'
+        ].join('\n'))
+        .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nvec3 crownN = normalize(vNormal);\nnormal = crownN;')
+        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(crownN + (normal - crownN) * 0.9);')
         .replace('#include <emissivemap_fragment>', [
           '#include <emissivemap_fragment>',
-          // Leaves are thin: against the sun they glow with the light coming through.
+          // Leaves are thin: against the sun they glow with the light coming through, yellow-green.
           'float through = pow(clamp(dot(normalize(vViewPosition), -uSunDir), 0.0, 1.0), 2.0);',
-          'totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.92, 0.62) * through * uSun * 0.7;',
+          'totalEmissiveRadiance += diffuseColor.rgb * vec3(1.05, 1.0, 0.5) * through * uSun * 0.85 * (1.0 - sprWood);',
           'totalEmissiveRadiance += diffuseColor.rgb * 0.08 * uSky;'
         ].join('\n'))
     }
+    weathered(m, { snow: 0, wet: 0.6 })
     return m
   }
 
-  const geoCache = new Map<FoliageKind, BufferGeometry>()
-  const shapeOf = (k: FoliageKind) => {
-    let g = geoCache.get(k)
-    if (!g) { g = keep(foliageGeometry(k)); geoCache.set(k, g) }
+  /** A card's shape, by spray and how it is held: shared by every tree that wears it. */
+  const geoCache = new Map<string, BufferGeometry>()
+  const cardOf = (spray: SprayKind, hold: Hold) => {
+    const key = spray + hold
+    let g = geoCache.get(key)
+    if (!g) {
+      const a = sprayTexture(spray).aspect
+      // A pine's brush is the bonsai's tuft (an upright ring of cards and a ring leaning out round it) wearing the painted needles.
+      g = keep(hold === 'tuft' ? foliageGeometry('needle') : hold === 'bloom' ? sprayGeometry(a, 0.05, 0.02, true) : hold === 'hang' ? sprayGeometry(a, 0.12, 0.18) : sprayGeometry(a, 0.16, 0.1))
+      geoCache.set(key, g)
+    }
     return g
   }
+  const fruitGeo = { round: keep(new SphereGeometry(1, 10, 8)), cone: keep(new ConeGeometry(1, 2, 8, 3)) }
+  fruitGeo.cone.translate(0, -1, 0)
+  const fruitMats = new Map<string, MeshStandardMaterial>()
 
   // ---- each tree
   const built: Built[] = plantings.map((p) => {
     const r = makeRng(p.seed * 7919 + 17)
     const localLean = p.lean ? v3(Math.sin(p.lean.to - p.face), 0, Math.cos(p.lean.to - p.face)).multiplyScalar(p.lean.by) : v3(0, 0, 0)
-    const gr = grow(p.kind, localLean, r)
     const g = new Group()
     g.position.set(p.x, p.y, p.z)
     g.rotation.y = p.face
     const scale = p.h / MODEL
     g.scale.setScalar(scale)
+    g.updateMatrix()
+    // The house and the walls, as this tree's own space sees them.
+    const W = new Vector3()
+    blocked = (q: Vector3) => {
+      W.copy(q).applyMatrix4(g.matrix)
+      return KEEP_OUT.some(b => b.containsPoint(W))
+    }
+    const gr = grow(p.kind, localLean, r)
+    blocked = () => false
     g.userData.info = p.info ?? p.kind
-    const u = { uPhase: { value: r() * TAU }, uSwayAmp: { value: 0.022 }, uLeafOcc: { value: 1 }, uLo: { value: 0 } }
-    const mat = barkMat(gr, u)
+    const u = { uPhase: { value: r() * TAU }, uSwayAmp: { value: 0.022 }, uLeafOcc: { value: 1 }, uLodScale: { value: 1 } }
+    const mat = barkMat(gr, p.kind, u, scale)
 
     // The leafy nodes, and the light in the crown round them.
     const nodes = subtree(gr.root)
@@ -753,117 +976,127 @@ export function buildGardenTrees (assets: TreeAssets, plantings: GardenPlanting[
     }
     // The wood is shaded by the leaves round it while the tree is in leaf.
     const woodLight = (n: TNode) => clamp(0.25 + 0.85 * field.shade(n.pos, SKY_DIRS, 0.16), 0.3, 1)
+    const rootR = gr.root.radius
 
-    const skin = (root: TNode, bark: BarkId | undefined, s: number) => {
+    const skin = (root: TNode, bark: BarkId | undefined) => {
       const w = buildWood(root, { origin: v3(0, 0, 0), seed: p.seed, flare: true, bark })
       w.caps.dispose()
       const vc = w.geometry.getAttribute('position').count
-      const occ = new Float32Array(vc); const red = new Float32Array(vc)
+      const occ = new Float32Array(vc); const red = new Float32Array(vc); const bend = new Float32Array(vc)
       const nl = w.nodes.map(woodLight)
       const ny = w.nodes.map(n => smooth(gr.redFrom * gr.height, gr.redFrom * gr.height + 0.5, n.pos.y))
-      for (let i = 0; i < vc; i++) { const k = w.vertNode[i] as number; occ[i] = nl[k] as number; red[i] = ny[k] as number }
+      // How freely the wood moves in the wind: the twigs with the leaves, the trunk hardly at all.
+      const nb = w.nodes.map(n => Math.max(0.08, 1 - smooth(gr.twig * 2, rootR * 0.6, n.radius)))
+      for (let i = 0; i < vc; i++) { const k = w.vertNode[i] as number; occ[i] = nl[k] as number; red[i] = ny[k] as number; bend[i] = nb[k] as number }
       w.geometry.setAttribute('aLeafOcc', new BufferAttribute(occ, 1))
       w.geometry.setAttribute('aRed', new BufferAttribute(red, 1))
-      const m = new Mesh(keep(w.geometry), mat)
-      m.receiveShadow = true
-      m.userData.info = g.userData.info
-      void s
-      return m
+      w.geometry.setAttribute('aBend', new BufferAttribute(bend, 1))
+      // The bonsai's moss is for a tree in a pot, watered daily; out here the bark's own foot (above) carries it, so calm it.
+      const moss = w.geometry.getAttribute('aMoss') as BufferAttribute | undefined
+      if (moss) { for (let i = 0; i < moss.count; i++) { moss.setX(i, moss.getX(i) * 0.3) } }
+      return keep(w.geometry)
     }
-    const hi = skin(gr.root, gr.bark, 1)
-    const lo = skin(coarse(gr.root, gr.twig * 2.6), undefined, 0)
+    const full = skin(gr.root, gr.bark)
+    const mid = skin(coarse(gr.root, gr.twig * 1.7), undefined)
+    const hi = new Mesh(full, mat)
+    hi.receiveShadow = true
+    hi.userData.info = g.userData.info
+    const lo = new Mesh(skin(coarse(gr.root, gr.twig * 3.2), undefined), mat)
+    lo.receiveShadow = true
+    lo.userData.info = g.userData.info
     lo.layers.set(SHADOW_ONLY)
     lo.castShadow = true
     lo.userData.caster = true
     g.add(hi, lo)
     group.add(g)
     return {
-      p, g, scale, grown: gr, hi, lo, leafy, leaves: null, shade: null, leafMat: null, loCount: 0, fruit: null, litter: null, litterMat: null, u,
-      woodOcc: new Float32Array(0), isLo: false, dress: null,
-      light, outN
-    } as Built & { light: Map<TNode, number>, outN: Map<TNode, Vector3> }
+      p, g, scale, grown: gr, hi, full, mid, lo, leafy, light, outN, leaves: null, shade: null, leafMat: null, fruit: null, litter: null, litterMat: null, u,
+      level: 0 as Lod, dress: null
+    }
   })
 
   // ---- foliage for a season
   const M = new Matrix4(); const X = new Vector3(); const Y = new Vector3(); const Z = new Vector3(); const P = new Vector3(); const C = new Color(); const Q = new Quaternion(); const S3 = new Vector3()
-  const dressTree = (b: Built & { light?: Map<TNode, number>, outN?: Map<TNode, Vector3> }) => {
+  const dressTree = (b: Built) => {
     const d = DRESS[b.p.kind === 'kaede' ? 'momiji' : b.p.kind][season]
     if (b.dress === d) { return }
     b.dress = d
-    for (const x of [b.leaves, b.fruit, b.litter]) {
-      if (x) { b.g.remove(x); group.remove(x); x.geometry.dispose(); x.dispose() }
+    for (const x of [b.leaves, b.fruit]) {
+      if (x) { b.g.remove(x); x.dispose() }
     }
+    if (b.leaves) { b.leaves.geometry.dispose() }
+    if (b.litter) { group.remove(b.litter); b.litter.geometry.dispose(); b.litter.dispose() }
     if (b.shade) { b.g.remove(b.shade); b.shade.dispose() }
     b.leaves = null; b.shade = null; b.fruit = null; b.litter = null
-    b.u.uLeafOcc.value = d.kind === 'none' ? 0 : d.fill
+    b.u.uLeafOcc.value = d.spray && d.hold !== 'bloom' && d.spray !== 'twigs' && d.spray !== 'plumTwigs' ? d.fill : 0
     const r = makeRng(b.p.seed * 31 + season.length)
-    // Leaves, or flowers.
-    if (d.kind !== 'none') {
+    if (d.spray) {
       const show = b.leafy.filter(() => r() < d.fill)
       const count = show.length * d.per
-      const geo = shapeOf(d.kind).clone()
+      // Each tree's instanced attributes ride on its own copy of the card (a few dozen vertices): copies, not shared
+      // buffers, so that letting one go at a change of season leaves the others' bindings whole.
+      const geo = cardOf(d.spray, d.hold).clone()
       const aPad = new Float32Array(count * 4); const aLoS = new Float32Array(count)
-      const mesh = new InstancedMesh(geo, b.leafMat ?? undefined, count)
-      // A third of them, spread through the crown, come first: they alone are drawn far off.
-      const order = show.map((n, i) => ({ n, i, k: r() }))
+      const mesh = new InstancedMesh(geo, undefined, count)
+      // In a random order, so that any first share of them is spread through the crown: the far levels draw only that.
+      const order = show.map(n => ({ n, k: r() }))
       order.sort((a, c) => a.k - c.k)
       const pal = d.colors.map(c => new Color(c))
+      const maple = b.p.kind === 'momiji' || b.p.kind === 'kaede'
       let k = 0
-      const light = b.light as Map<TNode, number>; const outN = b.outN as Map<TNode, Vector3>
       for (const { n } of order) {
         const nr = makeRng(n.id * 7919 + 3)
         const parent = n.parent ? n.parent.pos : n.pos
-        const D = outN.get(n) as Vector3
-        const lit = light.get(n) as number
+        const D = b.outN.get(n) as Vector3
+        const lit = b.light.get(n) as number
         for (let j = 0; j < d.per; j++) {
-          P.copy(n.pos).lerp(parent, rand(nr, 0, 0.8))
-          P.x += rand(nr, -1, 1) * 0.012; P.y += rand(nr, -1, 1) * 0.012; P.z += rand(nr, -1, 1) * 0.012
-          let sx = d.size * rand(nr, 0.8, 1.2); let sy = sx
-          if (d.kind === 'leaf') {
-            // Leaves spread from the shoot, faces turned to the light; a maple's lie flat in their tiers.
-            const flat = b.p.kind === 'momiji' ? 0.75 : 0.45
-            const yaw = rand(nr, 0, TAU)
-            Y.set(Math.cos(yaw), rand(nr, -0.3, 0.2), Math.sin(yaw)).addScaledVector(n.dir, 0.4).addScaledVector(D, 0.3)
+          P.copy(n.pos).lerp(parent, rand(nr, 0, 0.7))
+          const sz = d.size * rand(nr, 0.8, 1.15)
+          if (d.hold === 'flat') {
+            // The shoot's end reaches out; its leaves lie flat to the light, a maple's flattest, in its tiers.
+            const flat = maple ? 0.85 : 0.55
+            Y.copy(n.dir).addScaledVector(D, 0.35)
+            Y.x += rand(nr, -0.5, 0.5); Y.z += rand(nr, -0.5, 0.5); Y.y += rand(nr, -0.2, 0.15)
             Y.y *= 1 - flat
             Y.normalize()
-            Z.set(rand(nr, -0.4, 0.4), 1, rand(nr, -0.4, 0.4)).addScaledVector(D, 0.5)
-            Z.addScaledVector(Y, -Z.dot(Y)).normalize()
-            X.copy(Y).cross(Z)
-          } else if (d.kind === 'blossom') {
-            Z.set(rand(nr, -1, 1), rand(nr, -0.2, 1), rand(nr, -1, 1)).addScaledVector(D, 0.8).normalize()
-            X.set(rand(nr, -1, 1), rand(nr, -1, 1), rand(nr, -1, 1))
-            X.addScaledVector(Z, -X.dot(Z)).normalize()
-            Y.copy(Z).cross(X)
-            P.addScaledVector(n.dir, rand(nr, -0.03, 0.01))
-            sx *= 0.9; sy = sx
+            Z.set(rand(nr, -0.35, 0.35), 1, rand(nr, -0.35, 0.35)).addScaledVector(D, maple ? 0.25 : 0.5)
+          } else if (d.hold === 'tuft') {
+            // A brush of needles stands up and out of its cloud.
+            Y.set(rand(nr, -0.35, 0.35), 0.9, rand(nr, -0.35, 0.35)).addScaledVector(n.dir, 0.45).addScaledVector(D, 0.45).normalize()
+            Z.set(rand(nr, -1, 1), 0, rand(nr, -1, 1))
+          } else if (d.hold === 'bloom') {
+            // Flowers along the wood: the card runs with the shoot and faces out of the crown.
+            Y.copy(n.dir).add(v3(rand(nr, -0.2, 0.2), rand(nr, -0.1, 0.2), rand(nr, -0.2, 0.2))).normalize()
+            Z.copy(D).add(v3(rand(nr, -0.4, 0.4), rand(nr, -0.2, 0.3), rand(nr, -0.4, 0.4)))
+            P.copy(n.pos).lerp(parent, rand(nr, 0.2, 1))
           } else {
-            // Tufts of needles and sprays of scale leaves point up and out of the cloud.
-            const jit = d.kind === 'needle' ? 0.35 : 0.6
-            Y.set(rand(nr, -1, 1) * jit, d.kind === 'needle' ? 0.9 : 0.5, rand(nr, -1, 1) * jit).addScaledVector(n.dir, 0.4).addScaledVector(D, 0.5).normalize()
-            const yaw = rand(nr, 0, TAU)
-            X.set(Math.cos(yaw), 0, Math.sin(yaw))
-            X.addScaledVector(Y, -X.dot(Y)).normalize()
-            Z.copy(X).cross(Y)
-            sx *= d.kind === 'needle' ? 1.1 : 1.3
+            // Sprays that hang from the limb, turned out.
+            Y.copy(n.dir).add(v3(rand(nr, -0.3, 0.3), -0.55, rand(nr, -0.3, 0.3))).normalize()
+            Z.copy(D).add(v3(0, 0.6, 0))
           }
+          Z.addScaledVector(Y, -Z.dot(Y))
+          if (Z.lengthSq() < 1e-6) { Z.set(1, 0, 0).addScaledVector(Y, -Y.x) }
+          Z.normalize()
+          X.copy(Y).cross(Z)
           M.set(
-            X.x * sx, Y.x * sy, Z.x * sx, P.x,
-            X.y * sx, Y.y * sy, Z.y * sx, P.y,
-            X.z * sx, Y.z * sy, Z.z * sx, P.z,
+            X.x * sz, Y.x * sz, Z.x * sz, P.x,
+            X.y * sz, Y.y * sz, Z.y * sz, P.y,
+            X.z * sz, Y.z * sz, Z.z * sz, P.z,
             0, 0, 0, 1
           )
           mesh.setMatrixAt(k, M)
           aPad.set([D.x, D.y, D.z, 1], k * 4)
-          aLoS[k] = 1.55
-          // Colour: one of the season's, darker deep in the crown and underneath, a little of its own.
+          aLoS[k] = nr()
+          // Colour: one of the season's, darker deep in the crown and underneath.
           C.copy(pal[Math.floor(nr() * pal.length)] as Color)
-          if (season === 'autumn' && (b.p.kind === 'momiji' || b.p.kind === 'kaede' || b.p.kind === 'kaki')) {
-            // The outside of the crown, in the sun, turns first and reddest.
+          if (season === 'autumn' && (maple || b.p.kind === 'kaki')) {
+            // The outside of the crown, in the sun, turns first and reddest; the inside is still yellow-green.
             C.lerp(pal[0] as Color, clamp(lit * 1.2 - 0.2) * 0.6)
-            if (lit < 0.35) { C.lerp(new Color('#8a8a30'), 0.35) }
+            if (lit < 0.3) { C.lerp(new Color('#b0a030'), 0.35 * (1 - lit / 0.3)) }
           }
+          if (season === 'spring' && maple && lit > 0.5 && nr() < 0.35) { C.lerp(new Color('#b8603c'), 0.5) }
           C.offsetHSL(rand(nr, -0.012, 0.012), 0, 0)
-          C.multiplyScalar(lerp(0.32, 1.08, lit) * rand(nr, 0.88, 1.08))
+          C.multiplyScalar(lerp(0.45, 1.12, lit) * rand(nr, 0.88, 1.08))
           mesh.setColorAt(k, C)
           k++
         }
@@ -871,48 +1104,53 @@ export function buildGardenTrees (assets: TreeAssets, plantings: GardenPlanting[
       mesh.count = k
       geo.setAttribute('aPad', new InstancedBufferAttribute(aPad, 4))
       geo.setAttribute('aLoS', new InstancedBufferAttribute(aLoS, 1))
-      const tex = assets.leafTexture(d.tex)
-      if (!b.leafMat || b.leafMat.map !== tex || (b.leafMat.userData.ever as boolean) !== !!d.evergreen) {
-        b.leafMat = leafMaterial(tex, b.u, !!d.evergreen)
-        b.leafMat.userData.ever = !!d.evergreen
-      }
+      if (b.leafMat) { b.leafMat.dispose() }
+      b.leafMat = leafMaterial(d.spray, d, b.u)
       mesh.material = b.leafMat
       mesh.frustumCulled = true
       mesh.computeBoundingSphere()
       mesh.userData.info = b.g.userData.info
       mesh.receiveShadow = true
       b.leaves = mesh
-      b.loCount = Math.ceil(k / 3)
       b.g.add(mesh)
-      // The crown's shadow, cheaply: the first fifth of the leaves (spread through it), each card 1.8 times as large, on the shadow-only layer.
-      const nShade = Math.ceil(k / 5)
-      const shade = new InstancedMesh(geo, b.leafMat, nShade)
-      for (let i = 0; i < nShade; i++) {
-        mesh.getMatrixAt(i, M)
-        shade.setMatrixAt(i, M.scale(S3.setScalar(1.8)))
+      // The crown's shadow, cheaply: the first fifth of the sprays (spread through it), each card 1.8 times as large, on the shadow-only layer.
+      // Bare twigs cast nothing worth the cost.
+      if (d.spray !== 'twigs' && d.spray !== 'plumTwigs') {
+        const nShade = Math.ceil(k / 5)
+        const shade = new InstancedMesh(geo, b.leafMat, nShade)
+        for (let i = 0; i < nShade; i++) {
+          mesh.getMatrixAt(i, M)
+          shade.setMatrixAt(i, M.scale(S3.setScalar(1.8)))
+        }
+        shade.layers.set(SHADOW_ONLY)
+        shade.castShadow = true
+        shade.userData.caster = true
+        shade.computeBoundingSphere()
+        b.shade = shade
+        b.g.add(shade)
       }
-      shade.layers.set(SHADOW_ONLY)
-      shade.castShadow = true
-      shade.userData.caster = true
-      shade.computeBoundingSphere()
-      b.shade = shade
-      b.g.add(shade)
     }
-    // Fruit: persimmons at the ends of the shoots, hanging.
+    // Fruit and cones at the ends of the shoots, hanging.
     if (d.fruit) {
+      const F = d.fruit
       const tips = b.leafy.filter(n => !n.children.length)
-      const n = Math.min(d.fruit, tips.length)
-      const geo = new SphereGeometry(1, 10, 8)
-      geo.scale(1, 0.82, 1)
-      const mat = keep(new MeshStandardMaterial({ color: '#f28c26', roughness: 0.36, emissive: '#3a1800' }))
-      const mesh = new InstancedMesh(geo, mat, n)
+      const n = Math.min(F.n, tips.length)
+      let fm = fruitMats.get(F.color)
+      if (!fm) {
+        fm = keep(new MeshStandardMaterial({ color: F.color, roughness: F.cone ? 0.9 : 0.36, emissive: F.cone ? '#000000' : new Color(F.color).multiplyScalar(0.12) }))
+        fruitMats.set(F.color, fm)
+      }
+      const mesh = new InstancedMesh(F.cone ? fruitGeo.cone : fruitGeo.round, fm, n)
       const pick = [...tips].sort(() => r() - 0.5).slice(0, n)
       pick.forEach((t, i) => {
-        P.copy(t.pos).add(v3(0, -0.028, 0))
-        mesh.setMatrixAt(i, M.compose(P, Q.identity(), S3.setScalar(rand(r, 0.0125, 0.015))))
-        mesh.setColorAt(i, C.set('#ffffff').lerp(new Color('#ffc890'), rand(r, 0, 0.35)).multiplyScalar(rand(r, 0.85, 1)))
+        P.copy(t.pos).add(v3(0, F.cone ? -0.004 : -F.size * 2, 0))
+        // A cone hangs from the wood behind the brush, tipped; a fruit hangs straight.
+        if (F.cone) { P.lerp(t.parent ? t.parent.pos : t.pos, 0.6); Q.setFromAxisAngle(v3(rand(r, -1, 1), 0, rand(r, -1, 1)).normalize(), rand(r, 0.2, 0.7)) } else { Q.identity() }
+        const s = F.size * rand(r, 0.85, 1.1)
+        mesh.setMatrixAt(i, M.compose(P, Q, S3.set(s, s * F.long, s)))
+        mesh.setColorAt(i, C.set('#ffffff').lerp(new Color('#ffe0c0'), rand(r, 0, 0.35)).multiplyScalar(rand(r, 0.8, 1)))
       })
-      mesh.userData.info = 'kaki'
+      mesh.userData.info = b.p.kind === 'kaki' ? 'kaki' : b.g.userData.info
       b.fruit = mesh
       b.g.add(mesh)
     }
@@ -938,7 +1176,7 @@ export function buildGardenTrees (assets: TreeAssets, plantings: GardenPlanting[
         const x = cx + Math.cos(a) * rr; const z = cz + Math.sin(a) * rr
         const y = b.p.litter(x, z)
         if (y === null) { continue }
-        const s = L.tex === 'blossom' ? rand(r, 0.05, 0.08) : rand(r, 0.16, 0.26)
+        const s = L.tex === 'blossom' ? rand(r, 0.05, 0.08) : rand(r, 0.12, 0.2)
         Q.setFromAxisAngle(UP, rand(r, 0, TAU))
         mesh.setMatrixAt(k, M.compose(P.set(x, y + 0.012 + k * 0.00002, z), Q, S3.set(s, 1, s)))
         mesh.setColorAt(k, C.copy(pal[Math.floor(r() * pal.length)] as Color).multiplyScalar(rand(r, 0.7, 1.0)))
@@ -947,22 +1185,30 @@ export function buildGardenTrees (assets: TreeAssets, plantings: GardenPlanting[
       mesh.count = k
       mesh.userData.info = 'ochiba'
       mesh.computeBoundingSphere()
+      mesh.visible = view === 'out'
       b.litter = mesh
       group.add(mesh)
     }
   }
 
-  const applyLod = (b: Built, lo: boolean) => {
-    b.isLo = lo
+  const applyLod = (b: Built, level: Lod) => {
+    b.level = level
     // The coarse wood is always there for the sun's shadow; the eye sees it only from afar.
-    b.hi.visible = !lo; b.lo.layers.set(lo ? 0 : SHADOW_ONLY)
-    b.u.uLo.value = lo ? 1 : 0
-    if (b.leaves) { b.leaves.count = lo ? b.loCount : b.leaves.instanceMatrix.count }
+    b.hi.visible = level < 2
+    b.hi.geometry = level === 0 ? b.full : b.mid
+    b.lo.layers.set(level === 2 ? 0 : SHADOW_ONLY)
+    b.u.uLodScale.value = LOD_GROW[level] as number
+    if (b.leaves) {
+      b.leaves.count = Math.ceil(b.leaves.instanceMatrix.count * (LOD_SHARE[level] as number))
+      // A winter crown's fine shoots are lost to the eye far off: not worth a draw.
+      const bare = b.dress?.spray === 'twigs' || b.dress?.spray === 'plumTwigs'
+      b.leaves.visible = !(bare && level === 2)
+    }
   }
 
   const setSeason = (s: Season) => {
     season = s
-    for (const b of built) { dressTree(b); applyLod(b, b.isLo) }
+    for (const b of built) { dressTree(b); applyLod(b, b.level) }
   }
   setSeason('spring')
 
@@ -970,7 +1216,7 @@ export function buildGardenTrees (assets: TreeAssets, plantings: GardenPlanting[
   return {
     group,
     setSeason,
-    setSnow (a: number) { uSnow.value = a },
+    setSnow (a: number) { uTreeSnow.value = a },
     setSun (v: number) { uSky.value = 0.05 + 0.95 * v },
     setView (v) {
       view = v
@@ -979,21 +1225,30 @@ export function buildGardenTrees (assets: TreeAssets, plantings: GardenPlanting[
     update (camera: Camera) {
       for (const b of built) {
         if (!b.g.visible) { continue }
-        const d = camera.position.distanceTo(tmp.set(b.p.x, b.p.y + b.p.h * 0.5, b.p.z))
-        // Near enough to see the bark and the single leaves: the whole tree; else the coarse one.
-        const lo = view !== 'out' || d > 10 + b.p.h * 0.65
-        if (lo !== b.isLo) { applyLod(b, lo) }
+        // From the eye to the edge of the crown, roughly.
+        const d = camera.position.distanceTo(tmp.set(b.p.x, b.p.y + b.p.h * 0.5, b.p.z)) - b.p.h * 0.35
+        let level: Lod = b.level
+        if (view !== 'out') {
+          level = 2
+        } else {
+          const at = (k: number) => (LOD_AT[k] as number) + (b.level > k ? -LOD_MARGIN : LOD_MARGIN)
+          level = d < at(0) ? 0 : d < at(1) ? 1 : 2
+        }
+        if (level !== b.level) { applyLod(b, level) }
       }
     },
     stats () {
       return built.map(b => {
-        const w = (b.isLo ? b.lo : b.hi).geometry.index?.count ?? 0
+        const w = (b.level === 2 ? b.lo : b.hi).geometry.index?.count ?? 0
         const l = b.leaves ? (b.leaves.geometry.index?.count ?? 0) * b.leaves.count : 0
-        return { kind: b.p.kind, tris: Math.round((w + l) / 3), lo: b.isLo }
+        return { kind: b.p.kind, tris: Math.round((w + l) / 3), lo: b.level === 2 }
       })
     },
     dispose () {
-      for (const b of built) { for (const x of [b.leaves, b.fruit, b.litter]) { if (x) { x.geometry.dispose(); x.dispose() } } b.shade?.dispose() }
+      for (const b of built) {
+        for (const x of [b.leaves, b.fruit, b.litter]) { x?.dispose() }
+        b.leaves?.geometry.dispose(); b.litter?.geometry.dispose(); b.shade?.dispose(); b.leafMat?.dispose()
+      }
       for (const d of disposables) { d.dispose() }
     }
   }

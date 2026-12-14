@@ -137,8 +137,8 @@ function nearTrees (): GardenPlanting[] {
     south: seenFromRoom(x, z), info: kind === 'kaede' ? 'momiji' : kind, litter: litter ? onGround : undefined
   })
   return [
-    at('kaki', 17.5, 11.5, 17, 1.2, [0.05, 0.08], 12, true),
-    at('akamatsu', -17.2, -4.5, 28, 0.2, [0.42, 0.06], 13)
+    at('kaki', 17.2, 13.4, 17, 1.2, [0.02, 0.1], 12, true),
+    at('akamatsu', -19.6, -4.2, 28, 0.2, [0.2, 0.05], 13)
   ]
 }
 
@@ -153,7 +153,7 @@ function gardenPlantings (): GardenPlanting[] {
   return [
     { kind: 'momiji', x: MAPLE.x, y: MAPLE.y, z: MAPLE.z, h: 10, face: MAPLE.face, lean: { to: MAPLE.lean, by: 0.42 }, seed: 3, litter: pondLitter, info: 'momiji' },
     { kind: 'matsu', x: PINE.x, y: PINE.y, z: PINE.z, h: 8.5, face: PINE.face, lean: { to: PINE.face + 1.2, by: 0.5 }, seed: 5, litter: pondLitter, info: 'matsu' },
-    { kind: 'ume', x: PLUM.x, y: PLUM.y, z: PLUM.z, h: 7, face: PLUM.face, lean: { to: PLUM.face - 0.8, by: 0.35 }, seed: 7, litter: pondLitter, info: 'ume' }
+    { kind: 'ume', x: PLUM.x, y: PLUM.y, z: PLUM.z, h: 7, face: PLUM.face, lean: { to: 0.35, by: 0.4 }, seed: 7, litter: pondLitter, info: 'ume' }
   ]
 }
 

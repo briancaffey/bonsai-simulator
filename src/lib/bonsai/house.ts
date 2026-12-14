@@ -64,6 +64,8 @@ const FULL: Rect = [-1, -1, 1, 1]
  */
 const SEE_IN = 9.5
 const SEE_IN_SLANT = 0.5
+/** Through a shut glass door, a little farther than through a window: the whole door is clear glass. */
+const SEE_GLASS = 14
 
 export class House {
   private room: Room
@@ -353,10 +355,12 @@ export class House {
         if (l.door) {
           const d = this.door(l.door)
           box = d ? d.portal(this.box, FLOOR - 0.05, BEAM + 0.05) : null
+          // A shut glazed door is seen through as a window is: from near enough, and not too much aslant.
+          if (box && d && d.plan.kind === 'garasu' && d.open < 0.05 && !this.looksIn(box, camera.position, SEE_GLASS)) { continue }
         } else {
           const b = l.box as readonly number[]
           box = this.box.set(new Vector3(b[0], b[2], b[4]), new Vector3(b[1], b[3], b[5]))
-          if (ROOFED.has(next) && !ROOFED.has(id) && !this.looksIn(box, camera.position)) { continue }
+          if (ROOFED.has(next) && !ROOFED.has(id) && !l.glazed && !this.looksIn(box, camera.position)) { continue }
         }
         if (!box) { continue }
         const r = this.project(box)
@@ -377,12 +381,12 @@ export class House {
   }
 
   /** Whether the eye is near enough a window (a thin box in a wall) and square enough to it to see into the room behind. */
-  private looksIn (b: Box3, eye: Vector3): boolean {
+  private looksIn (b: Box3, eye: Vector3, far = SEE_IN): boolean {
     const c = b.getCenter(this.mid)
     const thin = b.max.x - b.min.x < b.max.z - b.min.z ? 'x' : 'z'
     const dx = eye.x - c.x; const dz = eye.z - c.z
     const d = Math.hypot(dx, dz)
-    return d < SEE_IN && Math.abs(thin === 'x' ? dx : dz) > SEE_IN_SLANT * d
+    return d < far && Math.abs(thin === 'x' ? dx : dz) > SEE_IN_SLANT * d
   }
 
   private mid = new Vector3()

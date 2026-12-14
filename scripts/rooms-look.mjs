@@ -204,7 +204,31 @@ const VIEWS = {
   'sagyo-snow': { cam: [[7.3, 2.8, -32.0], [7.3, 1.8, -36.0], 46], doors: {}, weather: 'snow', snow: 0.8, day: 100, hours: [12, 21] }
 }
 const FURO = Object.keys(VIEWS).slice(Object.keys(VIEWS).indexOf('furo-door'), Object.keys(VIEWS).indexOf('sagyo-door'))
-const SAGYOBA = ['table-view', ...Object.keys(VIEWS).slice(Object.keys(VIEWS).indexOf('sagyo-door'))]
+const SAGYOBA = ['table-view', ...Object.keys(VIEWS).slice(Object.keys(VIEWS).indexOf('sagyo-door'))],
+  // Step 11: the glazed east veranda (engawaEast.ts): corridor A and the wing's engawa, from each door, along it, close on what is in it;
+  // seen through the glass from the hall, the tsugi-no-ma and the court; rain and snow looking out. --set higashi
+  'en-hall': { stand: [6.4, -6.1, PI / 2, -0.05], doors: {} },
+  'en-south': { stand: [-6.4, -6.0, -PI / 2, -0.05], doors: {} },
+  'en-a-in': { stand: [-4.3, -6.1, -PI / 2, -0.04], doors: {} },
+  'en-corner': { stand: [4.1, -5.8, 0.03, -0.07], doors: {} },
+  'en-along': { stand: [4.35, -26.6, PI - 0.06, -0.08], doors: {} },
+  'en-out': { stand: [4.5, -15.2, PI / 2 - 0.1, -0.05], doors: {} },
+  'en-wall': { stand: [3.4, -21.5, -PI / 2 + 0.35, -0.06], doors: {} },
+  'en-court-door': { stand: [0.5, -5.7, 0.05, -0.1], doors: {} },
+  'en-sit': { stand: [4.4, -17.6, PI / 2 + 0.2, -0.04, true], doors: {} },
+  'en-tea': { cam: [[4.55, 0.6, -17.0], [3.45, -0.75, -18.6], 34], doors: {}, hours: [12, 21] },
+  'en-chime': { cam: [[4.4, 1.2, -16.4], [3.45, 2.6, -17.6], 34], doors: {}, hours: [12, 21] },
+  'en-paper': { cam: [[4.9, 0.6, -16.5], [4.45, -0.8, -17.0], 30], doors: {}, hours: [12] },
+  'en-stone': { cam: [[-0.15, 0.6, -10.4], [0.45, -1.2, -7.2], 34], doors: {}, hours: [8, 12] },
+  'en-tobukuro': { cam: [[-0.8, 0.4, -24.0], [2.6, -0.6, -26.3], 36], doors: {}, hours: [12] },
+  'en-marumado': { cam: [[2.6, 0.9, -6.7], [2.6, 0.9, -4.9], 50], doors: {}, hours: [12, 21] },
+  'en-from-court': { stand: [-3.2, -16.0, -PI / 2, 0.0], doors: {} },
+  'en-from-tsugi': { stand: [9.0, -15.0, PI / 2, -0.04, true], doors: {} },
+  'en-rain': { stand: [4.4, -17.6, PI / 2 + 0.2, -0.02, true], doors: {}, weather: 'rain', wet: 1, day: 40, hours: [12, 21] },
+  'en-snow': { stand: [4.4, -17.6, PI / 2 + 0.2, -0.02, true], doors: {}, weather: 'snow', snow: 0.8, day: 100, hours: [12] }
+}
+const HIGASHI = ['table-view', ...Object.keys(VIEWS).slice(Object.keys(VIEWS).indexOf('en-hall'))]
+const FURO = Object.keys(VIEWS).slice(Object.keys(VIEWS).indexOf('furo-door'))
 const THIRD = ['table-view', 'kitchen-door', 'kitchen-n', 'kitchen-kneel', 'kitchen-s', 'counter-close', 'stove-close', 'sink-close', 'sink-near', 'lamp-up',
   'living-door', 'living-w', 'living-s', 'tv-close', 'tv-side', 'entrance-out', 'entrance-in', 'entrance-hall', 'glass-in', 'glass-out',
   'alcove-spring', 'alcove-summer', 'alcove-autumn', 'alcove-winter', 'alcove-close', 'alcove-kneel']
@@ -212,7 +236,8 @@ const TORITSUGI = ['table-view', 'hall-landing', 'hall-n', 'hall-w', 'hall-kneel
 const only = opt('only', '')
 const startsWith = (...pre) => ['table-view', ...Object.keys(VIEWS).filter(v => pre.some(p => v.startsWith(p)))]
 const SETS = { third: THIRD, toritsugi: TORITSUGI, furo: startsWith('furo-', 'datsui-', 'bath-', 'benjo-', 'basin-', 'boiler-', 'flue-', 'annex-', 'window-'), nando: startsWith('nando-'), naka: startsWith('naka-'), roka: startsWith('roka-') },
-const SETS = { third: THIRD, toritsugi: TORITSUGI, furo: FURO, sagyoba: SAGYOBA }
+const SETS = { third: THIRD, toritsugi: TORITSUGI, furo: FURO, sagyoba: SAGYOBA },
+const SETS = { third: THIRD, toritsugi: TORITSUGI, furo: FURO, higashi: HIGASHI }
 const views = only ? only.split(',') : SETS[opt('set', '')] ?? Object.keys(VIEWS)
 for (const v of views) { if (!VIEWS[v]) { console.error(`no view ${v}: ${Object.keys(VIEWS).join(' ')}`); process.exit(1) } }
 const tag = opt('tag', 'now')

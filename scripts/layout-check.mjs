@@ -119,7 +119,8 @@ for (const d of DOORS) {
   if (!w) { fail(`door ${d.id}: not on any wall line`) }
   if (d.span[1] - d.span[0] < 1.0) { fail(`door ${d.id}: only ${f2(d.span[1] - d.span[0])} wide`) }
   for (const [lo, hi] of sides(d)) { if (lo !== d.zones[0] || hi !== d.zones[1]) { fail(`door ${d.id}: says ${d.zones.join('|')}, the plan has ${lo}|${hi}`) } }
-  if (w && w.outer && !d.shut && d.kind !== 'gate') { fail(`door ${d.id}: in an outer wall but not behind shutters`) }
+  // A glazed door is itself the outer wall's closing, its storm shutters stacked in their box by day (step 11, the glazed veranda).
+  if (w && w.outer && !d.shut && d.kind !== 'gate' && d.kind !== 'garasu') { fail(`door ${d.id}: in an outer wall but not behind shutters`) }
 }
 const ids = new Set()
 for (const d of DOORS) { if (ids.has(d.id)) { fail(`door id ${d.id} twice`) } ids.add(d.id) }

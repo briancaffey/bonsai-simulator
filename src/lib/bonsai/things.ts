@@ -417,7 +417,14 @@ const en: Record<string, Thing> = {
   nagagutsu: { name: 'Rubber boots', native: '長靴', text: 'Black rubber boots at the step, one fallen over. They are worn for watering and for the wet earth floor.' },
   sandaru: { name: 'Slip-ons', native: 'つっかけ', text: 'Sandals to step into when going down to the earth floor. They are left facing out, ready.' },
   kasa: { name: 'Umbrella', native: '傘', text: 'A black umbrella, furled and dripping by the glass door. It means someone has come in from the rain.' },
-  sagyoMado: { name: 'Workroom window', native: '作業場の窓', text: 'A wide window over the bench, facing east onto the yard. The morning light comes in on the tree being worked.' }
+  sagyoMado: { name: 'Workroom window', native: '作業場の窓', text: 'A wide window over the bench, facing east onto the yard. The morning light comes in on the tree being worked.' },
+  koshiita: { name: 'Skirting boards', native: '腰板', text: 'Upright boards along the foot of a wall, where feet, brooms and the wet cloth would wear plaster away. Along this corridor they are the bonsai room\'s old outer wall, kept as it was when the veranda was built round it.' },
+  oriShinbun: { name: 'Folded newspaper', native: '畳んだ新聞', text: 'Yesterday\'s paper, folded small with the front page out, the way it is read sitting down. It came out here with the tea and was left by the cushion.' },
+  enLamp: { name: 'Ceiling light', native: '縁側の灯り', text: 'A milk-glass bowl under a round steel base, fixed to the veranda\'s soffit, switched by its pull cord. At night it lights the boards between the rooms and the dark glass.' },
+  nanbuFurin: { name: 'Iron wind bell', native: '南部風鈴', text: 'A small bell of cast iron from Morioka, a paper strip hung from its striker to catch the air. Behind shut glass it hangs still; it moves only when the door to the court is open.' },
+  nekoguchi: { name: 'Cat door', native: '猫の出入口', text: 'A square cut low in the shutter box, a flap of board hung over it. The cat comes and goes by it, and sleeps on the stacked shutters out of the rain.' },
+  senbei: { name: 'Rice crackers', native: '煎餅', text: 'Crisp crackers of rice, grilled and brushed with soy sauce. Two wait on a small dish beside the tea.' },
+  hanten: { name: 'Padded jacket', native: '半纏', text: 'A short cotton jacket quilted with wadding, worn over everything at home in winter. It was taken off when the sun through the glass grew warm, and left by the cushion.' }
 }
 
 const ja: Record<string, Thing> = {
@@ -826,7 +833,14 @@ const ja: Record<string, Thing> = {
   nagagutsu: { name: '長靴', text: '上がり框の下の黒いゴム長靴、片方は倒れています。水やりと濡れた土間のためのものです。' },
   sandaru: { name: 'つっかけ', text: '土間に下りるときに突っかけるサンダル。すぐ履けるよう外向きに脱いであります。' },
   kasa: { name: '傘', text: 'ガラス戸のそばに、たたんで立てかけた黒い傘。雫が垂れています。誰かが雨の中から入ってきたのです。' },
-  sagyoMado: { name: '作業場の窓', text: '作業台の上の、東の庭に向いた広い窓。朝の光が、手入れ中の木に当たります。' }
+  sagyoMado: { name: '作業場の窓', text: '作業台の上の、東の庭に向いた広い窓。朝の光が、手入れ中の木に当たります。' },
+  koshiita: { name: '腰板', text: '壁の足もとに縦に張った板。足や箒や雑巾で土壁が傷まないようにします。この廊下の腰板は、縁側を回す前の座敷の外壁がそのまま残ったものです。' },
+  oriShinbun: { name: '畳んだ新聞', text: '一面を外にして小さく畳んだ昨日の新聞。座って読むときの畳み方です。お茶と一緒に持って来て、座布団のそばに置いたままです。' },
+  enLamp: { name: '縁側の灯り', text: '丸い鉄の台に乳白ガラスの笠をつけ、軒裏にじかに付けた灯り。引き紐で点けます。夜は部屋と暗いガラスのあいだの板を照らします。' },
+  nanbuFurin: { name: '南部風鈴', text: '盛岡の鋳物の小さな風鈴で、舌の下に短冊を下げて風を受けます。ガラス戸が閉まっていれば動かず、中庭への戸が開いた時だけ揺れます。' },
+  nekoguchi: { name: '猫の出入口', text: '戸袋の下の方を四角く切り、板の蓋を吊るしたもの。猫はここから出入りし、雨の日は積んだ雨戸の上で眠ります。' },
+  senbei: { name: '煎餅', text: '米を焼いて醤油を塗った堅い煎餅。お茶のそばの小皿に二枚あります。' },
+  hanten: { name: '半纏', text: '綿を入れて刺した短い上着で、冬の家の中で一番上に羽織ります。ガラス越しの日が暖かくなって脱ぎ、座布団のそばに置いてあります。' }
 }
 
 const zh: Record<string, Thing> = {
@@ -1235,7 +1249,14 @@ const zh: Record<string, Thing> = {
   nagagutsu: { name: '长筒靴', native: '長靴', text: '台阶下的黑色胶靴,一只倒了。浇水和踩湿土间时穿。' },
   sandaru: { name: '拖鞋', native: 'つっかけ', text: '下到土间时随脚一套的凉拖。鞋头朝外放着,随时能穿。' },
   kasa: { name: '伞', native: '傘', text: '一把收起的黑伞,靠在玻璃门边滴着水。说明有人刚从雨里进来。' },
-  sagyoMado: { name: '工作间的窗', native: '作業場の窓', text: '工作台上方朝东对着院子的宽窗。早上的光照在正在整的树上。' }
+  sagyoMado: { name: '工作间的窗', native: '作業場の窓', text: '工作台上方朝东对着院子的宽窗。早上的光照在正在整的树上。' },
+  koshiita: { name: '护墙板', native: '腰板', text: '竖着钉在墙脚的木板,免得脚、扫帚和抹布磨坏土墙。这条走廊边的护墙板,是缘侧围过来之前盆栽室的旧外墙,原样留着。' },
+  oriShinbun: { name: '折好的报纸', native: '畳んだ新聞', text: '昨天的报纸,头版朝外折得小小的,是坐着读报的折法。和茶一起拿来,就放在坐垫旁边。' },
+  enLamp: { name: '缘侧的灯', native: '縁側の灯り', text: '圆形铁底座下一只乳白玻璃灯罩,直接装在檐下顶板上,拉绳开关。夜里照亮房间与漆黑玻璃之间的木板。' },
+  nanbuFurin: { name: '铁风铃', native: '南部風鈴', text: '盛冈出产的小铸铁风铃,铃舌下挂一张纸条迎风。玻璃门关着时它一动不动,只有通往中庭的门开着时才摇。' },
+  nekoguchi: { name: '猫洞', native: '猫の出入口', text: '在雨户箱下部切出的方洞,挂着一块木板当帘子。猫从这里进出,下雨时就睡在叠起的雨户上。' },
+  senbei: { name: '煎饼', native: '煎餅', text: '把米饼烤脆、刷上酱油的硬煎饼。茶旁的小碟里放着两片。' },
+  hanten: { name: '棉袄', native: '半纏', text: '絮了棉花、绗过线的短上衣,冬天在家里罩在最外面。玻璃透进的太阳晒暖了,便脱下来放在坐垫旁。' }
 }
 
 export const THINGS: Record<Lang, Record<string, Thing>> = { en, ja, zh }
@@ -1290,6 +1311,7 @@ export const READINGS: Record<string, string> = {
   yotsumegaki: 'よつめがき', shuronawa: 'しゅろなわ', burokku: 'こんくりーとぶろっく', rissuisen: 'りっすいせん', hoosuriiru: 'ほーすりーる', hasuguchi: 'はすぐち',
   jouro: 'ぶりきのじょうろ', sagyodai: 'さぎょうだい', akadamaBaketsu: 'あかだまつちのばけつ', furui: 'ふるい', kanreisha: 'かんれいしゃ',
   rokaMado: 'こしだかまど', nejiJo: 'ねじしまりじょう', zashikiBoki: 'ざしきぼうき', chiritori: 'ちりとり', shokaBaketsu: 'しょうかようばけつ', zokin: 'ぞうきん', rokaDento: 'ろうかのでんとう', suicchi: 'すいっち',
+  koshiita: 'こしいた', oriShinbun: 'たたんだしんぶん', enLamp: 'えんがわのあかり', nanbuFurin: 'なんぶふうりん', sandaru: 'つっかけ', nekoguchi: 'ねこのでいりぐち', senbei: 'せんべい', hanten: 'はんてん',
   'species:pine': 'くろまつ', 'species:maple': 'もみじ', 'species:juniper': 'しんぱく', 'species:sakura': 'さくら', 'species:elm': 'にれ',
   'species:willow': 'やなぎ', 'species:ginkgo': 'いちょう', 'species:azalea': 'さつき', 'species:wisteria': 'ふじ', 'species:cedar': 'すぎ',
   'species:ficus': 'がじゅまる',

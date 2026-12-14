@@ -609,6 +609,7 @@ export function buildPlace (kit: HouseKit, spec: RoomSpec): Built {
       for (let i = 0; i < sorted.length - 1; i++) {
         const a = (sorted[i] as number) + 0.1; const b = (sorted[i + 1] as number) - 0.1
         if (b - a < 0.3) { continue }
+        if (doors.some(d => !d.shut && (d.span[0] + d.span[1]) / 2 > a && (d.span[0] + d.span[1]) / 2 < b)) { continue }
         const n = Math.max(2, Math.round((b - a) / 2.3))
         const pwid = (b - a) / n + 0.04
         for (let k = 0; k < n; k++) {

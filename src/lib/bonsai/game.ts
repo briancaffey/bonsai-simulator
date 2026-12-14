@@ -1057,6 +1057,7 @@ export class BonsaiGame {
     u.uBreeze.value = 0.6 + look.wind * 1.4
     this.land?.setSky(sky)
     this.room.setRain(look.rain)
+    this.house.garden?.setWeather(look.rain, look.wind)
     OUTSIDE.uWet.value = sky.wet
     // What is heard outside: from the room it comes through the screens, duller; from above, far off.
     const out = this.state.aerial ? 0.5 : (this.state.walk && this.house.here !== 'zashiki' && this.house.here !== 'chanoma') ? 0 : this.screensOpen() ? 0.45 : 0.85

@@ -1,33 +1,52 @@
 // The koi (錦鯉) in the west garden's pond: ten fish in one instanced mesh.
-// Each body is a simple curved spindle with its fins, and swims by a wave
-// that runs down it in the vertex shader, stronger toward the tail; the
-// colours are painted in code, one row of a small texture per fish, after
-// real varieties: kohaku (red on white), a tancho kohaku with only its red
-// crown, sanke (kohaku with black), showa (black with red and white), the
-// metallic ogon in gold and platinum, and a grey-blue asagi with its net of
-// scales and red cheeks.
 //
-// They cruise slowly, keep off the banks and one another, now and then rest
-// in the shade under the bridge, and now and then rise to the surface. When
-// food lands they come, slowly at first, take it, mill about for a while
-// over where it was, and drift off. There is nothing to count.
+// The body: a koi's torpedo, the back rising behind the head, the belly
+// fuller and flatter, narrowing to a deep, flat-sided tail stock; a forked
+// tail fin, a long low dorsal, large rounded pectorals splayed out to the
+// sides (what is seen of a koi from above, after its back), and small pelvic
+// fins. It swims as a carp does (carangiform): a wave runs from head to tail,
+// growing toward the tail, and the tail fin trails it; between beats it
+// glides with the tail still, and turns in long arcs, the body curving into
+// the turn. The pectorals scull slowly when it hangs, and fold back when it
+// hurries. Over the colour, the scales: rows of them along the body, each
+// with its rim, wet and a little glossy; the metallic ones shine.
+//
+// The colours are painted in code, one row of a small texture per fish, each
+// fish its own: kohaku (red on white, in steps along the back, the edge
+// behind each patch sharp and the edge in front blurred under the scales),
+// tancho (a single red crown), sanke (kohaku with small black on the back
+// and stripes in the fins), showa (black wrapping the body, with red and
+// white, black at the root of the pectorals), the metallic ogon and
+// platinum, asagi (blue-grey with a net of scales, red on the cheeks and low
+// sides), and chagoi (bronze, the tame one).
+//
+// They mostly hang, drift and glide. Each has its places: the shade under
+// the bridge and under the maple, the deep middle at noon, the warm shallows
+// in the morning sun; in winter's cold water they hang low and nearly still.
+// They keep loose company without touching. Now and then one comes up and
+// mouths the surface, which leaves a ring in the water. A step on the bank or
+// the bridge close by startles the nearest, briefly. When food lands they
+// notice one by one and come, not like darts, take it with a gulp, mill about
+// for a while, and drift off. There is nothing to count.
 
 import {
-  BufferGeometry, Float32BufferAttribute, InstancedBufferAttribute, InstancedMesh, SphereGeometry, Color, DoubleSide,
-  Matrix4, Quaternion, Euler, Vector3, CanvasTexture, SRGBColorSpace, LinearFilter, LinearMipmapLinearFilter
+  BufferGeometry, Float32BufferAttribute, InstancedBufferAttribute, InstancedMesh, SphereGeometry, PlaneGeometry, Color, DoubleSide,
+  Matrix4, Quaternion, Euler, Vector3, CanvasTexture, SRGBColorSpace, LinearFilter, LinearMipmapLinearFilter, ShaderMaterial, type IUniform
 } from 'three'
 import { makeRng, rand, lerp, smooth, noise3, type Rng } from './rng'
 import type { Outdoor } from './outdoor'
 import type { Season } from './species'
+import { underwater } from './pondWater'
 
-type Variety = 'kohaku' | 'tancho' | 'sanke' | 'showa' | 'ogon' | 'platinum' | 'asagi'
+type Variety = 'kohaku' | 'tancho' | 'sanke' | 'showa' | 'ogon' | 'platinum' | 'asagi' | 'chagoi'
 const FISH: Array<{ kind: Variety, size: number }> = [
   { kind: 'kohaku', size: 1.15 }, { kind: 'showa', size: 1.05 }, { kind: 'ogon', size: 0.95 }, { kind: 'sanke', size: 1.0 },
   { kind: 'tancho', size: 0.9 }, { kind: 'asagi', size: 1.1 }, { kind: 'kohaku', size: 0.8 }, { kind: 'sanke', size: 0.85 },
-  { kind: 'platinum', size: 0.75 }, { kind: 'showa', size: 0.7 }
+  { kind: 'platinum', size: 0.75 }, { kind: 'chagoi', size: 1.2 }
 ]
 const ROWS = FISH.length
 const TAU = Math.PI * 2
+const METAL: Variety[] = ['ogon', 'platinum']
 
 export interface PondShape {
   /** Signed distance to the water's edge, negative over the water. */
@@ -35,48 +54,86 @@ export interface PondShape {
   /** How deep the water is. */
   depth (x: number, z: number): number
   waterY: number
-  /** Where the fish like to rest: under the bridge. */
-  shade: { x: number, z: number }
+  /** Where shade lies on the water: under the bridge, under the maple. */
+  shade: Array<{ x: number, z: number }>
+  /** The deep middles. */
+  deep: Array<{ x: number, z: number }>
+  /** The shallows the morning sun warms first. */
+  shallows: Array<{ x: number, z: number }>
   /** Stones standing in the water, to swim round. */
   piers: Array<{ x: number, z: number, r: number }>
   /** Points in the narrows a fish passes through to get from one part of the pond to another. */
   ways: Array<{ x: number, z: number }>
+  /** Where a walker's step can be felt in the water from: the bank and the bridge. */
+  felt (x: number, z: number): boolean
+}
+
+export interface KoiEvents {
+  /** A mark in the water's surface (pondWater's `poke`). */
+  poke (x: number, z: number, amp: number, r?: number, hz?: number, dur?: number): void
+  /** A sound: a fish rising, food landing. */
+  plop (amount: number, x: number, z: number): void
+  /** The surface's height, for what floats. */
+  heightAt (x: number, z: number): number
+}
+
+export interface KoiWorld {
+  season: Season
+  /** Toward the sun (or moon); `sun` how much daylight, 0..1. */
+  sunDir: Vector3
+  sun: number
+  /** The walker's eye, if anyone is walking about (for steps felt on the bank). */
+  eye: Vector3 | null
 }
 
 export interface Koi {
   mesh: InstancedMesh
   food: InstancedMesh
+  /** The fishes' shadows on the bed, in sunlight. */
+  shadows: InstancedMesh
   /** Scatter a pinch of food at a point on the water. */
   feed (x: number, z: number): void
-  update (time: number, dt: number, season: Season): void
-  /** Where each fish is, for checks. */
-  where (): Array<{ x: number, z: number, depth: number, mode: string }>
+  /** Call the nearest fish up to mouth the surface at a point (for looking). */
+  rise (x: number, z: number): void
+  update (time: number, dt: number, world: KoiWorld): void
+  /** Where each fish is, for checks: `mouth` while it is at the surface. */
+  where (): Array<{ x: number, z: number, depth: number, mode: string, speed: number, mouth: boolean }>
   /** How many crumbs are still floating. */
   floating (): number
 }
 
-/** One fish, nose toward +z, 1 long; `along` runs 0 (nose) to 1 (tail tip), `fin` marks the fins. */
-function fishGeometry (): BufferGeometry {
-  const pos: number[] = []; const uv: number[] = []; const along: number[] = []; const fin: number[] = []; const idx: number[] = []
-  const BODY = 0.84
-  // Half width down the body (t from the nose); the body is a little deeper than wide, the belly flatter than the back.
-  const W: Array<[number, number]> = [[0, 0.014], [0.035, 0.05], [0.09, 0.077], [0.18, 0.098], [0.3, 0.107], [0.43, 0.1], [0.57, 0.078], [0.69, 0.052], [0.78, 0.032], [0.84, 0.024]]
-  const width = (t: number) => {
-    for (let i = 1; i < W.length; i++) {
-      const [t1, w1] = W[i] as [number, number]; const [t0, w0] = W[i - 1] as [number, number]
-      if (t <= t1) { const k = (t - t0) / (t1 - t0); return lerp(w0, w1, k * k * (3 - 2 * k)) }
-    }
-    return 0.024
+// ---------------------------------------------------------------- the body
+
+/** Length of the body before the tail fin, the whole fish being 1. */
+const BODY = 0.8
+type Prof = Array<[number, number]>
+/** Half width, height of the back and depth of the belly down the body, from the nose (t as a share of the whole length). */
+const WIDTH: Prof = [[0, 0.012], [0.025, 0.046], [0.07, 0.077], [0.15, 0.099], [0.27, 0.108], [0.4, 0.1], [0.52, 0.082], [0.63, 0.058], [0.72, 0.038], [0.77, 0.029], [0.8, 0.026]]
+const BACK: Prof = [[0, 0.012], [0.025, 0.048], [0.07, 0.078], [0.15, 0.104], [0.27, 0.12], [0.4, 0.112], [0.52, 0.092], [0.63, 0.07], [0.72, 0.052], [0.8, 0.042]]
+const BELLY: Prof = [[0, 0.01], [0.04, 0.046], [0.1, 0.072], [0.2, 0.09], [0.32, 0.096], [0.44, 0.086], [0.55, 0.066], [0.65, 0.046], [0.74, 0.036], [0.8, 0.032]]
+const prof = (P: Prof, t: number) => {
+  for (let i = 1; i < P.length; i++) {
+    const [t1, w1] = P[i] as [number, number]; const [t0, w0] = P[i - 1] as [number, number]
+    if (t <= t1) { const k = (t - t0) / (t1 - t0); return lerp(w0, w1, k * k * (3 - 2 * k)) }
   }
-  const NL = 26; const NA = 14
-  const z = (t: number) => 0.5 - t
+  return (P[P.length - 1] as [number, number])[1]
+}
+
+/** One fish, nose toward +z, 1 long, centred; `along` runs 0 (nose) to 1 (tail tip); `fin`: 0 body, 1 tail, 2 pectoral, 3 dorsal, 4 pelvic. */
+function fishGeometry (NL: number, NA: number): BufferGeometry {
+  const pos: number[] = []; const uv: number[] = []; const along: number[] = []; const fin: number[] = []; const idx: number[] = []
+  const z = (t: number) => 0.45 - t
   for (let i = 0; i <= NL; i++) {
-    const t = BODY * Math.pow(i / NL, 1.15)
-    const w = width(t); const h = w * 1.15
+    // Rings closer at the nose, where the head rounds off.
+    const t = BODY * Math.pow(i / NL, 1.25)
+    const w = prof(WIDTH, t); const hu = prof(BACK, t); const hl = prof(BELLY, t)
     for (let j = 0; j <= NA; j++) {
       const a = (j / NA - 0.5) * TAU
-      const c = Math.cos(a)
-      pos.push(Math.sin(a) * w, c * h * (c < 0 ? 0.85 : 1) + h * 0.12, z(t))
+      const s = Math.sin(a); const c = Math.cos(a)
+      // A rounded section, a little squarer at the shoulders.
+      const x = Math.sign(s) * Math.pow(Math.abs(s), 0.82) * w
+      const y = Math.sign(c) * Math.pow(Math.abs(c), 0.9) * (c > 0 ? hu : hl)
+      pos.push(x, y, z(t))
       uv.push(t / BODY * 0.8, j / NA); along.push(t); fin.push(0)
     }
     if (i > 0) {
@@ -92,7 +149,7 @@ function fishGeometry (): BufferGeometry {
     for (let i = 0; i <= nu; i++) {
       for (let j = 0; j <= nv; j++) {
         const [x, y, zz, t] = fn(i / nu, j / nv)
-        pos.push(x, y, zz); uv.push(lerp(u0, u1, i / nu), 0.5); along.push(t); fin.push(kind)
+        pos.push(x, y, zz); uv.push(lerp(u0, u1, i / nu), 0.15 + 0.7 * j / nv); along.push(t); fin.push(kind)
       }
     }
     for (let i = 0; i < nu; i++) {
@@ -102,27 +159,36 @@ function fishGeometry (): BufferGeometry {
       }
     }
   }
-  // The tail: two lobes spreading from the root, forked at the tip, a little twisted so it shows from above.
-  sheet(5, 8, (s, f0) => {
+  // The tail: two lobes from a deep root, forked, rounded at the tips, turned a little flat so it shows from above.
+  sheet(6, 10, (s, f0) => {
     const f = f0 * 2 - 1
-    const t = BODY - 0.02 + 0.2 * s * (0.72 + 0.28 * Math.pow(Math.abs(f), 0.7))
-    const H = 0.024 + 0.12 * Math.pow(s, 0.9)
-    return [f * H * 0.55, f * H + 0.012, z(t), t]
+    const fork = 0.62 + 0.38 * Math.pow(Math.abs(f), 0.8)
+    const t = BODY - 0.025 + 0.215 * s * fork
+    const H = 0.035 + 0.125 * Math.pow(s, 0.85)
+    return [f * H * 0.42, f * H + 0.006, z(t), t]
   }, 0.8, 0.9, 1)
-  // The pectoral fins, the large ones seen from above, splayed and a little down.
+  // The pectorals: large, rounded, splayed out and a little down.
   for (const side of [-1, 1]) {
-    sheet(3, 4, (s, f) => {
-      const t = 0.2 + 0.03 * s + 0.11 * f * (0.4 + 0.6 * s)
-      const out = 0.06 + 0.14 * s * (1 - 0.35 * Math.abs(f - 0.5))
-      return [side * out, -0.045 - 0.03 * s, z(t), t]
+    sheet(4, 5, (s, f) => {
+      const round = Math.sin(Math.PI * (0.15 + 0.85 * f)) ** 0.5
+      const t = 0.17 + 0.035 * s + 0.12 * f * (0.35 + 0.65 * s)
+      const out = 0.07 + 0.15 * s * round
+      return [side * out, -0.05 - 0.035 * s, z(t), t]
     }, 0.9, 1.0, 2)
   }
-  // The dorsal fin, low along the back.
-  sheet(6, 2, (s, f) => {
-    const t = 0.3 + 0.32 * s
-    const w = width(t)
-    return [0, w * 1.15 * 1.12 + 0.05 * f * Math.sin(Math.PI * Math.pow(s, 0.6)) * (1 - 0.4 * s), z(t), t]
-  }, 0.82, 0.86, 1)
+  // The pelvic fins, small, under the belly.
+  for (const side of [-1, 1]) {
+    sheet(2, 2, (s, f) => {
+      const t = 0.42 + 0.03 * s + 0.07 * f
+      return [side * (0.03 + 0.06 * s), -prof(BELLY, t) * 0.85 - 0.02 * s, z(t), t]
+    }, 0.9, 1.0, 4)
+  }
+  // The dorsal: long and low, from the top of the back almost to the tail stock.
+  sheet(8, 2, (s, f) => {
+    const t = 0.3 + 0.34 * s
+    const h = 0.065 * f * Math.sin(Math.PI * Math.pow(s, 0.55)) * (1 - 0.35 * s)
+    return [0, prof(BACK, t) * 0.96 + h, z(t), t]
+  }, 0.82, 0.86, 3)
   const geo = new BufferGeometry()
   geo.setAttribute('position', new Float32BufferAttribute(pos, 3))
   geo.setAttribute('uv', new Float32BufferAttribute(uv, 2))
@@ -133,73 +199,105 @@ function fishGeometry (): BufferGeometry {
   return geo
 }
 
+// ---------------------------------------------------------------- the colours
+
 const hex = (h: string) => new Color(h)
 
-/** The patterns, one row per fish: 512 along the fish (the body, then the tail, then the pectoral fins), 48 round it. */
+/** The patterns, one row per fish: 512 along (the body, then the tail and dorsal, then the paired fins), 64 round it (0 the belly, 0.5 the back). */
 function koiTexture (seed: number): CanvasTexture {
-  const W = 512; const H = 48
+  const W = 512; const H = 64
   const c = document.createElement('canvas')
   c.width = W; c.height = H * ROWS
   const ctx = c.getContext('2d') as CanvasRenderingContext2D
   const img = ctx.createImageData(W, H * ROWS)
-  const white = hex('#f2eee4'); const red = hex('#cf3a1d'); const sumi = hex('#18171a'); const belly = hex('#ece8de')
+  const white = hex('#f4f1ea'); const red = hex('#d2401c'); const sumi = hex('#141316'); const belly = hex('#ece8de')
+  const col = new Color()
   FISH.forEach((f, row) => {
     const r = makeRng(seed + row * 17)
+    /** A patch: centre along the body (t) and round it (a, 0 the spine), its half length and how far down the sides it wraps. */
     type Blob = { t: number, a: number, rt: number, ra: number }
-    const blobs = (n: number, t0: number, t1: number, rt: [number, number], ra: [number, number], spread = 0.15): Blob[] =>
-      Array.from({ length: n }, () => ({ t: rand(r, t0, t1), a: rand(r, -spread, spread), rt: rand(r, rt[0], rt[1]), ra: rand(r, ra[0], ra[1]) }))
-    const inside = (bs: Blob[], t: number, a: number, rag: number) => {
+    /** Patches in steps along the back (段, dan), each wrapping over it. */
+    const steps = (n: number, t0: number, t1: number, wrap: [number, number]): Blob[] => {
+      const out: Blob[] = []
+      const span = (t1 - t0) / n
+      for (let i = 0; i < n; i++) {
+        if (r() < 0.15 && n > 2) { continue }
+        out.push({ t: t0 + span * (i + 0.5) + rand(r, -0.2, 0.2) * span, a: rand(r, -0.15, 0.15), rt: span * rand(r, 0.38, 0.55), ra: rand(r, wrap[0], wrap[1]) })
+      }
+      return out
+    }
+    const field = (bs: Blob[], t: number, a: number) => {
       let m = -9
       for (const b of bs) { m = Math.max(m, 1 - ((t - b.t) / b.rt) ** 2 - ((a - b.a) / b.ra) ** 2) }
-      return m + rag > 0
+      return m
     }
-    // Hi (red) patches, and sumi (black), by variety.
-    const hi = f.kind === 'kohaku' || f.kind === 'sanke' ? [...blobs(1, 0.06, 0.12, [0.07, 0.1], [0.28, 0.4], 0.05), ...blobs(2 + Math.floor(r() * 2), 0.24, 0.66, [0.08, 0.15], [0.3, 0.5])]
-      : f.kind === 'showa' ? blobs(3, 0.1, 0.62, [0.08, 0.13], [0.25, 0.45])
-        : f.kind === 'tancho' ? [{ t: 0.085, a: 0, rt: 0.045, ra: 0.2 }] : []
-    const sumiBlobs = f.kind === 'sanke' ? blobs(4, 0.3, 0.74, [0.025, 0.045], [0.08, 0.16], 0.35)
-      : f.kind === 'showa' ? [...blobs(4, 0.12, 0.78, [0.07, 0.12], [0.35, 0.8], 0.5), { t: 0.05, a: 0, rt: 0.05, ra: 0.12 }] : []
+    const head: Blob = { t: rand(r, 0.065, 0.085), a: 0, rt: rand(r, 0.035, 0.05), ra: rand(r, 0.22, 0.4) }
+    const hi = f.kind === 'kohaku' || f.kind === 'sanke'
+      ? [head, ...steps(2 + Math.floor(r() * 2), 0.17, 0.7, [0.32, 0.62])]
+      : f.kind === 'showa' ? steps(3, 0.08, 0.68, [0.3, 0.55])
+        : f.kind === 'tancho' ? [{ t: 0.075, a: 0, rt: 0.032, ra: 0.2 }] : []
+    const sumiBlobs: Blob[] = f.kind === 'sanke'
+      ? Array.from({ length: 3 + Math.floor(r() * 3) }, () => ({ t: rand(r, 0.28, 0.72), a: rand(r, -0.55, 0.55), rt: rand(r, 0.018, 0.04), ra: rand(r, 0.07, 0.15) }))
+      : f.kind === 'showa'
+        ? [...Array.from({ length: 5 }, () => ({ t: rand(r, 0.12, 0.78), a: rand(r, -0.7, 0.7), rt: rand(r, 0.05, 0.1), ra: rand(r, 0.3, 0.7) })),
+          // The head split by a stroke of black (menware), and the black of the shoulder.
+          { t: 0.06, a: rand(r, -0.1, 0.1), rt: 0.05, ra: 0.08 }]
+        : []
+    const lat = rand(r, -0.02, 0.02)
     for (let y = 0; y < H; y++) {
-      const a = (y / (H - 1) - 0.5) * 2
+      // Round the body: a = 0 along the spine, ±1 at the belly.
+      const v = y / (H - 1)
+      const a = (v - 0.5) * 2
       const side = Math.abs(a)
       for (let x = 0; x < W; x++) {
         const u = x / (W - 1)
-        const col = new Color()
         if (u < 0.8) {
-          const t = u / 0.8 * 0.84
-          // A ragged edge where the colours meet, scale by scale.
-          const rag = 0.35 * noise3(t * 60, a * 9, row, seed) + 0.12 * noise3(t * 160, a * 25, row, seed + 1)
-          // The scales: a faint pale rim to each.
-          const sc = Math.abs(Math.sin(t * 110 + (Math.floor(a * 8) % 2) * 1.57)) * Math.abs(Math.sin(a * 24))
-          const top = 1 - smooth(0.35, 1, side)
+          const t = u / 0.8 * BODY
+          // The scales: each a cell, its back edge a rim; the colours keep to scales at their edges.
+          const su = t * 46; const sv = a * 14 + (Math.floor(su) % 2) * 0.5
+          const fu = su - Math.floor(su); const fv = sv - Math.floor(sv)
+          const rim = smooth(0.62, 0.95, Math.hypot((fu - 0.3) * 1.0, (fv - 0.5) * 1.25) * 1.2)
+          const scaleN = noise3(Math.floor(su) * 0.37, Math.floor(sv) * 0.41, row, seed + 5)
+          const rag = 0.3 * noise3(t * 55, a * 8, row, seed) + 0.1 * noise3(t * 140, a * 22, row, seed + 1)
+          const low = smooth(0.55, 0.95, side)
           switch (f.kind) {
-            case 'ogon': col.set('#d49a30').lerp(hex('#f3cd6a'), top * 0.8); break
-            case 'platinum': col.set('#d8d6cf').lerp(hex('#f6f4ee'), top * 0.8); break
+            case 'ogon': col.set('#c98a22').lerp(hex('#f6d270'), (1 - low) * 0.85).lerp(hex('#fff0b0'), rim * 0.3); break
+            case 'platinum': col.set('#cfcdc6').lerp(hex('#f8f7f2'), (1 - low) * 0.8).lerp(hex('#ffffff'), rim * 0.3); break
+            case 'chagoi': col.set('#6a4a2a').lerp(hex('#9a7445'), (1 - low) * 0.5).lerp(hex('#c4a070'), rim * 0.55).lerp(belly, low * 0.5); break
             case 'asagi': {
-              // Blue-grey on the back with a net of darker scale edges; red on the cheeks and low on the sides.
-              const net = Math.min(Math.abs(Math.sin(t * 95 + a * 20)), Math.abs(Math.sin(t * 95 - a * 20)))
-              col.set('#6f8698').lerp(hex('#9fb2bf'), 0.5 * smooth(0.0, 0.3, net)).lerp(hex('#d7dfe3'), smooth(0.1, 0.0, t) * 0.8)
-              if (side > 0.46 + 0.05 * rag || (t < 0.15 && side > 0.3)) { col.set('#d0632e').lerp(belly, smooth(0.75, 0.95, side)) }
+              // Blue-grey with a net of paler scale edges over the back; red on the cheeks and low along the sides.
+              col.set('#4f6a80').lerp(hex('#a9bccb'), rim * 0.75).lerp(hex('#dfe5e8'), smooth(0.12, 0.0, t) * 0.75)
+              if (side > 0.5 + 0.08 * rag + lat || (t < 0.14 && side > 0.28)) { col.set('#cf5a28').lerp(belly, smooth(0.8, 0.98, side)) }
               break
             }
             default: {
-              col.copy(side > 0.62 ? belly : white)
-              if (side < 0.62 && inside(hi, t, a, rag * 0.6)) { col.copy(red) }
-              if (f.kind === 'showa' && inside(sumiBlobs, t, a * 0.7, rag)) { col.copy(sumi) }
-              if (f.kind === 'sanke' && side < 0.55 && t > 0.2 && inside(sumiBlobs, t, a, rag)) { col.copy(sumi) }
+              col.copy(white)
+              if (side < 0.78) {
+                const m = field(hi, t, a) + rag * 0.5
+                // The edge behind a patch is crisp (kiwa); in front it is blurred, red under white scales (sashi).
+                const front = hi.some(b => t < b.t - b.rt * 0.3 && Math.abs(t - (b.t - b.rt)) < 0.04)
+                const k = front ? smooth(-0.15, 0.2, m + (scaleN - 0.5) * 0.25 - rim * 0.15) : smooth(-0.03, 0.03, m)
+                col.lerp(red, k * (1 - smooth(0.55, 0.78, side)))
+              }
+              if (f.kind === 'showa' && field(sumiBlobs, t, a * 0.8) + rag > 0) { col.copy(sumi) }
+              if (f.kind === 'sanke' && side < 0.62 && t > 0.2 && field(sumiBlobs, t, a) + rag * 0.6 > 0) { col.copy(sumi) }
+              col.lerp(belly, low * 0.4)
             }
           }
-          col.multiplyScalar(1 - 0.07 * sc + 0.03 * noise3(t * 30, a * 6, row, seed + 2))
-          // The head is smooth and a little paler; the snout darker.
-          if (t < 0.03) { col.multiplyScalar(0.85) }
+          col.multiplyScalar(1 - 0.06 * rim + 0.03 * (scaleN - 0.5))
+          // The head smooth, a little darker at the lips.
+          if (t < 0.025) { col.multiplyScalar(0.82 + 7 * t) }
         } else {
-          // The fins, from root to tip, white and half clear; showa have black at the root of the pectorals, asagi red.
-          const k = u < 0.9 ? (u - 0.8) / 0.1 : (u - 0.9) / 0.1
-          col.set(f.kind === 'ogon' ? '#e8b850' : f.kind === 'platinum' ? '#eeece4' : '#ebe6dc')
-          if (u >= 0.9 && f.kind === 'showa') { col.lerp(sumi, 1 - smooth(0.2, 0.6, k)) }
+          // The fins, root to tip, white and clear toward their edges; showa black at the pectorals' root, sanke stripes, asagi red.
+          const fins = u >= 0.9
+          const k = fins ? (u - 0.9) / 0.1 : (u - 0.8) / 0.1
+          col.set(f.kind === 'ogon' ? '#e8b850' : f.kind === 'platinum' ? '#eeece4' : f.kind === 'chagoi' ? '#7a5a38' : '#e9e4da')
+          if (fins && f.kind === 'showa') { col.lerp(sumi, 1 - smooth(0.25, 0.55, k)) }
+          if (f.kind === 'sanke' && Math.sin(k * 30 + v * 4) > 0.55) { col.lerp(sumi, 0.85) }
           if (f.kind === 'asagi') { col.lerp(hex('#d36a36'), 1 - smooth(0.3, 0.9, k)) }
-          if (u < 0.9 && (f.kind === 'kohaku' || f.kind === 'sanke') && k < 0.25) { col.lerp(red, 0.5) }
-          col.multiplyScalar(0.92 + 0.08 * Math.sin(y * 1.7 + k * 40))
+          if (!fins && (f.kind === 'kohaku' || f.kind === 'sanke') && k < 0.2) { col.lerp(red, 0.4) }
+          // Rays.
+          col.multiplyScalar(0.9 + 0.1 * Math.sin(v * 60))
         }
         const o = ((row * H + y) * W + x) * 4
         img.data[o] = Math.round(Math.min(1, col.r) * 255); img.data[o + 1] = Math.round(Math.min(1, col.g) * 255); img.data[o + 2] = Math.round(Math.min(1, col.b) * 255); img.data[o + 3] = 255
@@ -215,52 +313,82 @@ function koiTexture (seed: number): CanvasTexture {
   return tex
 }
 
-type Mode = 'cruise' | 'rest' | 'feed' | 'linger'
+// ---------------------------------------------------------------- the fish
+
+type Mode = 'cruise' | 'idle' | 'feed' | 'linger' | 'rise' | 'startle'
 interface Fish {
-  x: number, z: number, yaw: number, speed: number, depth: number, goal: number
+  x: number, z: number, yaw: number, yawRate: number, speed: number, depth: number, goal: number, vy: number
   size: number, phase: number, bend: number, mode: Mode, timer: number, seed: number
-  /** When it next comes up to the surface, and how far it is through rising (0 when not). */
-  riseAt: number, rising: number
+  /** Beating (1) or gliding (0), and how long until it changes. */
+  beat: number, beatT: number, thrust: number
+  /** Where it is heading for. */
+  tx: number, tz: number
+  /** When it next comes up, and where; whether it is mouthing the surface now. */
+  riseAt: number, mouth: number
   /** When it notices food, and where it lingers after. */
   notice: number, cx: number, cz: number
+  /** When it can next be startled. */
+  calmAt: number
+  fin: number
   metal: boolean
 }
 interface Crumb { x: number, z: number, land: number, age: number }
 
-export function buildKoi (shape: PondShape, mats: Outdoor, keep: <T extends { dispose(): void }>(x: T) => T, events: { ring (x: number, z: number, amp: number): void, plop (amount: number, x: number, z: number): void }, seed: number): Koi {
+export function buildKoi (shape: PondShape, mats: Outdoor, keep: <T extends { dispose(): void }>(x: T) => T, under: Record<string, IUniform>, events: KoiEvents, seed: number): Koi {
   const r: Rng = makeRng(seed)
-  const geo = keep(fishGeometry())
+  // Near, the full body; from the rooms or from above, a lighter one (no more than the old fish had).
+  const geo = keep(fishGeometry(34, 18))
+  const far = keep(fishGeometry(14, 10))
   const map = keep(koiTexture(seed))
   const attr = new InstancedBufferAttribute(new Float32Array(ROWS * 4), 4)
+  const attr2 = new InstancedBufferAttribute(new Float32Array(ROWS * 4), 4)
   geo.setAttribute('aKoi', attr)
-  const deep = { value: new Color('#10180f') }
-  const mat = mats.mat({ map, roughness: 0.42, side: DoubleSide }, 0.1, 'koi', {
+  geo.setAttribute('aKoi2', attr2)
+  const mat = mats.mat({ map, roughness: 0.34, side: DoubleSide }, 0.1, 'koi', {
     extra: (shader) => {
-      shader.uniforms.uKoiDeep = deep
+      underwater(shader, under)
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute vec4 aKoi;\nattribute float along;\nattribute float fin;\nvarying float vDark;\nvarying float vMetal;\nvarying float vFin;')
+        .replace('#include <common>', '#include <common>\nattribute vec4 aKoi;\nattribute vec4 aKoi2;\nattribute float along;\nattribute float fin;\nvarying float vMetal;\nvarying float vFin;\nvarying vec2 vKoiUv;')
         .replace('#include <uv_vertex>', [
           '#include <uv_vertex>',
-          `vMapUv = vec2(uv.x, (floor(aKoi.z) + 0.04 + uv.y * 0.92) / ${ROWS.toFixed(1)});`,
-          'vDark = fract(aKoi.z) / 0.9;',
-          'vMetal = step(9.0, aKoi.w);',
+          `vMapUv = vec2(uv.x, (aKoi.z + 0.02 + uv.y * 0.96) / ${ROWS.toFixed(1)});`,
+          'vKoiUv = uv;',
+          'vMetal = aKoi2.z;',
           'vFin = fin;'
         ].join('\n'))
         .replace('#include <begin_vertex>', [
           '#include <begin_vertex>',
-          // A wave runs from head to tail, swinging the tail most; the body curves into a turn.
-          'float amp = aKoi.w - vMetal * 10.0;',
-          'float tw = smoothstep(0.12, 1.0, along);',
-          'float sw = sin(aKoi.x - along * 6.0) * (0.01 + 0.1 * tw * tw) * amp;',
-          'transformed.x += sw + aKoi.y * (along - 0.32) * (along - 0.32);',
-          // The pectoral fins paddle gently, and fold back when the fish goes quickly.
-          'if (fin > 1.5) { float o = abs(position.x) - 0.06; transformed.y += sin(aKoi.x * 0.5 + position.x * 8.0) * 0.025 * o * 6.0; transformed.z -= o * amp * 0.25; }'
+          // aKoi: tail phase, the body's bend into a turn, the row, the tail's sweep. aKoi2: the pectorals' phase, how far they fold, metal.
+          'float t = along;',
+          // The wave runs from head to tail, about a body length long, growing toward the tail; the head recoils a little.
+          'float env = 0.035 + 0.965 * pow(smoothstep(0.08, 1.0, t), 1.6);',
+          'float lag = fin > 0.5 && fin < 1.5 ? (t - 0.78) * 2.0 : 0.0;',
+          'float sw = sin(aKoi.x - t * 6.6 - lag) * env * aKoi.w;',
+          'transformed.x += sw + aKoi.y * (t - 0.3) * (t - 0.3) * 1.4;',
+          // The pectorals: sculling slowly about their roots, folded back against the body when it goes quickly.
+          'if (fin > 1.5 && fin < 2.5) {',
+          '  float o = max(abs(position.x) - 0.07, 0.0);',
+          '  transformed.y += sin(aKoi2.x + sign(position.x) * 0.8) * o * 0.55;',
+          '  transformed.z -= o * aKoi2.y * 0.9; transformed.x -= sign(position.x) * o * aKoi2.y * 0.55;',
+          '}',
+          // The dorsal folds a little when it goes quickly.
+          'if (fin > 2.5 && fin < 3.5) { transformed.y -= (transformed.y - 0.1) * aKoi2.y * 0.3; }'
         ].join('\n'))
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform vec3 uKoiDeep;\nvarying float vDark;\nvarying float vMetal;\nvarying float vFin;')
-        .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, uKoiDeep, vDark);')
-        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.22, vMetal);')
-        .replace('totalEmissiveRadiance *= diffuseColor.rgb;', 'totalEmissiveRadiance *= diffuseColor.rgb * (1.0 + vMetal * 1.4 + vFin * 0.4);')
+        .replace('#include <common>', '#include <common>\nvarying float vMetal;\nvarying float vFin;\nvarying vec2 vKoiUv;')
+        .replace('#include <roughnessmap_fragment>', [
+          '#include <roughnessmap_fragment>',
+          // The scales: their rims catch the light a little differently from their faces.
+          'float sRim = 0.0;',
+          'if (vFin < 0.5) {',
+          '  float su = vKoiUv.x / 0.8 * 0.8 * 46.0; float sv = (vKoiUv.y - 0.5) * 28.0 + mod(floor(su), 2.0) * 0.5;',
+          '  vec2 f = vec2(fract(su), fract(sv));',
+          '  sRim = smoothstep(0.62, 0.95, length((f - vec2(0.3, 0.5)) * vec2(1.0, 1.25)) * 1.2);',
+          '}',
+          'roughnessFactor = mix(0.28 + 0.14 * sRim, 0.2 + 0.08 * sRim, vMetal);',
+          'if (vFin > 0.5) roughnessFactor = 0.5;'
+        ].join('\n'))
+        .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = vMetal * (0.75 - 0.25 * sRim);')
     }
   })
   const mesh = keep(new InstancedMesh(geo, mat, ROWS))
@@ -276,16 +404,39 @@ export function buildKoi (shape: PondShape, mats: Outdoor, keep: <T extends { di
   food.userData.info = 'esa'
   const crumbs: Crumb[] = []
 
+  // Their shadows on the bed: a soft blob each, cast along the sun, softer and fainter the deeper the bed below.
+  const shadowGeo = keep(new PlaneGeometry(1, 1))
+  shadowGeo.rotateX(-Math.PI / 2)
+  const shadowAmt = new InstancedBufferAttribute(new Float32Array(ROWS * 2), 2)
+  shadowGeo.setAttribute('aShade', shadowAmt)
+  const shadowMat = keep(new ShaderMaterial({
+    transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+    vertexShader: [
+      'attribute vec2 aShade; varying vec2 vP; varying vec2 vS;',
+      'void main() { vP = position.xz * 2.0; vS = aShade; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }'
+    ].join('\n'),
+    fragmentShader: [
+      'varying vec2 vP; varying vec2 vS;',
+      'void main() { float d = length(vP); float a = (1.0 - smoothstep(1.0 - vS.y, 1.0, d)) * vS.x; gl_FragColor = vec4(0.0, 0.0, 0.0, a); }'
+    ].join('\n')
+  }))
+  const shadows = keep(new InstancedMesh(shadowGeo, shadowMat, ROWS))
+  shadows.frustumCulled = false
+  shadows.renderOrder = -2
+  shadows.userData.info = 'koi'
+
+  const pick = <T>(xs: T[]) => xs[Math.floor(r() * xs.length)] as T
+  const inWater = (x: number, z: number, margin: number) => shape.sdf(x, z) < -margin
   const fish: Fish[] = FISH.map((f, i) => {
-    // Somewhere well out in the water.
     let x = 0; let z = 0
     for (let k = 0; k < 200; k++) {
       x = rand(r, -3.5, 11); z = rand(r, 10, 18.5)
-      if (shape.sdf(x, z) < -1.2) { break }
+      if (inWater(x, z, 1.2)) { break }
     }
     return {
-      x, z, yaw: rand(r, 0, TAU), speed: 0.2, depth: 0.35, goal: 0.35, size: f.size, phase: rand(r, 0, TAU), bend: 0, mode: 'cruise' as Mode,
-      timer: rand(r, 5, 30), seed: i * 13.7, riseAt: rand(r, 8, 60), rising: 0, notice: -1, cx: x, cz: z, metal: f.kind === 'ogon' || f.kind === 'platinum'
+      x, z, yaw: rand(r, 0, TAU), yawRate: 0, speed: 0.1, depth: 0.4, goal: 0.4, vy: 0, size: f.size, phase: rand(r, 0, TAU), bend: 0,
+      mode: (i % 3 === 0 ? 'idle' : 'cruise') as Mode, timer: rand(r, 5, 30), seed: i * 13.7, beat: 1, beatT: rand(r, 0.5, 2), thrust: 0.5,
+      tx: x, tz: z, riseAt: rand(r, 15, 90), mouth: 0, notice: -1, cx: x, cz: z, calmAt: 0, fin: rand(r, 0, TAU), metal: METAL.includes(f.kind)
     }
   })
 
@@ -306,7 +457,6 @@ export function buildKoi (shape: PondShape, mats: Outdoor, keep: <T extends { di
   /** Where to head for to reach a point: straight there if the way is open, or else by the narrows. */
   const toward = (f: Fish, x: number, z: number): [number, number] => {
     if (open(f.x, f.z, x, z)) { return [x, z] }
-    // A fish already in the narrows goes on; the bank steers it round the last bend.
     let best: [number, number] = [x, z]; let bd = Infinity
     for (const w of shape.ways) {
       const here = Math.hypot(w.x - f.x, w.z - f.z)
@@ -316,10 +466,37 @@ export function buildKoi (shape: PondShape, mats: Outdoor, keep: <T extends { di
     }
     return best
   }
+  /** A place near `c`, out in the water. */
+  const near = (c: { x: number, z: number }, spread: number): [number, number] => {
+    for (let k = 0; k < 30; k++) {
+      const x = c.x + rand(r, -spread, spread); const z = c.z + rand(r, -spread, spread)
+      if (inWater(x, z, 0.6)) { return [x, z] }
+    }
+    return [c.x, c.z]
+  }
+  /** Where a fish would go now: by the hour, its places; else anywhere. */
+  const choose = (w: KoiWorld): { at: [number, number], idle: boolean } => {
+    const sunUp = w.sun > 0.25 && w.sunDir.y > 0.1
+    const morning = sunUp && w.sunDir.z < -0.1 && w.sunDir.y < 0.75
+    const noon = sunUp && w.sunDir.y > 0.6
+    const k = r()
+    if (w.season === 'winter') { return { at: near(pick(shape.deep), 0.9), idle: true } }
+    if (morning && k < 0.45) { return { at: near(pick(shape.shallows), 0.9), idle: k < 0.25 } }
+    if (noon && k < 0.35) { return { at: near(pick(shape.shade), 0.5), idle: true } }
+    if (noon && k < 0.55) { return { at: near(pick(shape.deep), 1.2), idle: k < 0.45 } }
+    if (k < 0.25) { return { at: near(pick(shape.shade), 0.5), idle: true } }
+    for (let n = 0; n < 40; n++) {
+      const x = rand(r, -3.8, 12); const z = rand(r, 9.8, 18.8)
+      if (inWater(x, z, 0.9)) { return { at: [x, z], idle: false } }
+    }
+    return { at: near(pick(shape.deep), 1), idle: false }
+  }
+  const lastEye = new Vector3(); let eyeKnown = false
 
   return {
     mesh,
     food,
+    shadows,
     feed (x: number, z: number) {
       // A pinch: a dozen or so crumbs, landing over a moment in a loose scatter.
       const n = 10 + Math.floor(r() * 6)
@@ -332,18 +509,24 @@ export function buildKoi (shape: PondShape, mats: Outdoor, keep: <T extends { di
       // The fish notice one by one, the nearest and boldest first.
       for (const f of fish) {
         const d = Math.hypot(f.x - x, f.z - z)
-        if (f.notice < 0 && f.mode !== 'feed') { f.notice = now + rand(r, 0.4, 2.2) + d * rand(r, 0.15, 0.4) }
+        if (f.notice < 0 && f.mode !== 'feed') { f.notice = now + rand(r, 0.5, 2.5) + d * rand(r, 0.12, 0.3) }
       }
     },
-    update (time: number, dt: number, season: Season) {
+    rise (x: number, z: number) {
+      let best: Fish | null = null; let bd = Infinity
+      for (const f of fish) { const d = Math.hypot(f.x - x, f.z - z); if (f.mode !== 'feed' && d < bd) { bd = d; best = f } }
+      if (best) { best.mode = 'rise'; best.cx = x; best.cz = z; best.timer = 40 }
+    },
+    update (time: number, dt: number, w: KoiWorld) {
       now = time
-      const cold = season === 'winter'
+      dt = Math.min(dt, 0.1)
+      const cold = w.season === 'winter'
       // Crumbs land, rock on the water and drift a little; long uneaten, they sink.
       let landed = 0
       for (let i = crumbs.length - 1; i >= 0; i--) {
         const c = crumbs[i] as Crumb
         if (time < c.land) { continue }
-        if (c.age === 0) { events.ring(c.x, c.z, 0.22); landed++ }
+        if (c.age === 0) { events.poke(c.x, c.z, -0.005, 0.035); landed++ }
         c.age += dt
         c.x += Math.sin(time * 0.3 + i) * 0.006 * dt; c.z += 0.01 * dt
         if (c.age > 120 || shape.sdf(c.x, c.z) > -0.05) { crumbs.splice(i, 1) }
@@ -351,130 +534,222 @@ export function buildKoi (shape: PondShape, mats: Outdoor, keep: <T extends { di
       if (landed) { events.plop(Math.min(1, 0.12 * landed), crumbs[0]?.x ?? 0, crumbs[0]?.z ?? 0) }
       const afloat = crumbs.filter(c => time >= c.land)
 
+      // A step on the bank or the bridge, felt through the ground: the fish close to it start away.
+      let step: [number, number] | null = null
+      if (w.eye) {
+        mesh.geometry = Math.hypot(w.eye.x - (shape.deep[0]?.x ?? 0), w.eye.z - (shape.deep[0]?.z ?? 0)) > 11 || w.eye.y > shape.waterY + 6 ? far : geo
+        const moved = eyeKnown ? Math.hypot(w.eye.x - lastEye.x, w.eye.z - lastEye.z) : 0
+        if (eyeKnown && moved > 0.02 && moved < 0.6 && w.eye.y < shape.waterY + 5 && shape.felt(w.eye.x, w.eye.z)) { step = [w.eye.x, w.eye.z] }
+        lastEye.copy(w.eye); eyeKnown = true
+      } else { eyeKnown = false }
+
       for (const f of fish) {
         const fx = Math.sin(f.yaw); const fz = Math.cos(f.yaw)
-        let wx = fx; let wz = fz
-        let want = cold ? 0.06 : 0.22 + 0.1 * Math.sin(time * 0.05 + f.seed)
-        let goal = f.goal
-        // What it is doing.
         f.timer -= dt
-        if (f.notice > 0 && time >= f.notice && afloat.length) { f.mode = 'feed'; f.notice = -1 }
-        if (f.mode === 'feed') {
-          // The nearest crumb, and up to the surface for it.
-          let best: Crumb | null = null; let bd = Infinity
-          for (const c of afloat) { const d = Math.hypot(c.x - f.x, c.z - f.z); if (d < bd) { bd = d; best = c } }
-          if (!best) {
-            f.mode = 'linger'; f.timer = rand(r, 12, 30) * (cold ? 0.5 : 1)
-          } else {
+        let cruise = cold ? 0.05 : 0.2 + 0.05 * Math.sin(time * 0.031 + f.seed)
+        let goal = f.goal
+        let tight = 1
+        let tx = f.tx; let tz = f.tz
+        let pull = 1
+        if (f.notice > 0 && time >= f.notice && afloat.length && f.mode !== 'startle') { f.mode = 'feed'; f.notice = -1 }
+        if (step && f.mode !== 'startle' && time > f.calmAt && Math.hypot(f.x - step[0], f.z - step[1]) < 2.2 + f.size && f.depth < 0.7) {
+          // Away from the step, with a flick of the tail, and down.
+          f.mode = 'startle'; f.timer = rand(r, 1.0, 1.8); f.calmAt = time + rand(r, 10, 25)
+          const a = Math.atan2(f.x - step[0], f.z - step[1]) + rand(r, -0.4, 0.4)
+          f.tx = f.x + Math.sin(a) * 3; f.tz = f.z + Math.cos(a) * 3
+          f.yawRate += Math.atan2(Math.sin(a - f.yaw), Math.cos(a - f.yaw)) * 1.2
+          if (f.depth < 0.25) { events.poke(f.x - fx * f.size * 0.4, f.z - fz * f.size * 0.4, 0.008, 0.08) }
+          f.beat = 1; f.beatT = 0.6
+        }
+        switch (f.mode) {
+          case 'feed': {
+            let best: Crumb | null = null; let bd = Infinity
+            for (const c of afloat) { const d = Math.hypot(c.x - f.x, c.z - f.z); if (d < bd) { bd = d; best = c } }
+            if (!best) { f.mode = 'linger'; f.timer = rand(r, 12, 30) * (cold ? 0.5 : 1); break }
             f.cx = best.x; f.cz = best.z
-            const [tx, tz] = toward(f, best.x, best.z)
-            const dx = tx - f.x; const dz = tz - f.z; const td = Math.hypot(dx, dz) || 1
-            wx = dx / td * 2.2 + fx * 0.4; wz = dz / td * 2.2 + fz * 0.4
-            want = (cold ? 0.18 : 0.5) * smooth(0.1, 1.2, bd) + 0.08
-            goal = bd < 1.4 ? 0.035 : 0.15
-            const mx = f.x + fx * f.size * 0.45; const mz = f.z + fz * f.size * 0.45
+            ;[tx, tz] = toward(f, best.x, best.z)
+            // Come steadily, slower as it nears, up to the surface for it.
+            cruise = (cold ? 0.18 : 0.42) * smooth(0.15, 1.6, bd) + 0.06
+            goal = bd < 1.2 ? 0.03 : 0.16
+            tight = 2.2
+            f.beat = 1
+            const mx = f.x + fx * f.size * 0.42; const mz = f.z + fz * f.size * 0.42
             if (Math.hypot(best.x - mx, best.z - mz) < 0.14 + 0.06 * f.size && f.depth < 0.09) {
-              // Taken, with a gulp of air and a small ring.
+              // Taken, with a gulp of air: the water drawn in and given back.
               crumbs.splice(crumbs.indexOf(best), 1)
-              events.ring(best.x, best.z, 0.4)
+              events.poke(best.x, best.z, 0.014, 0.06, 4, 0.35)
               events.plop(0.28, best.x, best.z)
+              f.mouth = 0.4
+            }
+            break
+          }
+          case 'linger': {
+            // Milling about over where the food was, slowly losing interest.
+            const a = time * 0.25 + f.seed
+            ;[tx, tz] = toward(f, f.cx + Math.cos(a) * 1.0, f.cz + Math.sin(a) * 1.0)
+            cruise = 0.14; goal = 0.15
+            if (f.timer < 0) { f.mode = 'cruise'; f.timer = 0 }
+            break
+          }
+          case 'startle': {
+            cruise = 0.75; goal = Math.min(0.8, shape.depth(f.x, f.z) - 0.15); tight = 2.5
+            if (f.timer < 0) { f.mode = 'cruise'; f.timer = rand(r, 6, 15) }
+            break
+          }
+          case 'rise': {
+            // To the place, slowly, up at a shallow slant; a mouthful of the surface; and down again.
+            ;[tx, tz] = toward(f, f.cx, f.cz)
+            const d = Math.hypot(f.cx - f.x, f.cz - f.z)
+            cruise = 0.08 + 0.14 * smooth(0.2, 2, d)
+            goal = d < 1.5 ? 0.02 : 0.2
+            if (f.mouth <= 0 && d < 0.5 + f.size * 0.4 && f.depth < 0.05) {
+              const mx = f.x + fx * f.size * 0.42; const mz = f.z + fz * f.size * 0.42
+              events.poke(mx, mz, 0.022, 0.065, 3.2, 0.6)
+              events.plop(0.45, mx, mz)
+              f.mouth = 0.7
+              f.mode = 'cruise'; f.timer = rand(r, 2, 5); f.goal = rand(r, 0.35, 0.6)
+              f.riseAt = time + rand(r, 40, 140)
+            } else if (f.timer < 0) { f.mode = 'cruise'; f.timer = 0; f.riseAt = time + rand(r, 40, 140) }
+            break
+          }
+          case 'idle': {
+            // Hanging in its place, nose a little this way and that; the tail all but still.
+            cruise = 0.03; goal = f.goal; pull = 0.25
+            const d = Math.hypot(f.tx - f.x, f.tz - f.z)
+            if (d > 0.8) { cruise = 0.12; pull = 1 }
+            if (f.timer < 0) { f.mode = 'cruise'; f.timer = 0 }
+            break
+          }
+          default: {
+            // Toward the place it chose, in a long arc; once there, choose again, or stay.
+            const d = Math.hypot(f.tx - f.x, f.tz - f.z)
+            if (f.timer < 0 || d < 0.6) {
+              const c = choose(w)
+              f.tx = c.at[0]; f.tz = c.at[1]
+              f.goal = cold ? rand(r, 0.6, 0.9) : rand(r, 0.25, 0.65)
+              f.timer = rand(r, 15, 40)
+              if (c.idle && d < 0.6) { f.mode = 'idle'; f.timer = rand(r, 20, 70) }
+            }
+            ;[tx, tz] = toward(f, f.tx, f.tz)
+            goal = f.goal
+            if (!cold && time > f.riseAt && w.sun > 0.15) {
+              f.mode = 'rise'; f.timer = 25
+              f.cx = f.x + fx * rand(r, 1.2, 2.5); f.cz = f.z + fz * rand(r, 1.2, 2.5)
+              if (!inWater(f.cx, f.cz, 0.5)) { f.cx = f.x; f.cz = f.z }
             }
           }
         }
-        if (f.mode === 'linger') {
-          // Milling about over where the food was, slowly losing interest.
-          const a = time * 0.4 + f.seed
-          const [tx, tz] = toward(f, f.cx + Math.cos(a) * 0.9, f.cz + Math.sin(a) * 0.9)
-          const dx = tx - f.x; const dz = tz - f.z; const d = Math.hypot(dx, dz) || 1
-          wx = fx + dx / d * 1.2; wz = fz + dz / d * 1.2
-          want = 0.16; goal = 0.12
-          if (f.timer < 0) { f.mode = 'cruise'; f.timer = rand(r, 10, 30); goal = rand(r, 0.25, 0.55) }
-        } else if (f.mode === 'rest') {
-          // Under the bridge, in its shade, nearly still.
-          const [tx, tz] = toward(f, shape.shade.x + Math.sin(f.seed) * 0.5, shape.shade.z + Math.cos(f.seed) * 0.6)
-          const dx = tx - f.x; const dz = tz - f.z; const d = Math.hypot(dx, dz)
-          if (d > 0.4) { wx = fx + dx / d * 1.5; wz = fz + dz / d * 1.5; want = 0.14 } else { want = 0.025 }
-          goal = 0.5
-          if (f.timer < 0) { f.mode = 'cruise'; f.timer = rand(r, 15, 45) }
-        } else if (f.mode === 'cruise') {
-          // Wandering: a slow turning, different for each fish.
-          const turn = noise3(time * 0.07, f.seed, 0, 3) * 2.2
-          wx = fx + Math.sin(f.yaw + turn) * 0.9; wz = fz + Math.cos(f.yaw + turn) * 0.9
-          if (f.timer < 0) {
-            if (r() < 0.22 && !cold) { f.mode = 'rest'; f.timer = rand(r, 15, 35) } else { f.timer = rand(r, 10, 30); f.goal = rand(r, 0.22, 0.6) }
-          }
-          // Now and then it comes up to the surface, and goes down again.
-          if (!cold && time > f.riseAt && f.rising === 0) { f.rising = 0.0001 }
-          if (f.rising > 0) {
-            f.rising += dt / 3.2
-            goal = 0.03
-            if (f.rising > 0.5 && f.depth < 0.06) {
-              events.ring(f.x + fx * f.size * 0.45, f.z + fz * f.size * 0.45, 0.65)
-              events.plop(0.45, f.x, f.z)
-              f.rising = 0; f.riseAt = time + rand(r, 25, 80)
-            } else if (f.rising > 1.5) { f.rising = 0; f.riseAt = time + rand(r, 25, 80) }
-          }
-        }
-        if (cold) { goal = Math.max(goal, f.mode === 'feed' ? 0.035 : 0.7) }
-        // Keep off the banks and the shallows, looking ahead.
-        const look = 0.6 + f.size * 0.6
+
+        // Where it wants to head: its goal, off the banks and the stones, and in loose company.
+        const dx = tx - f.x; const dz = tz - f.z; const dd = Math.hypot(dx, dz) || 1
+        let wx = fx * 1.2 + dx / dd * pull; let wz = fz * 1.2 + dz / dd * pull
+        if (f.mode === 'idle') { wx += Math.sin(time * 0.07 + f.seed) * 0.3; wz += Math.cos(time * 0.05 + f.seed) * 0.3 }
+        const look = 0.5 + f.size * 0.5 + f.speed * 1.5
         const ax = f.x + fx * look; const az = f.z + fz * look
         const sd = shape.sdf(ax, az)
-        const shallow = shape.depth(ax, az) < f.depth + 0.12 && f.mode !== 'feed'
-        if (sd > -0.75 || shallow) {
+        const shallow = shape.depth(ax, az) < f.depth + 0.1 && f.mode !== 'feed' && f.mode !== 'rise'
+        if (sd > -0.8 || shallow) {
           const [gx, gz] = grad(ax, az)
-          const k = 2.5 * smooth(-1.1, 0, sd) + (shallow ? 1.2 : 0)
+          const k = 2.4 * smooth(-1.2, 0, sd) + (shallow ? 0.8 : 0)
           wx -= gx * k; wz -= gz * k
         }
         for (const pr of shape.piers) {
-          const dx = ax - pr.x; const dz = az - pr.z; const d = Math.hypot(dx, dz)
-          if (d < pr.r + 0.3) { wx += dx / (d || 1) * 1.5; wz += dz / (d || 1) * 1.5 }
+          const ox = ax - pr.x; const oz = az - pr.z; const d = Math.hypot(ox, oz)
+          if (d < pr.r + 0.35) { wx += ox / (d || 1) * 1.5; wz += oz / (d || 1) * 1.5 }
         }
-        // And off one another.
+        let ux = 0; let uz = 0; let un = 0
         for (const o of fish) {
           if (o === f) { continue }
-          const dx = f.x - o.x; const dz = f.z - o.z; const d = Math.hypot(dx, dz)
-          const near = (f.size + o.size) * 0.42
-          if (d < near && Math.abs(f.depth - o.depth) < 0.2) { const k = (near - d) / near * (f.mode === 'feed' ? 0.8 : 2); wx += dx / (d || 1) * k; wz += dz / (d || 1) * k }
+          const ox = f.x - o.x; const oz = f.z - o.z; const d = Math.hypot(ox, oz)
+          const room = (f.size + o.size) * 0.45
+          if (d < room && Math.abs(f.depth - o.depth) < 0.25) { const k = (room - d) / room * (f.mode === 'feed' ? 1.0 : 2.2); wx += ox / (d || 1) * k; wz += oz / (d || 1) * k }
+          // Company: going the way its neighbours go, a little.
+          if (d < 2.2 && o.mode !== 'idle' && f.mode === 'cruise') { ux += Math.sin(o.yaw); uz += Math.cos(o.yaw); un++ }
         }
-        // Turn toward where it wants to go, gently, and the body curves into the turn.
+        if (un) { wx += ux / un * 0.35; wz += uz / un * 0.35 }
+
+        // Turning: in arcs, no tighter than the speed allows; the turn comes on and goes off gently.
         const goalYaw = Math.atan2(wx, wz)
         const dy = Math.atan2(Math.sin(goalYaw - f.yaw), Math.cos(goalYaw - f.yaw))
-        const rate = Math.max(-1, Math.min(1, dy * 1.6)) * (0.6 + f.speed * 2.2)
-        f.yaw += rate * dt
-        f.bend += (-rate * 0.22 - f.bend) * Math.min(1, dt * 4)
-        f.speed += (want - f.speed) * Math.min(1, dt * (want > f.speed ? 0.9 : 0.6))
+        const radius = f.size * (f.mode === 'cruise' || f.mode === 'idle' ? 1.6 : 0.7) / tight
+        const maxRate = 0.12 + f.speed / radius
+        const want = Math.max(-maxRate, Math.min(maxRate, dy * 0.9))
+        f.yawRate += (want - f.yawRate) * Math.min(1, dt * (f.mode === 'startle' ? 4 : 1.3))
+        f.yaw += f.yawRate * dt
+        f.bend += (-f.yawRate * 0.35 - f.bend) * Math.min(1, dt * 3)
+
+        // Speed: beats of the tail, then a glide; when it wants to go faster it beats longer.
+        f.beatT -= dt
+        if (f.beatT < 0) {
+          const urgent = f.mode === 'feed' || f.mode === 'startle'
+          f.beat = urgent ? 1 : 1 - f.beat
+          f.beatT = f.beat ? rand(r, 1.0, 2.6) : rand(r, 1.4, 4.5) * (f.mode === 'idle' ? 1.6 : 1)
+        }
+        const target = f.beat ? cruise * 1.25 : cruise * 0.3
+        const k = target > f.speed ? 0.7 * (f.mode === 'startle' ? 3 : 1) : 0.28
+        f.speed += (target - f.speed) * Math.min(1, dt * k)
+        f.thrust += ((f.beat ? 0.35 + Math.min(1.2, cruise * 2.4) : 0.06) - f.thrust) * Math.min(1, dt * 2.5)
         const nx = f.x + Math.sin(f.yaw) * f.speed * dt; const nz = f.z + Math.cos(f.yaw) * f.speed * dt
-        if (shape.sdf(nx, nz) < -0.15 - f.size * 0.08) { f.x = nx; f.z = nz } else { f.speed *= 0.9 }
+        if (shape.sdf(nx, nz) < -0.15 - f.size * 0.08) { f.x = nx; f.z = nz } else { f.speed *= 0.9; f.yawRate += 0.4 * dt * Math.sign(dy || 1) }
+
         // Up and down, slowly; never into the mud.
-        goal = Math.min(goal, Math.max(0.03, shape.depth(f.x, f.z) - 0.1 * f.size))
-        f.depth += (goal - f.depth) * Math.min(1, dt * 0.7)
-        f.phase += dt * (1.6 + f.speed * 11)
+        if (cold) { goal = Math.max(goal, f.mode === 'feed' ? 0.035 : 0.75) }
+        goal = Math.min(goal, Math.max(0.02, shape.depth(f.x, f.z) - 0.12 * f.size))
+        const vy = Math.max(-0.09, Math.min(0.09, (goal - f.depth) * 0.6))
+        f.vy += (vy - f.vy) * Math.min(1, dt * 1.5)
+        f.depth = Math.max(0.015, f.depth + f.vy * dt)
+        // The tail: quicker the harder it swims, a slow sweep at rest; the pectorals scull.
+        f.phase += dt * TAU * (0.35 + 1.6 * f.thrust)
+        f.fin += dt * TAU * (f.mode === 'idle' ? 0.55 : 0.3)
+        f.mouth = Math.max(0, f.mouth - dt)
+        // A fish just under the surface pushes a little water ahead of it.
+        if (f.depth < 0.1 && f.speed > 0.06) {
+          events.poke(f.x + fx * f.size * 0.4, f.z + fz * f.size * 0.4, 0.0012 * f.speed * (1 - f.depth / 0.1) * dt * 60, 0.07)
+        }
       }
 
-      // Draw them: the deeper, the more the water darkens them.
-      const arr = attr.array as Float32Array
+      // Draw them.
+      const arr = attr.array as Float32Array; const arr2 = attr2.array as Float32Array; const sh = shadowAmt.array as Float32Array
+      const sun = w.sunDir
+      const lit = w.sun * smooth(0.08, 0.35, sun.y)
       fish.forEach((f, i) => {
-        const pitch = Math.max(-0.25, Math.min(0.25, (f.goal - f.depth) * 1.5))
-        e.set(pitch, f.yaw, f.bend * 0.3)
+        const pitch = Math.max(-0.3, Math.min(0.3, -Math.atan2(f.vy, Math.max(0.05, f.speed)) * 0.8))
+        e.set(pitch, f.yaw, f.bend * 0.25)
         q.setFromEuler(e)
-        mesh.setMatrixAt(i, m4.compose(p.set(f.x, shape.waterY - f.depth, f.z), q, s.setScalar(f.size)))
-        const dark = Math.min(0.85, smooth(0.02, 1.0, f.depth) * 0.75)
+        const y = shape.waterY - f.depth
+        mesh.setMatrixAt(i, m4.compose(p.set(f.x, y, f.z), q, s.setScalar(f.size)))
         arr[i * 4] = f.phase
         arr[i * 4 + 1] = f.bend
-        arr[i * 4 + 2] = i + dark * 0.9
-        arr[i * 4 + 3] = (0.55 + f.speed * 1.6) + (f.metal ? 10 : 0)
+        arr[i * 4 + 2] = i
+        arr[i * 4 + 3] = 0.03 + 0.09 * f.thrust
+        arr2[i * 4] = f.fin
+        arr2[i * 4 + 1] = smooth(0.25, 0.7, f.speed)
+        arr2[i * 4 + 2] = f.metal ? 1 : 0
+        // The shadow: down the sun's ray to the bed.
+        let bx = f.x; let bz = f.z; let drop = 0
+        for (let k = 0; k < 2; k++) {
+          const bed = shape.waterY - shape.depth(bx, bz)
+          drop = Math.max(0, y - bed) / Math.max(0.2, sun.y)
+          bx = f.x - sun.x * drop; bz = f.z - sun.z * drop
+        }
+        const bedY = shape.waterY - shape.depth(bx, bz) + 0.012
+        const spread = 1 + drop * 0.5
+        m4.compose(p.set(bx, bedY, bz), q.setFromEuler(e.set(0, f.yaw, 0)), s.set(f.size * 0.26 * spread, 1, f.size * 0.82 * spread))
+        shadows.setMatrixAt(i, m4)
+        sh[i * 2] = lit * 0.5 * Math.exp(-drop * 0.6) / spread
+        sh[i * 2 + 1] = Math.min(0.95, 0.45 + drop * 0.35)
       })
-      attr.needsUpdate = true
+      attr.needsUpdate = true; attr2.needsUpdate = true; shadowAmt.needsUpdate = true
       mesh.instanceMatrix.needsUpdate = true
+      shadows.instanceMatrix.needsUpdate = true
+      shadows.visible = lit > 0.02
       food.count = afloat.length
       afloat.forEach((c, i) => {
-        const bob = Math.sin(time * 2.1 + i * 1.7) * 0.004
-        food.setMatrixAt(i, m4.compose(p.set(c.x, shape.waterY + 0.004 + bob, c.z), q.identity(), s.set(1, 0.55, 1)))
+        food.setMatrixAt(i, m4.compose(p.set(c.x, shape.waterY + 0.004 + events.heightAt(c.x, c.z), c.z), q.identity(), s.set(1, 0.55, 1)))
       })
       food.instanceMatrix.needsUpdate = true
     },
-    where: () => fish.map(f => ({ x: f.x, z: f.z, depth: f.depth, mode: f.mode })),
+    where: () => fish.map(f => ({ x: f.x, z: f.z, depth: f.depth, mode: f.mode, speed: f.speed, mouth: f.mouth > 0 })),
     floating: () => crumbs.length
   }
 }

@@ -240,13 +240,13 @@ const VIEWS = {
   'veg-summer': { cam: [[0.2, 1.3, -40.2], [-4.2, -0.9, -45.5], 34], doors: {}, hours: [12], day: 42 },
   'wash-close': { cam: [[-5.8, 1.9, -16.8], [-10.4, 2.1, -21.2], 34], doors: {}, hours: [12] },
   'tarp-close': { cam: [[-7.6, 0.9, -42.6], [-11.8, -0.7, -47], 34], doors: {}, hours: [12] },
-  'basin-close': { cam: [[21.6, 1.1, -13.6], [18.5, -0.5, -15.4], 34], doors: {}, hours: [12], day: 100 },
+  'yard-basin-close': { cam: [[21.6, 1.1, -13.6], [18.5, -0.5, -15.4], 34], doors: {}, hours: [12], day: 100 },
   'road-west-end': { cam: [[46.5, -1.0, 84.3], [70, -2.4, 96.5], 34], doors: {}, hours: [12] },
   'yard-rain': { stand: [14, -35.6, 0.05, 0.02], doors: {}, hours: [12], weather: 'rain' },
   'wash-rain': { cam: [[-5.8, 1.9, -16.8], [-10.4, 2.1, -21.2], 34], doors: {}, hours: [12], weather: 'rain' },
   'yard-snow': { stand: [-5, -37, 0.62, -0.05], doors: {}, hours: [12], day: 105, weather: 'snow' }
 }
-const YARD_SET = Object.keys(VIEWS).filter(k => /^(yard|carport|drive-in|veg|wash|tarp|basin|road-west)/.test(k))
+const YARD_SET = Object.keys(VIEWS).filter(k => /^(yard|carport|drive-in|veg|wash|tarp|road-west)/.test(k))
 const THIRD = ['table-view', 'kitchen-door', 'kitchen-n', 'kitchen-kneel', 'kitchen-s', 'counter-close', 'stove-close', 'sink-close', 'sink-near', 'lamp-up',
   'living-door', 'living-w', 'living-s', 'tv-close', 'tv-side', 'entrance-out', 'entrance-in', 'entrance-hall', 'glass-in', 'glass-out',
   'alcove-spring', 'alcove-summer', 'alcove-autumn', 'alcove-winter', 'alcove-close', 'alcove-kneel']

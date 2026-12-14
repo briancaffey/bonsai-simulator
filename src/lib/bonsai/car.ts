@@ -50,10 +50,13 @@
 // the ground, z to the right. The root is scaled to the scene (M = 2.5).
 
 import { Vector3, Matrix4, Color, type BufferGeometry } from 'three'
-import { Shape, CH, LAMP, PART, curve, tyre, stations, vehicleUniforms, type Lod, type Station, type VehicleSpec } from './vehicleParts'
+import { Shape, CH, LAMP, PART, curve, tyre, stations, vehicleUniforms, farPatch, patchEdge, type Lod, type Station, type VehicleSpec } from './vehicleParts'
 import { ATLAS, vehicleAtlas } from './plates'
 import { clamp, smooth, lerp } from './rng'
 
+
+/** The ground it is parked on (vehicles.ts lays it near; far, the body draws it): centre, half length and width, metres. */
+export const CROWN_PATCH = { cx: -0.2, cz: 0, hl: 3.3, hw: 1.7, seed: 1.3 }
 // ---------------------------------------------------------------- dimensions
 
 export const CROWN = {
@@ -85,7 +88,7 @@ const CLEAR_LENS = new Color('#d8dde0')
 /** The shoulder crease's height: straight, rising a little from nose to tail. */
 const yBelt = (x: number) => 0.80 + (XF - x) * 0.0312
 /** Its half width: full along the doors, drawn in a little at the corners in plan. */
-const zC = (x: number) => 0.838 - 0.024 * smooth(1.85, XF, x) ** 2 - 0.02 * smooth(-1.95, XR, x) ** 2
+const zC = (x: number) => 0.838 - 0.042 * smooth(1.75, XF, x) ** 2 - 0.034 * smooth(-1.85, XR, x) ** 2
 /** Where the window glass meets the door's top, inboard of the crease. */
 const zG = (x: number) => zC(x) - 0.072
 const yG = (x: number) => yBelt(x) + 0.012
@@ -128,7 +131,7 @@ function sideOut (x: number, y: number) {
 interface Q { st: number, lv: number, deck: number, gh: number, ghz: number, arch: number, wheel: Lod }
 const QUALITY: Record<Lod, Q> = {
   near: { st: 0.028, lv: 16, deck: 22, gh: 0.035, ghz: 12, arch: 28, wheel: 'near' },
-  mid: { st: 0.09, lv: 6, deck: 8, gh: 0.1, ghz: 5, arch: 10, wheel: 'mid' },
+  mid: { st: 0.06, lv: 10, deck: 12, gh: 0.07, ghz: 8, arch: 16, wheel: 'mid' },
   far: { st: 0.35, lv: 2, deck: 3, gh: 0.32, ghz: 2, arch: 4, wheel: 'far' }
 }
 
@@ -203,7 +206,7 @@ function buildCrown (lod: Lod) {
           if (p.x < -2.27 && p.y > 0.64 && p.y < 0.835) { return { ch: CH.lens, col: p.y > 0.735 ? RED_LENS : AMBER_LENS, lamp: p.y > 0.735 ? LAMP.tail : (side > 0 ? LAMP.indRight : LAMP.indLeft) } }
           // Dust low down, and more just behind the wheels.
           const behind = Math.max(smooth(0.5, 0.1, Math.abs(p.x - (AX - ARCH_R - 0.1))), smooth(0.5, 0.1, Math.abs(p.x - (-AX - ARCH_R - 0.1))))
-          return { grime: (1 - smooth(0.2, 0.5, p.y)) * 0.4 + behind * 0.25 * (1 - smooth(0.25, 0.6, p.y)) }
+          return { grime: (1 - smooth(0.2, 0.5, p.y)) * 0.3 + behind * 0.08 * (1 - smooth(0.25, 0.6, p.y)) }
         }
       })
       S.part = PART.body
@@ -237,9 +240,9 @@ function buildCrown (lod: Lod) {
           inner.push(new Vector3(x, y, z - 0.045))
           deep.push(new Vector3(x, y, z - 0.33))
         }
-        S.set({ ch: CH.paint, col: BLUE, grime: 0.6 })
+        S.set({ ch: CH.paint, col: BLUE, grime: 0.1 })
         S.patch([rim, inner], { flip: true })
-        S.set({ ch: CH.under, col: '#151413', grime: 0.7 })
+        S.set({ ch: CH.under, col: '#0c0c0b', grime: 0.1 })
         // The well: the liner as a half drum.
         const well: Vector3[][] = []
         for (const zz of [0, 1]) {
@@ -251,7 +254,9 @@ function buildCrown (lod: Lod) {
           }
           well.push(row)
         }
+        // Both faces: from outside it is seen from within the drum, from under the car from without.
         S.patch(well, { flip: true })
+        S.patch([well[1] as Vector3[], well[0] as Vector3[]], { flip: true })
         void deep
       }
     }
@@ -872,6 +877,22 @@ function buildCrown (lod: Lod) {
     S.decal(new Vector3(x, yTop(x) - 0.012, 0.05), new Vector3(0, 0, -1), up, 0.06, 0.03, ATLAS.stickers)
   }
 
+  // The gravel's edge: loose stones kicked out over the earth, near enough to see one by one.
+  if (near) {
+    const P = CROWN_PATCH
+    let h = 7
+    const rnd = () => { h = (h * 16807) % 2147483647; return h / 2147483647 }
+    for (let k = 0; k < 46; k++) {
+      const th = rnd() * Math.PI * 2
+      const [ex, ez] = patchEdge(P.hl, P.hw, th, P.seed)
+      const f = 0.97 + rnd() * 0.12
+      const sz = 0.008 + rnd() * 0.014
+      S.set({ ch: CH.ground, col: rnd() > 0.5 ? '#9a9286' : '#776d62', grime: 0, part: PART.body })
+      S.at(P.cx + ex * f, sz * 0.5, P.cz + ez * f, () => S.box(0, 0, 0, sz, sz * 0.6, sz * 0.8), rnd() * 3)
+    }
+  }
+  // From far the patch it stands on is drawn with it: one draw fewer from the air.
+  if (far) { const P = CROWN_PATCH; farPatch(S, P.cx, P.cz, P.hl, P.hw, P.seed, '#8a8072') }
   return { opaque: S.geometry(), glass: far ? null : G.geometry() }
 }
 
@@ -897,18 +918,21 @@ function wheel (S: Shape, lod: Lod) {
   if (lod === 'far') { return }
   // The fins: thin radial blades standing from the dish, in pairs.
   S.set({ ch: CH.paint, col: SILVER, grime: 0.35 })
-  const fins = lod === 'near' ? 36 : 18
+  // Many fine fins at every level: fewer and fatter they read as a star. Away from near only their tops.
+  const fins = 36
   for (let k = 0; k < fins; k++) {
     const a = k / fins * Math.PI * 2
     const c = Math.cos(a); const s = Math.sin(a)
     const r0 = 0.072; const r1 = rr - 0.024
     const z0 = face - 0.024; const z1 = face - 0.006
-    const t = lod === 'near' ? 0.0028 : 0.005
+    const t = 0.0028
     const px = -s * t; const py = c * t
     const P = (rad: number, z: number, side: number) => new Vector3(c * rad + px * side, s * rad + py * side, z)
     S.face(P(r0, z1, -1), P(r1, z1, -1), P(r1, z1, 1), P(r0, z1, 1))
-    S.face(P(r0, z0, 1), P(r1, z0, 1), P(r1, z1, 1), P(r0, z1, 1))
-    S.face(P(r1, z0, -1), P(r0, z0, -1), P(r0, z1, -1), P(r1, z1, -1))
+    if (lod === 'near') {
+      S.face(P(r0, z0, 1), P(r1, z0, 1), P(r1, z1, 1), P(r0, z1, 1))
+      S.face(P(r1, z0, -1), P(r0, z0, -1), P(r0, z1, -1), P(r1, z1, -1))
+    }
   }
   // Five lug nuts on a 114.3 mm circle.
   S.set({ ch: CH.chrome, col: '#ffffff', grime: 0.2 })
@@ -1051,8 +1075,10 @@ function cabin (S: Shape, lod: Lod) {
 /** A plain hull for the sun's shadow map: the body's box and the glasshouse. */
 function hull (): BufferGeometry {
   const S = new Shape()
-  S.box(0, 0.55, 0, 2.3, 0.33, 0.83)
-  S.box(-0.4, 1.06, 0, 1.15, 0.33, 0.66)
+  // Kept inside the skin everywhere: a hull poking through would shade the panels round it (a pale oval left on
+  // the roof's crown and the bonnet's rise where they stood above it).
+  S.box(0, 0.52, 0, 2.25, 0.27, 0.78)
+  S.box(-0.4, 1.04, 0, 1.05, 0.28, 0.6)
   for (const x of [AX, -AX]) { for (const z of [-0.715, 0.715]) { S.box(x, 0.3, z, 0.3, 0.3, 0.09) } }
   return S.geometry()
 }

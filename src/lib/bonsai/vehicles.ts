@@ -3,21 +3,24 @@
 // to the road, backed in against a concrete wheel stop as a careful driver
 // parks; the truck nearer the gate, left at a casual angle as a working
 // vehicle is. A soft contact shadow under each, the tyres' prints darker; a
-// few old oil spots on the gravel. The yard itself is another piece's work:
+// few old oil spots on the gravel; the truck on earth worn bare, two ruts
+// leading in from the road. The yard itself is another piece's work:
 // this lays only the modest patch the vehicles need.
 //
 // Cost: each vehicle is one opaque draw and one of glass (vehicleParts.ts),
 // at three levels of detail by the eye's distance; its sun shadow is one
-// coarse hull on the shadow-only layer; the contact shadows, the oil and the
-// wheel stop are left out from far away. From inside the house nothing is
-// drawn: the yard is behind the garden wall.
+// coarse hull on the shadow-only layer. When a vehicle is far its ground
+// (the gravel, the truck's worn earth), its contact shadow, the oil and the
+// wheel stop are left out, and its far body draws a flat patch in their
+// place: from the air the two add four draws, two bodies and two hulls. From
+// inside the house nothing is drawn: the yard is behind the garden wall.
 
 import {
-  Group, Mesh, PlaneGeometry, MeshBasicMaterial, MeshStandardMaterial, CanvasTexture, SRGBColorSpace, Vector3, type Camera, type BufferGeometry, type Material
+  Group, Mesh, PlaneGeometry, BufferGeometry, Float32BufferAttribute, MeshBasicMaterial, MeshStandardMaterial, CanvasTexture, SRGBColorSpace, Vector3, type Camera, type Material
 } from 'three'
-import { Vehicle, vehicleMaterial, glassMaterial, M } from './vehicleParts'
-import { crownSpec } from './car'
-import { keiSpec } from './keiTruck'
+import { Vehicle, vehicleMaterial, glassMaterial, patchEdge, M } from './vehicleParts'
+import { crownSpec, CROWN_PATCH } from './car'
+import { keiSpec, KEI_PATCH } from './keiTruck'
 import { heightAt, YARD, SHELF } from './landform'
 import { indoors } from './light'
 import { canvas } from './textures'
@@ -100,34 +103,123 @@ export function buildVehicles (seed: number): Vehicles {
   // ------------------------------------------------------------ the patch
   // Gravel laid over the yard's earth where the car stands, its edge ragged; old oil under the engine; a wheel stop.
   const pc = PARKED.crown
-  const patchGeo = new PlaneGeometry(6.6 * M, 3.4 * M, 24, 12)
-  patchGeo.rotateX(-Math.PI / 2)
-  {
-    const pos = patchGeo.getAttribute('position')
-    const uv = patchGeo.getAttribute('uv')
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i); const z = pos.getZ(i)
-      // Ragged edges: the gravel thins out into the earth.
-      const ex = Math.abs(x) / (3.3 * M); const ez = Math.abs(z) / (1.7 * M)
-      const edge = Math.max(ex, ez)
-      const k = edge > 0.92 ? 1 + 0.06 * Math.sin(x * 3.1 + z * 2.3) : 1
-      pos.setXYZ(i, x * k, 0.02 - 0.03 * Math.max(0, edge - 0.85), z * k)
-      uv.setXY(i, (x * k) / 1, (z * k) / 1)
-    }
+  const pk = PARKED.kei
+  /** A point in a parked vehicle's own metres, in the scene, on the ground (plus `lift`). */
+  const onGround = (p: { x: number, z: number, yaw: number }, x: number, z: number, lift: number) => {
+    const c = Math.cos(p.yaw); const sn = Math.sin(p.yaw)
+    const wx = p.x + (x * c + z * sn) * M; const wz = p.z + (-x * sn + z * c) * M
+    return new Vector3(wx, heightAt(wx, wz) + lift, wz)
   }
+  // The gravel: rings from the middle out to its wandering edge; the outer rings sink into the earth a little
+  // unevenly, so the edge is where the stones run out, not a cut line.
+  const patchGeo = (() => {
+    const P = CROWN_PATCH
+    const fr = [0, 0.35, 0.65, 0.84, 0.92, 0.97, 1.0, 1.03, 1.07]
+    const n = 96
+    const pos: number[] = []; const uv: number[] = []; const idx: number[] = []
+    for (let i = 0; i < fr.length; i++) {
+      for (let k = 0; k <= n; k++) {
+        const th = k / n * Math.PI * 2
+        const [ex, ez] = patchEdge(P.hl, P.hw, th, P.seed)
+        const f = fr[i] as number
+        const wob = 0.5 + 0.5 * Math.sin(th * 17 + i * 1.7) * Math.sin(th * 7 + 0.4)
+        const lift = f < 0.9 ? 0.022 : 0.022 - (f - 0.9) * (0.35 + 0.5 * wob)
+        const w = onGround(pc, P.cx + ex * f, P.cz + ez * f, lift)
+        pos.push(w.x, w.y, w.z); uv.push(w.x, w.z)
+      }
+    }
+    for (let i = 0; i < fr.length - 1; i++) {
+      for (let k = 0; k < n; k++) {
+        const a = i * (n + 1) + k; const b = a + n + 1
+        idx.push(a, a + 1, b, a + 1, b + 1, b)
+      }
+    }
+    const gg = new BufferGeometry()
+    gg.setAttribute('position', new Float32BufferAttribute(pos, 3))
+    gg.setAttribute('uv', new Float32BufferAttribute(uv, 2))
+    gg.setIndex(idx)
+    gg.computeVertexNormals()
+    return gg
+  })()
   const gravel = surface('gravel', { seed: 23, age: 0.6, mapping: 'uv' })
   // Rain darkens it and snow lies on it as on the yard around. The shelf keeps one material per recipe and seed,
   // and this one is the patch's alone: weather it once, however many times the land is built.
   const outside = (m: Material) => { if (!m.userData.weathered) { weathered(m); m.userData.weathered = true } }
   outside(gravel)
   const patch = new Mesh(patchGeo, gravel)
-  patch.position.set(pc.x - 0.2 * M, SHELF + 0.005, pc.z)
-  patch.rotation.y = pc.yaw
   patch.receiveShadow = true
   patch.name = 'parking'
   patch.userData.info = 'crown'
   g.add(patch)
   disposables.push(patchGeo)
+
+  // The truck's ground: grass worn to bare earth where it stands, and two ruts where it comes in from the gate.
+  const earth = (() => {
+    const P = KEI_PATCH
+    const x0 = P.cx - P.hl - 0.4; const x1 = P.cx + P.hl + 3.2; const zw = P.hw + 0.4
+    const W = 512; const H = 192
+    const { c, ctx } = canvas(W, H)
+    const px = (x: number) => (x - x0) / (x1 - x0) * W; const pz = (z: number) => (z + zw) / (2 * zw) * H
+    ctx.clearRect(0, 0, W, H)
+    // The worn ground: the patch's outline, its edge blurred into the grass.
+    ctx.filter = 'blur(10px)'
+    ctx.fillStyle = 'rgba(104,86,64,0.92)'
+    ctx.beginPath()
+    for (let k = 0; k <= 64; k++) {
+      const [ex, ez] = patchEdge(P.hl * 0.92, P.hw * 0.85, k / 64 * Math.PI * 2, P.seed)
+      if (k === 0) { ctx.moveTo(px(P.cx + ex), pz(P.cz + ez)) } else { ctx.lineTo(px(P.cx + ex), pz(P.cz + ez)) }
+    }
+    ctx.fill()
+    // The ruts: under each track of wheels, from behind the rear axle out past the nose, fading as the grass takes them back.
+    ctx.filter = 'blur(3px)'
+    for (const z of [-0.585, 0.585]) {
+      const gr = ctx.createLinearGradient(px(-1.3), 0, px(x1), 0)
+      gr.addColorStop(0, 'rgba(70,56,40,0)'); gr.addColorStop(0.12, 'rgba(70,56,40,0.85)'); gr.addColorStop(0.6, 'rgba(78,62,44,0.75)'); gr.addColorStop(1, 'rgba(80,64,46,0)')
+      ctx.fillStyle = gr
+      ctx.fillRect(px(-1.3), pz(z - 0.09), px(x1) - px(-1.3), pz(0.09) - pz(-0.09))
+    }
+    // Specks of grit and a few pale stones.
+    ctx.filter = 'none'
+    // Only where there is earth already: drawn atop, they keep its feathered alpha.
+    ctx.globalCompositeOperation = 'source-atop'
+    for (let k = 0; k < 900; k++) {
+      ctx.fillStyle = rand(r, 0, 1) > 0.5 ? 'rgba(150,138,118,0.6)' : 'rgba(48,38,28,0.5)'
+      ctx.fillRect(rand(r, 0, W), rand(r, 0, H), rand(r, 1, 2.5), rand(r, 1, 2.5))
+    }
+    ctx.globalCompositeOperation = 'source-over'
+    const t = new CanvasTexture(c)
+    t.colorSpace = SRGBColorSpace
+    const nx = 24; const nz = 8
+    const pos: number[] = []; const uv: number[] = []; const idx: number[] = []
+    for (let i = 0; i <= nx; i++) {
+      for (let j = 0; j <= nz; j++) {
+        const x = x0 + (x1 - x0) * i / nx; const z = -zw + 2 * zw * j / nz
+        const w = onGround(pk, x, z, 0.012)
+        pos.push(w.x, w.y, w.z); uv.push(i / nx, 1 - j / nz)
+      }
+    }
+    for (let i = 0; i < nx; i++) {
+      for (let j = 0; j < nz; j++) {
+        const a = i * (nz + 1) + j; const b = a + nz + 1
+        idx.push(a, a + 1, b, a + 1, b + 1, b)
+      }
+    }
+    const geo = new BufferGeometry()
+    geo.setAttribute('position', new Float32BufferAttribute(pos, 3))
+    geo.setAttribute('uv', new Float32BufferAttribute(uv, 2))
+    geo.setIndex(idx)
+    geo.computeVertexNormals()
+    const mat = new MeshStandardMaterial({ map: t, transparent: true, depthWrite: false, roughness: 0.95, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1 })
+    outside(mat)
+    const m = new Mesh(geo, mat)
+    m.receiveShadow = true
+    m.renderOrder = 1
+    m.name = 'keiGround'
+    m.userData.info = 'keitora'
+    disposables.push(geo, mat, t)
+    return m
+  })()
+  g.add(earth)
 
   // Oil: a few dark stains where the engine and the gearbox have stood, old ones paler.
   const oil = (() => {
@@ -175,7 +267,9 @@ export function buildVehicles (seed: number): Vehicles {
 
   let view: 'room' | 'out' | 'aerial' = 'out'
   const eye = new Vector3()
-  const near = [oil, stop, ...shadows]
+  // Each vehicle's own ground and shade go when it is far: its far body draws the patch itself.
+  const nearCrown = [patch, oil, stop, shadows[0]]
+  const nearKei = [earth, shadows[1]]
   return {
     group: g,
     crown,
@@ -188,8 +282,8 @@ export function buildVehicles (seed: number): Vehicles {
       g.visible = view !== 'room' && !inside
       if (!g.visible) { return }
       crown.update(eye); kei.update(eye)
-      const far = crown.level === 'far' && kei.level === 'far'
-      for (const m of near) { m.visible = !far }
+      for (const m of nearCrown) { if (m) { m.visible = crown.level !== 'far' } }
+      for (const m of nearKei) { if (m) { m.visible = kei.level !== 'far' } }
       void YARD
     },
     dispose () {

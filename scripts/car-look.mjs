@@ -75,10 +75,12 @@ const SHOTS = [
   ['kei', 'wheel', [0.95, 0.4, -1.3], [0.92, 0.25, -0.6], 35],
   ['kei', 'plate', [-2.4, 0.6, -0.1], [-1.72, 0.48, 0], 35],
   ['kei', 'cab', [0.8, 1.45, -1.3], [0.9, 1.0, 0.2], 24],
-  ['both', 'yard', [0, 0, 0], [0, 0, 0], 35]
+  ['both', 'yard', [0, 0, 0], [0, 0, 0], 35],
+  ['both', 'gate', [0, 0, 0], [0, 0, 0], 28],
+  ['both', 'road', [0, 0, 0], [0, 0, 0], 35]
 ]
 /** Which worlds each shot is taken in: the overall views in all of them, the close ones at noon and in rain. */
-const worldsFor = (name) => /15m|above|yard/.test(name) ? Object.keys(WORLDS) : /4m/.test(name) ? ['am', 'noon', 'dusk', 'rain', 'snow'] : ['noon', 'night', 'rain']
+const worldsFor = (name) => /15m|above|yard|gate|road/.test(name) ? Object.keys(WORLDS) : /4m/.test(name) ? ['am', 'noon', 'dusk', 'rain', 'snow'] : ['noon', 'night', 'rain']
 
 const browser = await chromium.launch(launchOptions())
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
@@ -114,8 +116,15 @@ jobs.push({ v: 'kei', name: 'kei-iface-reset', eye: [-3.4, 2.0, -2.6], tgt: [-0.
 const pick = only.length ? jobs.filter(j => only.some(o => j.name === o || j.name.startsWith(o))) : jobs
 for (const j of pick) {
   let eye; let tgt
-  if (j.v === 'both') {
-    eye = [PARKED.crown.x - 2, GROUND + 4.2, PARKED.crown.z - 30]; tgt = [(PARKED.crown.x + PARKED.kei.x) / 2, GROUND + 1, (PARKED.crown.z + PARKED.kei.z) / 2]
+  const mid = [(PARKED.crown.x + PARKED.kei.x) / 2, GROUND + 1, (PARKED.crown.z + PARKED.kei.z) / 2]
+  if (j.name.startsWith('both-yard')) {
+    eye = [PARKED.crown.x - 2, GROUND + 4.2, PARKED.crown.z - 30]; tgt = mid
+  } else if (j.name.startsWith('both-gate')) {
+    // Stood where the truck's ruts come in from the road, looking into the yard.
+    eye = [23.3, GROUND + 1.6 * M, -18.5]; tgt = mid
+  } else if (j.name.startsWith('both-road')) {
+    // On the road beyond the gate, looking in over the wall.
+    eye = [31.5, GROUND + 1.6 * M + 0.6, -9]; tgt = mid
   } else { eye = at(j.v, j.eye); tgt = at(j.v, j.tgt) }
   const lamps = LAMPS[j.w] ?? { head: 0, tail: 0, indicator: null }
   for (const v of ['crown', 'keiTruck']) { await drive(v, 'setLamps', [lamps]) }

@@ -2,4 +2,10 @@ import { createApp } from 'vue'
 import App from './App.vue'
 import './style.css'
 
-createApp(App).mount('#app')
+const query = new URLSearchParams(location.search)
+if (query.has('shelf')) {
+  // The shelf of surfaces, a workshop view (surfaces.ts); its own chunk.
+  void import('./lib/bonsai/shelf').then(m => m.openShelf(document.getElementById('app') as HTMLElement))
+} else {
+  createApp(App).mount('#app')
+}

@@ -25,15 +25,8 @@
 // Walking: the plan's floors here are flat (POND_FLOORS); the relief under
 // feet is under three centimetres, which reads as flat, and the higher
 // swells are at the feet of stones, trees and walls, where no one walks.
-//
-// Wire (rule 6): pond.ts still builds the moss cushions, stepping stones,
-// ferns, sedge, iris, azaleas and fallen leaves this replaces; `retire`
-// takes them out of the scene when this is mounted. When pond.ts is next
-// pruned, delete its sections "planting" (all but the dwarf bamboo), the
-// stepping stones under "stones" and the leaves on land under "fallen
-// leaves", and then `retire` here.
 
-import { Group, Mesh, Object3D, InstancedMesh, Matrix4, Vector3, Quaternion, Color, MeshStandardMaterial, type Points } from 'three'
+import { Group, Mesh, Object3D, InstancedMesh, Matrix4, Vector3, Quaternion, Color, MeshStandardMaterial } from 'three'
 import { makeRng, rand, lerp, smooth, noise3 } from './rng'
 import { coverMaterial, coverSheet, setSlabs, contactShade, stoneMaterial, ownShadow, cullable, type StoneAt } from './groundCover'
 import { buildPlanting, plantLit, CELL, SEASON_BIT, type PlantWind, type ShrubAt, type ClumpAt, type CardAt } from './gardenPlants'
@@ -70,28 +63,6 @@ function pondStones (niwa: Object3D, infos: string[]): Stone[] {
   return out
 }
 
-/**
- * Take out of the scene what pond.ts made that this replaces (wire; see
- * the top of this file). Nothing of the water, the shore or the dwarf
- * bamboo is touched.
- */
-function retire (niwa: Object3D, waterY: number) {
-  const gone: Object3D[] = []
-  niwa.traverse((o) => {
-    const info = o.userData.info as string | undefined
-    const im = o as InstancedMesh
-    if (im.isInstancedMesh && (info === 'tobiishi' || info === 'moss' || info === 'shida' || info === 'suge' || info === 'azalea')) { gone.push(o) }
-    if ((o as Points).isPoints && info === 'azalea') { gone.push(o) }
-    if (!im.isInstancedMesh && !(o as Points).isPoints && info === 'shobu' && o.children.length) { gone.push(o) }
-    if (im.isInstancedMesh && info === 'ochiba' && im.count > 0) {
-      // The leaves on land go; those afloat stay with the pond.
-      const m = new Matrix4(); im.getMatrixAt(0, m)
-      if (m.elements[13] > waterY + 0.05) { gone.push(o) }
-    }
-  })
-  for (const o of gone) { o.parent?.remove(o) }
-}
-
 export function mountWest (P: typeof PondModule, benches: typeof Benches, potting: typeof Potting, reflect: number, niwa: Object3D, keep: Keep, wind: PlantWind, seed: number, wallX0: number, wallX1: number, wallZ1: number): WestPlanting {
   const r = makeRng(seed)
   const group = new Group()
@@ -101,7 +72,6 @@ export function mountWest (P: typeof PondModule, benches: typeof Benches, pottin
 
   // What stands here already: pond.ts's stones (shore and set), and the plan's stepping stones and floors.
   const stones = pondStones(niwa, ['ishigumi', 'gogan'])
-  retire(niwa, P.WATER_Y)
   const path = P.POND_FLOORS.filter(f => f.surface === 'stone' && f.r !== undefined && f.rank === 2).map(f => ({ x: f.x0, z: f.z0, r: (f.r as number) / 1.05 }))
   const beach = P.POND_FLOORS.find(f => f.surface === 'gravel' && f.r !== undefined)
   const slabs = P.POND_FLOORS.filter(f => f.surface === 'stone' && f.rank === 5)

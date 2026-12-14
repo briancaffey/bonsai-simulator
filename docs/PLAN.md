@@ -141,9 +141,11 @@ and approximate at junctions, a slit at the gable board's foot, hip
 rafters showing below the soffit at the corners, the west garden walls
 unplastered outside.
 
-Still to do: posts under beams, walls to roofs, sills to floors, the
-gap above the entrance hall, joinery where it shows, shutters in their
-box. The bonsai room and veranda are being rebuilt now.
+The bonsai room and both verandas have landed (`room.ts`,
+`roomFabric.ts`): frame, plaster, mats, shoji, alcove, fusuma, boards.
+The living room, kitchen and entrance are being rebuilt to match. Still
+to do after that: the outside walls and posts, the gap above the
+entrance hall, shutters in their box.
 
 ### 5. The house, larger
 
@@ -187,11 +189,17 @@ them), and the far forest as trees, not cones (with branch 9).
 
 ### 9. Tighter land, the road, the yard
 
-Bring the hills and forest in close. A paved road of the 1980s past the
-gate, ending at both sides: edge line, mirror at the bend, gutter, a
-utility pole and wires to the house, a guard rail, a bus-stop sign or a
-roadside shrine. An east yard: carport, work yard, benches, tap and basin,
-vegetable rows, the storehouse. A path all the way round the house.
+The land has landed (`land.ts`, `landform.ts`, `road.ts`, `forest.ts`):
+drawn in to x -90..82, z -80..96 and ending in a cut edge; a paved road
+past the gate (`ROAD`, `ROAD_WIDTH` in `landform.ts`) with gutter, guard
+rail, curved mirror, poles and wires; three paddies; a forest of trees in
+one draw. Every viewpoint is now inside the budget. Left: broadleaf
+crowns are flat cards on forked poles close to; rice like lettuce; the
+road runs off into sky at each end; the walker cannot go more than 2.2
+units past the gate (`kado.ts` line 47), so the road cannot be walked.
+
+Still to do: the larger yard east of the house (`YARD` in `landform.ts`
+is left open and level for it), with branch 5.
 
 ### 10. The car and the truck
 

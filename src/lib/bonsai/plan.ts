@@ -208,7 +208,7 @@ export const LINKS: Link[] = [
   // Round the corner of the veranda, in the open air, between the house and the dry garden's wall.
   { a: 'south', b: 'west', box: [-5.05, -4.95, GROUND, 4.6, ENGAWA.z0, g.z1 + 0.2] },
   // Through the veranda's glass, over the court's fence, along the north strip (layout.ts).
-  ...LINK_BOXES.filter(l => !(l.what.includes('glass') && WING_SPECS.find(d => d.id === 'higashiNaka')?.shut)).map(l => ({ a: l.a as ZoneId, b: l.b as ZoneId, box: l.box })),
+  ...LINK_BOXES.filter(l => !(l.a === 'higashi' && l.b === 'naka' && WING_SPECS.find(d => d.id === 'higashiNaka')?.shut)).map(l => ({ a: l.a as ZoneId, b: l.b as ZoneId, box: l.box })),
   // From the road over the plot wall's run east, and in at the drive-in.
   { a: 'north', b: 'yard', box: [PLOT_WALL.extend.line - 0.1, PLOT_WALL.extend.line + 0.1, GROUND, 6, PLOT_WALL.driveIn.span[0], PLOT_WALL.extend.to] }
 ]

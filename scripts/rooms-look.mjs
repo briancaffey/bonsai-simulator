@@ -139,8 +139,8 @@ const THIRD = ['table-view', 'kitchen-door', 'kitchen-n', 'kitchen-kneel', 'kitc
   'alcove-spring', 'alcove-summer', 'alcove-autumn', 'alcove-winter', 'alcove-close', 'alcove-kneel']
 const TORITSUGI = ['table-view', 'hall-landing', 'hall-n', 'hall-w', 'hall-kneel', 'hall-passage', 'hall-flower', 'hall-phone', 'hall-shikidai', 'hall-getabako']
 const only = opt('only', '')
-const views = only ? only.split(',') : opt('set', '') === 'third' ? THIRD : opt('set', '') === 'toritsugi' ? TORITSUGI : Object.keys(VIEWS),
-const views = only ? only.split(',') : opt('set', '') === 'third' ? THIRD : opt('set', '') === 'furo' ? FURO : Object.keys(VIEWS)
+const SETS = { third: THIRD, toritsugi: TORITSUGI, furo: FURO }
+const views = only ? only.split(',') : SETS[opt('set', '')] ?? Object.keys(VIEWS)
 for (const v of views) { if (!VIEWS[v]) { console.error(`no view ${v}: ${Object.keys(VIEWS).join(' ')}`); process.exit(1) } }
 const tag = opt('tag', 'now')
 const [W, H] = opt('size', '1440x900').split('x').map(Number)
@@ -318,7 +318,6 @@ try {
     for (const v of views) {
       const at = VIEWS[v]
       for (const hour of (opt('hours', '') ? hours : at.hours ?? hours)) {
-        const world = { day: at.day ?? 74, hour, weather: at.weather ?? 'clear' },
         const world = { day: at.day ?? 74, hour, weather: at.weather ?? 'clear', ...(at.snow ? { snow: at.snow } : {}), ...(at.wet ? { wet: at.wet } : {}) }
         const file = join(out, `${v}-${hour}.png`)
         if (at.cam) {

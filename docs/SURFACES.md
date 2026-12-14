@@ -75,7 +75,7 @@ alone, with its shader compiled (`__shelf.warm()`, best of three).
 | carPaint | 車の塗装 | 256² | 0.1 | 1.00 | 2 | colour coat with flake under clearcoat with orange peel |
 | truckEnamel | 軽トラの白 | 256² | 0.15 | 1.00 | 2 | single-stage white enamel, chalky and faintly yellowed with age |
 | washi | 和紙 | 512² | 0.15 | 2.67 | 5 | kozo paper: cloudy thickness, fibres and a few bundles, which show darker against light from behind (`backlight()`) |
-| tatami | 畳 | 512² | 0.2 | 2.67 | 5 | igusa stems 1.45 mm across over warp pressing a groove every 目, each stem its own shade, a sheen that flips with direction; darker and glossier where feet go (`wear()`) |
+| tatami | 畳 | 512² | 0.2 | 2.67 | 5 | igusa stems about 1.5 mm (four texels each, so the bake does not beat against them) over warp pressing a faint groove every 目, each stem its own shade, a sheen that flips with direction; darker and glossier where feet go (`wear()`). The stems run along **u**: give the mat's top u across the mat (its short side) and v along it, so neighbouring mats laid at right angles catch the light differently |
 | tatamiHeri | 畳縁 | 256² | 0.05 | 0.67 | 2 | the cloth border of a mat |
 | indigoCloth | 藍染 | 512² | 0.08 | 2.67 | 4 | indigo cotton, each thread its own depth of dye |
 | bambooGreen | 青竹 | 256×1024 | 0.1×0.4 | 2.67 | 4 | living madake culm, nodes, bloom |

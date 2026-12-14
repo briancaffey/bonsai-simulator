@@ -407,26 +407,6 @@ export function vase (): BufferGeometry {
   ], 48, 46)
 }
 
-/** A peeled log for the alcove post: never quite round or straight. Stands on y = 0. */
-export function logPost (h: number, r: number, seed: number): BufferGeometry {
-  const rows = 34; const n = 28
-  const rings: Vector3[][] = []
-  for (let i = 0; i <= rows; i++) {
-    const y = i / rows * h
-    const ring: Vector3[] = []
-    const bx = 0.018 * Math.sin(y * 0.9 + 0.4) + 0.008 * Math.sin(y * 2.3 + seed); const bz = 0.012 * Math.sin(y * 1.3 + 2)
-    for (let j = 0; j < n; j++) {
-      const a = j / n * Math.PI * 2
-      const cx = Math.cos(a); const cz = Math.sin(a)
-      // Slow swellings, shallow flutes down the length, and a butt that widens at the floor.
-      const rr = r * (1 - 0.05 * y / h + 0.12 * Math.pow(1 - smooth(0, 0.5, y), 2)) * (1 + 0.07 * fbm3(cx * 0.9, y * 0.7, cz * 0.9, 3, seed) + 0.018 * Math.sin(a * 9 + 3 * fbm3(cx, y * 0.4, cz, 2, seed + 4)))
-      ring.push(new Vector3(bx + cx * rr, y, bz + cz * rr))
-    }
-    rings.push(ring)
-  }
-  return surface(rings, { closed: true, uv: (i, j) => [j / n, i / rows * h / 2.4] })
-}
-
 export interface Bud { p: Vector3, d: Vector3, side: Vector3, k: number }
 
 /**

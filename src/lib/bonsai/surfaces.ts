@@ -56,6 +56,12 @@ export interface SurfaceOptions {
   side?: Side
   /** Relief strength, 1 as measured. */
   bump?: number
+  /** Multiply the geometry's UVs by this, for geometry whose UVs are not in world units (a plane 14 wide with u from 0 to 1 takes [14, ...]). */
+  uvScale?: [number, number]
+  /** Take this much of the colour's saturation out, 0..1 (an aged, dry, greyed wood or plaster). */
+  grey?: number
+  /** Dull the sheen this much toward a dry, unpolished surface, 0..1. */
+  matte?: number
 }
 
 /** What a caller can change on a surface after it is made. */
@@ -78,7 +84,7 @@ export interface Baked { name: SurfaceName, seed: number, age: number, t0: Textu
 
 const RUN_VERT_PARS = /* glsl */`
 varying vec2 vSUv; varying vec3 vSW; varying vec3 vSO; varying vec3 vSN; varying vec4 vSVar;
-uniform float sSeed;
+uniform float sSeed; uniform vec2 sUvScale;
 #ifdef SURF_VAR_ATTR
 attribute vec4 surfVar;
 #endif
@@ -95,7 +101,7 @@ const RUN_VERT = /* glsl */`
   #endif
   vSW = (modelMatrix * sP).xyz; vSO = (modelMatrix * sO).xyz;
   vSN = normalize(mat3(modelMatrix) * sNo);
-  vSUv = uv;
+  vSUv = uv * sUvScale;
   #ifdef SURF_VAR_ATTR
     vSVar = surfVar;
   #else
@@ -110,7 +116,7 @@ const RUN_VERT = /* glsl */`
 const RUN_FRAG_PARS = /* glsl */`
 uniform sampler2D sT0; uniform sampler2D sT1;
 uniform vec2 sTile; uniform vec3 sTint; uniform float sWet; uniform float sPorosity; uniform float sBump; uniform float sMetal;
-uniform vec4 sMacro; uniform vec3 sVary; uniform float sDetail; uniform vec4 sBoards; uniform vec2 sFrame; uniform vec3 sBack; uniform float sSeedF;
+uniform vec4 sMacro; uniform vec3 sVary; uniform float sDetail; uniform float sGrey; uniform float sMatte; uniform vec4 sBoards; uniform vec2 sFrame; uniform vec3 sBack; uniform float sSeedF;
 uniform vec4 sWearAB[4]; uniform float sWearR[4]; uniform vec3 sWorn; uniform vec3 sFoot; uniform vec4 sEdge; uniform vec2 sEnds; uniform float sDamp;
 varying vec2 vSUv; varying vec3 vSW; varying vec3 vSO; varying vec3 vSN; varying vec4 vSVar;
 vec3 sAlb; float sRo; float sAO; float sHt; float sMet; vec3 sNT; vec3 sNW; vec2 sUvT; vec3 sCoatN; float sAux;
@@ -360,6 +366,9 @@ const RUN_FRAG = /* glsl */`
     ro = mix(ro, 0.03, pud);
     nxy *= 1.0 - pud;
   #endif
+  // The caller's finish: some of the colour's saturation taken out (sGrey), and the sheen dulled toward a dry, unpolished surface (sMatte).
+  alb = mix(alb, vec3(dot(alb, vec3(0.2126, 0.7152, 0.0722))), sGrey);
+  ro = mix(ro, max(ro, 0.82), sMatte);
   sAlb = max(alb, vec3(0.0));
   sRo = clamp(ro, 0.03, 1.0);
   sAO = clamp(ao, 0.0, 1.0);
@@ -394,6 +403,24 @@ const NORMAL_FRAG = /* glsl */`
       mapN = normalize(vec3(mapN.xy * 0.25, mapN.z));
     #endif
     normal = normalize(stbn * mapN);
+    #ifdef USE_ANISOTROPY
+      // three takes the sheen's direction from its own frame on vUv, which
+      // on these materials may not change across a face (an eased arris, an
+      // end grain): a zero frame, and the anisotropic highlight then covers
+      // everything, bright enough to light the room. The surface's own frame
+      // instead, made square to the normal, and never zero.
+      vec3 sTa = stbn[0] - normal * dot(stbn[0], normal);
+      if (dot(sTa, sTa) < 1e-10) { sTa = cross(normal, abs(normal.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)); }
+      sTa = normalize(sTa);
+      tbn = mat3(sTa, cross(normal, sTa), normal);
+    #endif
+  }
+#endif
+#if defined(SURF_BOX) && defined(USE_ANISOTROPY)
+  {
+    vec3 sTa = cross(normal, abs(normal.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0));
+    sTa = normalize(sTa);
+    tbn = mat3(sTa, cross(normal, sTa), normal);
   }
 #endif
 `
@@ -550,7 +577,7 @@ export class Shelf {
     let wid = 0
     if (wetObj) { wid = wetIds.get(wetObj) ?? nextWet++; wetIds.set(wetObj, wid) }
     const k = [name, seed, age, o.mapping ?? 'uv', o.variation ?? 'origin', o.boards?.join('x') ?? '', o.frame ? `${o.frame.foot ?? ''}/${o.frame.top ?? ''}` : '',
-      o.skyFill ? 1 : 0, o.side ?? FrontSide, o.bump ?? 1, wetObj ? `w${wid}` : (o.wet ?? 0), o.tint !== undefined ? new Color(o.tint).getHexString() : ''].join('|')
+      o.skyFill ? 1 : 0, o.side ?? FrontSide, o.bump ?? 1, wetObj ? `w${wid}` : (o.wet ?? 0), o.tint !== undefined ? new Color(o.tint).getHexString() : '', o.grey ?? 0, o.matte ?? 0, o.uvScale?.join('x') ?? ''].join('|')
     const have = this.mats.get(k)
     if (have) { return have }
     const b = this.textures(name, seed, age)
@@ -581,6 +608,8 @@ export class Shelf {
       sPorosity: { value: R.run.porosity },
       sBump: { value: o.bump ?? 1 },
       sDetail: { value: R.run.detail ?? 0 },
+      sGrey: { value: o.grey ?? 0 },
+      sMatte: { value: o.matte ?? 0 },
       sMetal: { value: M.metalness ?? (R.metalAux ? 1 : 0) },
       sMacro: { value: new Vector4(R.run.macro[0] * UNIT, R.run.macro[1], R.run.macro[2], R.run.macro[3]) },
       sVary: { value: new Vector3(...R.run.vary) },
@@ -589,6 +618,7 @@ export class Shelf {
       sBack: { value: new Color(0, 0, 0) },
       sSeed: { value: seed * 7 + 3 },
       sSeedF: { value: seed * 13 + 1 },
+      sUvScale: { value: new Vector2(...(o.uvScale ?? [1, 1])) },
       sWearAB: { value: wear },
       sWearR: { value: [0, 0, 0, 0] },
       sWorn: { value: srgbMul(R.run.worn ?? '#ffffff', 1.35) },
@@ -625,6 +655,18 @@ export class Shelf {
         wear[i]!.set(a[0], a[1], (bb ?? a)[0], (bb ?? a)[1]); r[i] = radius
       }
     }
+    // A copy keeps the surface (three's copy leaves the shader patch behind):
+    // the same uniforms, so a copy's wear, wetness and tint are the original's;
+    // its own colour, roughness and the rest as three copies them.
+    const keepSurface = (c: SurfaceMaterial) => {
+      c.onBeforeCompile = m.onBeforeCompile
+      c.customProgramCacheKey = m.customProgramCacheKey
+      c.defines = { ...m.defines }
+      c.surface = m.surface
+      c.clone = function () { return keepSurface(Object.getPrototypeOf(m).clone.call(this) as SurfaceMaterial) }
+      return c
+    }
+    m.clone = function () { return keepSurface(Object.getPrototypeOf(m).clone.call(this) as SurfaceMaterial) }
     this.mats.set(k, m)
     return m
   }

@@ -17,7 +17,7 @@ import { Vector3, Color, Matrix4, CylinderGeometry, ConeGeometry } from 'three'
 import { lerp, smooth } from './rng'
 import { noise1, unit, varyN } from './variation'
 import { heightAt, SHELF } from './landform'
-import { WING, GEYA, SAGYO_GEYA, EN, LEAN_TOS, EAST_PENT, DOORS, WINDOWS, BOILER, LEVEL } from './layout'
+import { WING, GEYA, SAGYO_GEYA, EN, LEAN_TOS, EAST_PENT, DOORS, WINDOWS, BOILER, LEVEL, PLACES } from './layout'
 import type { Mesher } from './houseShell'
 
 /** What the shell lends: its meshers, its helpers, and the copper pent's seat. */
@@ -41,6 +41,8 @@ const sagyoY = (x: number) => SL.head.y - SL.pitch * (SL.head.line - x)
 const UNDER = 0.16
 /** The lintel over doors and the glazing, as the rooms' (room.ts BEAM). */
 const HEAD = 3.6
+/** How far in from an outer wall's face its inside is drawn: a hand behind a room's own plaster (wing.ts: 0.16 in on an outer edge). */
+const INNER = 0.13
 /** The copper pent's underside, `run` in from its eave (as room.ts lays the south veranda's). */
 const pentUnder = (run: number) => EAST_PENT.y0 + EAST_PENT.pitch * run
 
@@ -138,17 +140,62 @@ export function buildWing (k: WingKit) {
     const along = dir.x !== 0 ? 'x' : 'z'
     const line = along === 'x' ? az : ax
     const holes: Array<[number, number, number, number]> = []
+    const open: boolean[] = []
     const put = (span: readonly [number, number], y0: number, y1: number, id: string, window: boolean) => {
       const ta = along === 'x' ? (span[0] - ax) * dir.x : (span[0] - az) * dir.z
       const tb = along === 'x' ? (span[1] - ax) * dir.x : (span[1] - az) * dir.z
       const t0 = Math.min(ta, tb); const t1 = Math.max(ta, tb)
-      holes.push([t0, t1, y0, y1])
+      holes.push([t0, t1, y0, y1]); open.push(!shut(id))
       if (shut(id)) { shutters(a.clone().addScaledVector(dir, t0), dir, out, t1 - t0, y0, y1, holes.length + Math.round(line * 7), window) }
     }
     for (const d of DOORS) { if (d.kind !== 'gate' && d.axis === along && Math.abs(d.line - line) < 0.01) { put(d.span, floor, d.zones.includes('yard') ? HEAD - 0.4 : HEAD, d.id, false) } }
     for (const w of WINDOWS) { if (w.axis === along && Math.abs(w.line - line) < 0.01) { put(w.span, w.sill, w.head, w.id, true) } }
-    return holes
+    return Object.assign(holes, { open })
   }
+
+  /**
+   * The inside of an outer wall from a to b (as `wall` builds its outside):
+   * a plain plaster face `INNER` in from the outer one, a hand behind where
+   * a room puts its own plaster (wing.ts, an outer edge's inset), so a room
+   * that is drawn hides it; and at each opening whose shutters are down, its
+   * reveal: the jambs, the head and the sill through the wall's thickness,
+   * behind the room's own frame. While a room is not drawn (from outside, a
+   * window seen from afar or aslant: house.ts), what is seen through its
+   * openings is the dim inside of the house, not the far side of it.
+   */
+  const inside = (ax: number, az: number, bx: number, bz: number, y0: number, top: number, holes: Array<[number, number, number, number]>, open: boolean[]) => {
+    const a = V3(ax, 0, az); const dir = V3(bx - ax, 0, bz - az); const len = dir.length(); dir.normalize()
+    const into = V3(dir.z, 0, -dir.x)
+    const P = (t: number, y: number, d = INNER) => a.clone().addScaledVector(dir, t).addScaledVector(into, d).setY(y)
+    const cuts = [...new Set([0, len, ...holes.flatMap(h => [h[0], h[1]])])].filter(t => t >= 0 && t <= len).sort((p, q) => p - q)
+    for (let i = 0; i < cuts.length - 1; i++) {
+      const t0 = cuts[i] as number; const t1 = cuts[i + 1] as number
+      // The bands of this strip above and below any opening across it.
+      let bands: Array<[number, number]> = [[y0, top]]
+      for (const h of holes) {
+        if (h[0] > t0 + 1e-4 || h[1] < t1 - 1e-4) { continue }
+        bands = bands.flatMap(([p, q]) => [[p, Math.min(q, h[2])], [Math.max(p, h[3]), q]] as Array<[number, number]>).filter(([p, q]) => q - p > 1e-3)
+      }
+      // Facing in: wound the other way round from the outside's.
+      for (const [p, q] of bands) { plaster.quad(P(t1, p), P(t0, p), P(t0, q), P(t1, q), 1.6, [0.7, 0.7, 0.8, 0.8]) }
+    }
+    plaster.mark('')
+    timber.mark('hashira')
+    holes.forEach((h, i) => {
+      if (!open[i]) { return }
+      // A hair outside the hole, so that a room's own posts and frame, on the hole's edges, hide them whole.
+      const t0 = h[0] - 0.008; const t1 = h[1] + 0.008; const ya = h[2] - 0.008; const yb = h[3] + 0.008
+      const q = (m: Mesher, p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, s: number) => m.quad(p0, p1, p2, p3, 1, [s, s, s, s])
+      // The jambs face into the opening, the head down, the sill up.
+      q(timber, P(t0, ya, 0), P(t0, ya), P(t0, yb), P(t0, yb, 0), 0.7)
+      q(timber, P(t1, ya), P(t1, ya, 0), P(t1, yb, 0), P(t1, yb), 0.7)
+      q(timber, P(t0, yb, 0), P(t0, yb), P(t1, yb), P(t1, yb, 0), 0.55)
+      q(board, P(t1, ya, 0), P(t1, ya), P(t0, ya), P(t0, ya, 0), 0.8)
+    })
+    timber.mark('')
+  }
+  /** Where the enlargement's walls were drawn from outside, to be given their insides once the shutters are placed. */
+  const walls: Array<Parameters<typeof inside>> = []
 
   /** A footing of fieldstone along a wall's foot, from below the ground up to `y`. */
   const footing = (ax: number, az: number, bx: number, bz: number, y: number) => {
@@ -186,6 +233,7 @@ export function buildWing (k: WingKit) {
   {
     const holes = openings(WING.x1, WING.z0, WING.x0, WING.z0, FLOOR)
     wall(WING.x1, WING.z0, WING.x0, WING.z0, FLOOR, 1.7, TOPW, [0, 5.06, 10.12], true, holes)
+    walls.push([WING.x1, WING.z0, WING.x0, WING.z0, LEVEL.earth, TOPW, holes, holes.open])
     footing(WING.x1, WING.z0 - 0.06, WING.x0, WING.z0 - 0.06, FLOOR - 0.02)
   }
 
@@ -194,18 +242,22 @@ export function buildWing (k: WingKit) {
     const top = geyaY(GEYA.x) - UNDER
     const holes = openings(GEYA.x, WING.z1, GEYA.x, GEYA.annexZ, FLOOR)
     wall(GEYA.x, WING.z1, GEYA.x, GEYA.annexZ, FLOOR, 1.7, top, [0, 2.44, 7.44, 12.44, 17.44], true, holes)
+    walls.push([GEYA.x, WING.z1, GEYA.x, GEYA.annexZ, FLOOR, top, holes, holes.open])
     footing(GEYA.x + 0.06, WING.z1, GEYA.x + 0.06, GEYA.annexZ, FLOOR - 0.02)
     // The toilet's west wall, its top following the roof down.
     const tA = geyaY(GEYA.x) - UNDER; const tB = geyaY(GEYA.annexX) - UNDER
     wall(GEYA.x, GEYA.annexZ, GEYA.annexX, GEYA.annexZ, FLOOR, 1.7, tB, [0, 2.47])
+    walls.push([GEYA.x, GEYA.annexZ, GEYA.annexX, GEYA.annexZ, FLOOR, tB, [], []])
     slopeTop(GEYA.x, GEYA.annexZ + 0.06, GEYA.annexX, GEYA.annexZ + 0.06, tB, tA, tB)
     footing(GEYA.x, GEYA.annexZ + 0.06, GEYA.annexX, GEYA.annexZ + 0.06, FLOOR - 0.02)
     // The annex's north wall, with the toilet's, the washroom's and the bath's windows.
     const ah = openings(GEYA.annexX, GEYA.annexZ, GEYA.annexX, WING.z0, FLOOR)
     wall(GEYA.annexX, GEYA.annexZ, GEYA.annexX, WING.z0, FLOOR, 1.7, tB, [0, 2.5, 7.5, 12.56], true, ah)
+    walls.push([GEYA.annexX, GEYA.annexZ, GEYA.annexX, WING.z0, LEVEL.bath, tB, ah, ah.open])
     footing(GEYA.annexX + 0.06, GEYA.annexZ, GEYA.annexX + 0.06, WING.z0, FLOOR - 0.02)
     // Its east end, from the annex's corner to the wing's, under the lean-to's slope.
     wall(GEYA.annexX, WING.z0, WING.x1, WING.z0, FLOOR, 1.7, tB, [0, 2.47])
+    walls.push([GEYA.annexX, WING.z0, WING.x1, WING.z0, LEVEL.bath, tB, [], []])
     slopeTop(GEYA.annexX, WING.z0 - 0.06, WING.x1, WING.z0 - 0.06, tB, tB, geyaY(WING.x1) - UNDER)
     footing(GEYA.annexX, WING.z0 - 0.06, WING.x1, WING.z0 - 0.06, FLOOR - 0.02)
   }
@@ -217,21 +269,39 @@ export function buildWing (k: WingKit) {
     // South, with the big doors to the yard.
     const sh = openings(SAGYO_GEYA.x, WING.z0, SAGYO_GEYA.x, SAGYO_GEYA.z1, earth)
     wall(SAGYO_GEYA.x, WING.z0, SAGYO_GEYA.x, SAGYO_GEYA.z1, earth, 1.7, lo, [0, 7.56], true, sh)
+    walls.push([SAGYO_GEYA.x, WING.z0, SAGYO_GEYA.x, SAGYO_GEYA.z1, earth, lo, sh, sh.open])
     footing(SAGYO_GEYA.x - 0.06, WING.z0, SAGYO_GEYA.x - 0.06, SAGYO_GEYA.z1, earth - 0.02)
     // East, with the earth floor's window.
     const eh = openings(WING.x0, WING.z0, SAGYO_GEYA.x, WING.z0, earth)
     wall(WING.x0, WING.z0, SAGYO_GEYA.x, WING.z0, earth, 1.7, lo, [0, 5], true, eh)
+    walls.push([WING.x0, WING.z0, SAGYO_GEYA.x, WING.z0, earth, lo, eh, eh.open])
     slopeTop(WING.x0, WING.z0 - 0.06, SAGYO_GEYA.x, WING.z0 - 0.06, lo, hi, lo)
     footing(WING.x0, WING.z0 - 0.06, SAGYO_GEYA.x, WING.z0 - 0.06, earth - 0.02)
     // West, to the court, with its glazed door; past the glazing's line, only above the copper pent.
     const wh = openings(SAGYO_GEYA.x, SAGYO_GEYA.z1, EN.x, SAGYO_GEYA.z1, earth)
     wall(SAGYO_GEYA.x, SAGYO_GEYA.z1, EN.x, SAGYO_GEYA.z1, earth, 1.7, lo, [0, EN.x - SAGYO_GEYA.x], true, wh)
+    walls.push([SAGYO_GEYA.x, SAGYO_GEYA.z1, EN.x, SAGYO_GEYA.z1, earth, lo, wh, wh.open])
     slopeTop(SAGYO_GEYA.x, SAGYO_GEYA.z1 + 0.06, EN.x, SAGYO_GEYA.z1 + 0.06, lo, lo, sagyoY(EN.x) - UNDER)
     footing(SAGYO_GEYA.x, SAGYO_GEYA.z1 + 0.06, EN.x, SAGYO_GEYA.z1 + 0.06, earth - 0.02)
     const pTop = pentUnder(EN.x - EAST_PENT.alongWing.eave) + 0.25
     wall(EN.x, SAGYO_GEYA.z1, WING.x0, SAGYO_GEYA.z1, pTop, pTop, sagyoY(EN.x) - UNDER, [])
     slopeTop(EN.x, SAGYO_GEYA.z1 + 0.06, WING.x0, SAGYO_GEYA.z1 + 0.06, sagyoY(EN.x) - UNDER, sagyoY(EN.x) - UNDER, hi)
   }
+
+  // ------------------------------------------------------------ inside the walls
+  // The walls' insides and their openings' reveals; and under each new room a
+  // floor of dark boards a little below its own, so the ground is not seen
+  // through a window while the room is not drawn.
+  for (const w of walls) { inside(...w) }
+  board.mark('')
+  for (const p of PLACES) {
+    if (!p.roofed) { continue }
+    for (const f of p.floors) {
+      const y = f.y - 0.03
+      board.quad(V3(f.x0, y, f.z0), V3(f.x0, y, f.z1), V3(f.x1, y, f.z1), V3(f.x1, y, f.z0), 1, [0.3, 0.3, 0.3, 0.3])
+    }
+  }
+  board.mark('')
 
   // ------------------------------------------------------------ the glazed veranda's outer line
   // Along corridor A and the wing's engawa: under the copper pent, a sill

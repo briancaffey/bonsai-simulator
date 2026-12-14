@@ -70,6 +70,12 @@ const WING_IN: ReadonlyArray<{ x0: number, x1: number, z0: number, z1: number, r
   { x0: 3.1, x1: 4.94, z0: -27.5, z1: -6.9, roof: [PENT_W] }, { x0: -5, x1: 4.94, z0: -6.9, z1: -5.06, roof: [PENT_A, PENT_W] }
 ]
 const WING_STEP = 0.05
+/**
+ * And it is inside only as far in as the plaster of the rooms (wing.ts, 0.16
+ * in from an outer wall's face): the reveal of an open window or door, in the
+ * wall's thickness, takes the light of the eaves outside it, not the rooms'.
+ */
+const WING_SKIN = 0.14
 const WEST_SCREENS = 12.5
 const GROUND = -1.35
 
@@ -143,7 +149,8 @@ bool wingIn (vec3 q) {
   return ${WING_IN.map(r => `(q.x > ${f(r.x0)} && q.x < ${f(r.x1)} && q.z > ${f(r.z0)} && q.z < ${f(r.z1)} && (${r.roof.map(([c, gx, gz]) => `q.y < ${f(c)} + ${f(gx)} * q.x + ${f(gz)} * q.z`).join(' || ')}))`).join(' ||\n    ')};
 }
 vec2 skyOpen (vec3 p, vec3 n) {
-  if (wingIn(p + n * ${f(WING_STEP)})) { return vec2(0.04); }
+  vec3 q = p + n * ${f(WING_STEP)};
+  if (wingIn(q) && wingIn(q + vec3(${f(WING_SKIN)}, 0.0, 0.0)) && wingIn(q - vec3(${f(WING_SKIN)}, 0.0, 0.0)) && wingIn(q + vec3(0.0, 0.0, ${f(WING_SKIN)})) && wingIn(q - vec3(0.0, 0.0, ${f(WING_SKIN)}))) { return vec2(0.04); }
   if (p.x > ${f(WALLS.x0)} && p.x < ${f(WALLS.x1)} && p.z > ${f(WALLS.z0)} && p.z < ${f(WALLS.z1)} && p.y < ${f(CEIL)}) {
     float lint = ${f(BEAM)} - p.y; float pent = ${f(PENT.eave)} - p.y;
     float up = 0.025 + skyBand(max(0.0, min(lint / max(p.x - ${f(WALLS.x0)}, 1e-3), pent / max(p.x - ${f(PENT.x0)}, 1e-3))));

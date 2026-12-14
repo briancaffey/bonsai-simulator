@@ -31,7 +31,7 @@ import {
   Group, Mesh, InstancedMesh, MeshStandardMaterial, BufferGeometry, BufferAttribute, Float32BufferAttribute, IcosahedronGeometry,
   InstancedBufferGeometry, InstancedBufferAttribute, Matrix4, Vector3, Vector4, Quaternion, Box3, DynamicDrawUsage, type Object3D
 } from 'three'
-import { makeRng, clamp, hash3 } from './rng'
+import { makeRng, clamp, hash3, smooth } from './rng'
 import type { Specimen } from './specimen'
 import { meshBlobs, run, type Blob, type Net } from './snowNets'
 import { flakeAtlas, releaseFlakeAtlas, FLAKE_GLSL, FLAKE_CELLS } from './flakes'
@@ -77,6 +77,8 @@ interface Site {
   onset: number, a0: number
   /** How many times it has let go, and its load now. */
   n: number, L: number
+  /** The deepest it lies: on the soil, level with the rim and a little over. */
+  lim: number
 }
 
 interface Ridge {
@@ -254,8 +256,8 @@ function findSites (spec: Specimen, space: Object3D, front: boolean): { sites: S
       const ux = Yx / sy; const uy = Yy / sy; const uz = Yz / sy
       const px = arr[o + 12] as number; const py = arr[o + 13] as number; const pz = arr[o + 14] as number
       add(px + Yx * 0.5, py + Yy * 0.5, pz + Yz * 0.5, leafy ? 0.12 : 0.2)
-      // A tuft pointing down holds nothing on its top.
-      if (uy < -0.25) { continue }
+      // A tuft pointing down holds nothing on its top; a bare broadleaf's twigs hold lines, not tufts (the ridges).
+      if (uy < -0.25 || leafy) { continue }
       // Upright, the snow sits in the brush of its tips; lying over, along its upper side.
       const lie = 1 - Math.abs(uy)
       const k = 0.5 + 0.35 * Math.max(uy, 0)
@@ -310,7 +312,7 @@ function findSites (spec: Specimen, space: Object3D, front: boolean): { sites: S
       x, y, z, kind: 0,
       r0: 0.008 + Math.min(0.012, b.spread * 0.4),
       ax: al > 1e-4 ? b.ax / (al * b.n) : 1, az: al > 1e-4 ? b.az / (al * b.n) : 0, al: al * spec.look.size * 0.35,
-      c, cap: 0.075 + 0.07 * rng() + 0.03 * up, onset: rng() * 0.22 * (1.2 - up), a0: 0, n: 0, L: 0
+      c, cap: 0.075 + 0.07 * rng() + 0.03 * up, onset: rng() * 0.3 * (1.2 - up), a0: 0, n: 0, L: 0, lim: 0.17
     })
   }
 
@@ -319,26 +321,35 @@ function findSites (spec: Specimen, space: Object3D, front: boolean): { sites: S
     if (n.children.length < 2 || n.radius < 0.006 || n.pos.y < 0.04) { continue }
     const x = n.pos.x; const y = n.pos.y + n.radius * 0.7; const z = n.pos.z
     const exposure = sky(x, y, z)
-    sites.push({ x, y, z, kind: 1, r0: n.radius * 1.1, ax: 1, az: 0, al: 0, c: 0.8 * (0.1 + 0.9 * clamp(exposure)), cap: 0.1 + 0.05 * rng(), onset: rng() * 0.08, a0: 0, n: 0, L: 0 })
+    // A wedge in the fork: on a bare broadleaf no more than a little over the wood.
+    const bare = spec.look.kind === 'leaf' || spec.look.kind === 'blossom' || spec.look.kind === 'none'
+    sites.push({ x, y, z, kind: 1, r0: n.radius * (bare ? 0.8 : 1.1), ax: 1, az: 0, al: 0, c: 0.8 * (0.1 + 0.9 * clamp(exposure)), cap: 0.1 + 0.05 * rng(), onset: rng() * 0.08, a0: 0, n: 0, L: 0, lim: bare ? n.radius * 1.4 + 0.006 : 0.17 })
   }
 
   // ---- the soil and the rim of the pot
   const pot = spec.pot
   const potM = new Matrix4().multiplyMatrices(toTree, pot.turn.matrixWorld)
   const tmp = new Vector3()
-  const step = front ? 0.045 : 0.07
+  const step = front ? 0.04 : 0.07
+  // The trunk keeps the snow off round its foot: it is warmer, and the canopy shelters it.
+  const foot = nodes[0]?.radius ?? 0.03
   for (let px = -pot.hx; px <= pot.hx; px += step) {
     for (let pz = -pot.hz; pz <= pot.hz; pz += step) {
       const jx = px + (rng() - 0.5) * step * 0.6; const jz = pz + (rng() - 0.5) * step * 0.6
       if (!pot.inside(jx, jz, 0.04)) { continue }
       const s = pot.soilAt(jx, jz)
       if (s === null) { continue }
+      const rimTop = tmp.set(jx, pot.rimY, jz).applyMatrix4(potM).y
       tmp.set(jx, s, jz).applyMatrix4(potM)
-      const exposure = sky(tmp.x, tmp.y, tmp.z)
-      sites.push({ x: tmp.x, y: tmp.y, z: tmp.z, kind: 2, r0: step * 0.55, ax: 1, az: 0, al: 0, c: 0.85 * (0.1 + 0.9 * clamp(exposure)), cap: 9, onset: 0.04 + rng() * 0.12, a0: 0, n: 0, L: 0 })
+      const exposure = sky(tmp.x, tmp.y + 0.01, tmp.z)
+      const warm = smooth(foot * 1.2, foot * 3.5, Math.hypot(tmp.x, tmp.z))
+      sites.push({
+        x: tmp.x, y: tmp.y, z: tmp.z, kind: 2, r0: step, ax: 1, az: 0, al: 0, c: 0.85 * warm * (0.04 + 0.96 * Math.pow(clamp(exposure), 1.4)), cap: 9, onset: 0.04 + rng() * 0.12, a0: 0, n: 0, L: 0,
+        lim: Math.max(0.002, rimTop - tmp.y + 0.005 + 0.004 * rng())
+      })
     }
   }
-  const RIM = front ? 70 : 36
+  const RIM = front ? 150 : 60
   for (let a = 0; a < RIM; a++) {
     const th = ((a + (rng() - 0.5) * 0.8) / RIM) * Math.PI * 2
     const c = Math.cos(th); const s = Math.sin(th)
@@ -346,7 +357,8 @@ function findSites (spec: Specimen, space: Object3D, front: boolean): { sites: S
     const ex = Math.sign(c) * Math.pow(Math.abs(c), pw) * pot.hx; const ez = Math.sign(s) * Math.pow(Math.abs(s), pw) * pot.hz
     tmp.set(ex * 0.985, pot.rimY + 0.002, ez * 0.985).applyMatrix4(potM)
     const exposure = sky(tmp.x, tmp.y, tmp.z)
-    sites.push({ x: tmp.x, y: tmp.y, z: tmp.z, kind: 3, r0: 0.011, ax: -s, az: c, al: 0.01, c: (0.45 + 0.3 * rng()) * (0.1 + 0.9 * clamp(exposure)), cap: 9, onset: 0.05 + rng() * 0.2, a0: 0, n: 0, L: 0 })
+    // The lip: a thin cap on its top, the last thing on the pot to go white.
+    sites.push({ x: tmp.x, y: tmp.y, z: tmp.z, kind: 3, r0: 0.007, ax: -s, az: c, al: 0.006, c: (0.4 + 0.3 * rng()) * (0.1 + 0.9 * clamp(exposure)), cap: 9, onset: 0.2 + rng() * 0.25, a0: 0, n: 0, L: 0, lim: 0.009 + 0.004 * rng() })
   }
 
   // ---- the twigs and branches, where they are not too steep
@@ -435,7 +447,7 @@ class Load {
     for (const s of this.sites) {
       // Melting below where it last let go: the scar is forgotten.
       if (s.a0 > A) { s.a0 = A }
-      s.L = Math.min(depth(s.c, A - s.a0 - s.onset), s.kind >= 2 ? 0.085 : 0.17)
+      s.L = Math.min(depth(s.c, A - s.a0 - s.onset), s.lim)
       if (out && s.L > s.cap) { this.letGo(s, s.r0 + s.L * 1.2, out) }
     }
     for (const r of this.ridges) {
@@ -484,22 +496,34 @@ class Load {
     for (const s of this.sites) {
       const L = s.L
       if (L < 0.0012) { continue }
-      if (s.kind === 2) {
-        // On the soil a flat layer.
-        const b = 1.3 * L + 0.003
-        out.push({ x: s.x, y: s.y + 0.1 * b, z: s.z, a: (s.r0 + 0.2 * L) / 0.54, al: (s.r0 + 0.2 * L) / 0.54, b, ax: 1, az: 0 })
+      if (s.kind >= 2) {
+        // On the soil a level layer, its top as deep as the place says (a crowd of blobs reaches what one does,
+        // 0.56 of its height); on the rim a thin cap along the lip.
+        const b = L / 0.56 + 0.0015
+        const a = s.kind === 2 ? s.r0 * 1.5 : 0.013
+        out.push({ x: s.x, y: s.y, z: s.z, a, al: s.kind === 2 ? a : 0.03, b, ax: s.ax, az: s.az })
         continue
       }
       const b = 1.45 * L + 0.004
-      // A tuft begins small, caught down among the tips, and grows outward as well as up until it fills what holds it.
-      const a = (Math.min(s.r0, 0.003 + 1.1 * L) + 0.5 * L) / 0.54
+      // A tuft begins small, caught down among the tips, and grows outward more slowly than up, so tufts stay
+      // apart for a while before they run together.
+      const a = (Math.min(s.r0, 0.003 + 0.8 * L) + 0.35 * L) / 0.54
       const sink = s.kind === 0 ? 0.007 * (1 - Math.min(1, L / 0.02)) : 0
       // Leaning a little to lee, and the heavy masses sag over at their outer edge.
       const lee = L * 0.3
-      out.push({
-        x: s.x + AIR_T.x * lee, y: s.y + 0.15 * b - sink - (s.kind === 0 ? L * L * 1.2 : 0), z: s.z + AIR_T.z * lee,
-        a, al: a + s.al * Math.min(1, L / 0.02), b, ax: s.ax, az: s.az
-      })
+      const cx = s.x + AIR_T.x * lee; const cy = s.y + 0.15 * b - sink - (s.kind === 0 ? L * L * 1.2 : 0); const cz = s.z + AIR_T.z * lee
+      out.push({ x: cx, y: cy, z: cz, a, al: a + s.al * Math.min(1, L / 0.02), b, ax: s.ax, az: s.az })
+      if (s.kind === 0 && L > 0.012) {
+        // A settled mass is never one dome: lobes where it gathered unevenly, and a cornice blown out to lee
+        // over the pad's edge, thin, with shadow under it.
+        const k = Math.min(1, (L - 0.012) / 0.03)
+        for (let j = 0; j < 2; j++) {
+          const th = hash3(Math.round(s.x * 997), Math.round(s.z * 997), j + 3) * 6.283
+          const r = a * 0.55
+          out.push({ x: cx + Math.cos(th) * r, y: cy - b * 0.15, z: cz + Math.sin(th) * r, a: a * 0.55 * k + 0.002, al: a * 0.55 * k + 0.002, b: b * 0.75 * k + 0.002, ax: 1, az: 0 })
+        }
+        out.push({ x: cx + AIR_T.x * a * 0.75, y: cy + b * 0.12, z: cz + AIR_T.z * a * 0.75, a: a * 0.35 * k + 0.002, al: a * 0.7 * k + 0.002, b: b * 0.3 * k + 0.002, ax: -AIR_T.z || 1, az: AIR_T.x })
+      }
     }
     return out
   }
@@ -512,7 +536,7 @@ class Load {
     AIR_T.set(AIR.dir.x, 0, AIR.dir.y).transformDirection(M.copy(this.space.matrixWorld).invert())
     AIR_T.y = 0
     if (AIR_T.lengthSq() > 1e-8) { AIR_T.normalize() }
-    this.job = meshBlobs(this.blobs(), this.front ? FRONT_CELL : OTHER_CELL, 0.55, this.spec.seed)
+    this.job = meshBlobs(this.blobs(), this.front ? FRONT_CELL : OTHER_CELL, 0.85, this.spec.seed)
   }
 
   /** Work on the surface for up to `ms` (all of it if `ms` is Infinity). Returns true when it has finished. */

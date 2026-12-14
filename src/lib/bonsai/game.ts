@@ -208,9 +208,13 @@ const BOOK: Vector3 = (roomParts as unknown as { BOOK?: Vector3 }).BOOK ?? new V
 const EYE = 3.6
 /** Eye height of someone kneeling in seiza at the table: level with the trees on it. */
 const KNEEL = 1.95
-/** Walking pace, in units a second, standing and on the knees. */
-const PACE = 2.6
+/** Walking pace, in units a second: indoors (about 1.3 m/s), out of doors (about 1.45 m/s), and on the knees. */
+const PACE = 3.25
+const PACE_OUT = 3.65
 const KNEEL_PACE = 1.1
+/** Seconds the pace takes to come up from a standstill, and to die away again. */
+const EASE_IN = 0.15
+const EASE_OUT = 0.12
 /** Distance covered by one step, standing and on the knees. */
 const STRIDE = 1.3
 const KNEEL_STRIDE = 0.55
@@ -3005,18 +3009,23 @@ export class BonsaiGame {
   private stepWalk (dt: number) {
     const f = this.feet
     const kneel = this.state.kneel
-    // The pace wanted, which the feet reach, and leave, over a moment rather than at once.
+    const under = floorAt(f.x, f.z)
+    // A little quicker out of doors than in the rooms, on the verandas and over the earth floors.
+    const zone = zoneAt(f.x, f.z, this.house.here)
+    const out = (zone === 'north' || zone === 'south' || zone === 'west') && under?.surface !== 'boards'
+    const full = kneel ? KNEEL_PACE : out ? PACE_OUT : PACE
+    // The pace wanted, which the feet reach and leave at an even rate, over a moment rather than at once.
+    // The direction is one of length one, so going diagonally is no quicker than going straight.
     let wx = 0; let wz = 0
     if (f.fwd || f.side) {
-      const sp = (kneel ? KNEEL_PACE : PACE) * (this.carry ? CARRY_PACE : 1) / Math.hypot(f.fwd, f.side)
+      const sp = full * (this.carry ? CARRY_PACE : 1) / Math.hypot(f.fwd, f.side)
       wx = (-Math.sin(f.yaw) * f.fwd + Math.cos(f.yaw) * f.side) * sp
       wz = (-Math.cos(f.yaw) * f.fwd - Math.sin(f.yaw) * f.side) * sp
     }
-    const k = 1 - Math.exp(-dt * (wx || wz ? 7 : 9))
-    f.vx += (wx - f.vx) * k; f.vz += (wz - f.vz) * k
-    if (Math.abs(f.vx) < 1e-3 && !wx) { f.vx = 0 }
-    if (Math.abs(f.vz) < 1e-3 && !wz) { f.vz = 0 }
-    const under = floorAt(f.x, f.z)
+    const gx = wx - f.vx; const gz = wz - f.vz
+    const gap = Math.hypot(gx, gz)
+    const most = full / (wx || wz ? EASE_IN : EASE_OUT) * dt
+    if (gap <= most) { f.vx = wx; f.vz = wz } else { f.vx += gx / gap * most; f.vz += gz / gap * most }
     const from = under?.y ?? f.y
     if (f.vx || f.vz) {
       const dx = f.vx * dt; const dz = f.vz * dt
@@ -3030,7 +3039,7 @@ export class BonsaiGame {
       if (this.stepGone >= stride) {
         this.stepGone -= stride
         const at = floorAt(f.x, f.z)
-        if (at && at.surface !== 'water') { this.audio.footstep(at.surface, kneel, pace / (kneel ? KNEEL_PACE : PACE)) }
+        if (at && at.surface !== 'water') { this.audio.footstep(at.surface, kneel, Math.min(1, pace / full)) }
       }
     } else {
       // Standing still, the next step starts afresh.

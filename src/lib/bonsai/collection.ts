@@ -16,11 +16,19 @@
 //
 // Levels (treeLod.ts). Every tree is drawn by its group's two merged meshes
 // (wood and pots in one, leaves in the other) until the eye comes within
-// about three metres; then the nearest are built in full, one a frame, as
-// the eye approaches, and swapped in with some slack so they do not flicker
-// at the edge. At most two trees near the eye are full at once outdoors,
-// counting the player's own (`FULL_NEAR`); a full tree no longer wanted is
-// let go when the eye is far and the cache is full.
+// about three metres; then the nearest are shown in full, and swapped back
+// with some slack so they do not flicker at the edge. At most two trees near
+// the eye are full at once outdoors, counting the player's own (`FULL_NEAR`).
+//
+// When. A full tree takes tens of milliseconds to grow, too long for one
+// frame of play. The cheap version of each tree is cut from a full one while
+// the page starts (a tree a frame, at the table), and the full one is kept,
+// hidden, for every tree someone on foot can come near: so coming near
+// shows a tree that is already there, its shaders compiled with the rest of
+// the scene (game.ts, prewarm). A full tree is grown again on the way only
+// if it was let go (taken into the hands, or a working tree stood on its
+// spot) or a new season reached it before the eye did; even then one a
+// frame, nearest first, ahead of need.
 
 import { Group, Mesh, Matrix4, Vector3, Color, BufferGeometry, Float32BufferAttribute, OctahedronGeometry, type Material, type InstancedMesh, type Intersection, type Raycaster } from 'three'
 import { Specimen, type SpecimenData } from './specimen'
@@ -185,12 +193,10 @@ export const COLLECTION: Plan[] = [
 /** Within this of the eye a tree is wanted full; beyond `OUT` it goes back to cheap. */
 const IN = 7.0
 const OUT = 8.6
-/** Built ahead of need when nearer than this, and let go beyond `RELEASE`. */
+/** A full tree that is missing or out of season is made ready ahead of need when nearer than this. */
 const PREFETCH = 10.5
-const RELEASE = 15
-/** How many trees near the eye may be full at once, the player's own among them; and how many full trees are kept built. */
+/** How many trees near the eye may be full at once, the player's own among them. */
 export const FULL_NEAR = 2
-const CACHE = 4
 
 interface Item {
   plan: Plan
@@ -413,9 +419,9 @@ export class Collection {
     this.season = s
     for (const t of this.items) {
       if (t.wood) { t.stale = true }
-      // A full tree takes the season at once, as the working trees do.
+      // A full tree takes the season at once, as the working trees do; one kept hidden takes it on the way (`update`).
       t.spec?.setSeason(s)
-      if (t.spec?.stale) { t.spec.rebuild(false) }
+      if (t.full && t.spec?.stale) { this.reseason(t.spec, t.plan) }
     }
   }
 
@@ -465,10 +471,16 @@ export class Collection {
     }
     spec.place(pos, false)
     spec.group.updateMatrixWorld(true)
-    if (p.info) { spec.group.traverse((o) => { if (typeof o.userData.info === 'string' && o.userData.info.startsWith('species:')) { o.userData.info = p.info } }) }
+    rename(spec, p)
     spec.group.visible = false
     this.group.add(spec.group)
     return spec
+  }
+
+  /** A kept tree's leaves in the season now: its new leaf cards answer as it does. */
+  private reseason (spec: Specimen, p: Plan) {
+    spec.rebuild(false)
+    rename(spec, p)
   }
 
   /** Where the soil is for a tree out of a bonsai pot. */
@@ -481,8 +493,8 @@ export class Collection {
     return t.seat.y + 0.1 * t.scale
   }
 
-  /** The cheap version of a tree, from a full one: then the full one is kept only if it is wanted near. */
-  private cheap (t: Item, keep: boolean) {
+  /** The cheap version of a tree, from a full one: then the full one is kept, hidden, if anyone on foot can come near it. */
+  private cheap (t: Item) {
     const spec = t.spec ?? this.build(t)
     t.spec = spec
     const p = t.plan
@@ -532,7 +544,7 @@ export class Collection {
     t.wood = wood; t.leaf = leaf; t.soil = soilBuf; t.stale = false
     spec.mid(t.mid)
     t.radius = spec.radius * t.scale
-    if (!keep) { this.letGo(t) }
+    if (p.cheapOnly || this.hidden(t)) { this.letGo(t) }
     this.dirty(t)
   }
 
@@ -648,8 +660,8 @@ export class Collection {
   private reshade (b: Batch) {
     b.shadeDirty = false
     const sp: number[] = []; const suv: number[] = []
-    const cast: BufferGeometry[] = []
-    const oct = new OctahedronGeometry(1, 0)
+    const cast: number[] = []
+    const m = new Matrix4()
     const v = new Vector3()
     for (const t of b.items) {
       if (this.hidden(t) || !t.wood) { continue }
@@ -674,42 +686,33 @@ export class Collection {
         const c = cells.get(key)
         if (c) { c[0] += x; c[1] += y; c[2] += z; c[3]++ } else { cells.set(key, [x, y, z, 1]) }
       }
-      for (const [x, y, z, n] of cells.values()) {
-        const g = oct.clone()
-        g.scale(cell * 0.85, cell * 0.6, cell * 0.85)
-        g.translate(x / n, y / n, z / n)
-        cast.push(g)
-      }
+      for (const [x, y, z, n] of cells.values()) { castOct(cast, m.makeScale(cell * 0.85, cell * 0.6, cell * 0.85).setPosition(x / n, y / n, z / n)) }
       if (t.nodes) {
         for (const n of t.nodes) {
           if (!n.parent || n.radius < 0.018) { continue }
           const a = v.copy(n.parent.pos).applyMatrix4(t.treeM).clone(); const bb = n.pos.clone().applyMatrix4(t.treeM)
           const len = a.distanceTo(bb)
           if (len < 1e-4) { continue }
-          const g = new OctahedronGeometry(1, 0)
-          g.scale(n.radius * s * 1.2, len / 2, n.radius * s * 1.2)
-          const m = new Matrix4().lookAt(a, bb, new Vector3(0, 1, 0)).multiply(new Matrix4().makeRotationX(Math.PI / 2))
-          m.setPosition(a.clone().add(bb).multiplyScalar(0.5))
-          g.applyMatrix4(m)
-          cast.push(g)
+          const limb = new Matrix4().lookAt(a, bb, new Vector3(0, 1, 0)).multiply(new Matrix4().makeRotationX(Math.PI / 2))
+          limb.setPosition(a.clone().add(bb).multiplyScalar(0.5))
+          castOct(cast, limb.multiply(m.makeScale(n.radius * s * 1.2, len / 2, n.radius * s * 1.2)))
         }
       }
       if (t.pot && k === 'bonsai') {
-        const g = new OctahedronGeometry(1, 0)
-        g.scale(t.pot.hx * s, (t.pot.rimY - t.pot.standTop) * s, t.pot.hz * s)
-        g.translate(t.seat.x, t.seat.y + (t.pot.rimY - t.pot.standTop) * s * 0.5, t.seat.z)
-        cast.push(g)
+        castOct(cast, m.makeScale(t.pot.hx * s, (t.pot.rimY - t.pot.standTop) * s, t.pot.hz * s).setPosition(t.seat.x, t.seat.y + (t.pot.rimY - t.pot.standTop) * s * 0.5, t.seat.z))
       }
     }
-    oct.dispose()
     const sg = new BufferGeometry()
     sg.setAttribute('position', new Float32BufferAttribute(sp, 3))
     sg.setAttribute('uv', new Float32BufferAttribute(suv, 2))
     sg.computeBoundingSphere()
     b.shade.geometry.dispose(); b.shade.geometry = sg
     b.caster.geometry.dispose()
-    b.caster.geometry = cast.length ? merge(cast.map(geo => ({ geo }))) : new BufferGeometry()
-    b.caster.geometry.computeBoundingSphere()
+    // Only its depth is ever drawn: positions are all it needs.
+    const cg = new BufferGeometry()
+    if (cast.length) { cg.setAttribute('position', new Float32BufferAttribute(cast, 3)) }
+    cg.computeBoundingSphere()
+    b.caster.geometry = cg
   }
 
   // ---------------------------------------------------------------- each frame
@@ -727,7 +730,7 @@ export class Collection {
     // The cheap trees, one or two a frame, until all are built; then a season's leaves the same way.
     while (this.next < this.items.length && performance.now() - t0 < 6) {
       const t = this.items[this.next++] as Item
-      this.cheap(t, false)
+      this.cheap(t)
     }
     if (this.next >= this.items.length) {
       for (const t of this.items) {
@@ -735,10 +738,12 @@ export class Collection {
         if (t.stale) { this.reLeaf(t) }
       }
     }
+    // One batch merged or shaded a frame: each is several milliseconds for the larger groups.
+    let merged = false
     for (const b of this.batches.values()) {
       // A batch is merged when all of its trees are built (and again when one changes).
-      if (b.dirty && !b.items.some(t => !t.wood || t.stale)) { this.remerge(b) }
-      if (b.shadeDirty && !b.dirty) { this.reshade(b) }
+      if (!merged && b.dirty && !b.items.some(t => !t.wood || t.stale)) { this.remerge(b); merged = true }
+      if (!merged && b.shadeDirty && !b.dirty) { this.reshade(b); merged = true }
       const on = !aloft && BATCHES[b.id].zones.some(z => shown.includes(z))
       b.wood.visible = b.leaf.visible = b.shade.visible = on && !!b.wood.geometry.getAttribute('position')
       b.caster.visible = b.wood.visible && this.cast
@@ -756,31 +761,35 @@ export class Collection {
       })
       .sort((a, b) => a.d - b.d)
     let room = Math.max(0, FULL_NEAR - near)
-    let built = false
+    let worked = false
     const want = new Set<Item>()
     for (const { t, d } of order) {
       if (room <= 0) { break }
       if (d < (t.full ? OUT : IN)) { want.add(t); room-- }
     }
     for (const t of this.items) {
-      const full = want.has(t) && !!t.spec
-      if (want.has(t) && !t.spec && !built) { t.spec = this.build(t); built = true }
-      t.full = full || (want.has(t) && !!t.spec)
+      // Wanted and not ready (let go, or out of season): made ready now, one a frame; until then the cheap one stands in.
+      if (want.has(t) && !worked && (!t.spec || t.spec.stale)) { this.prepare(t); worked = true }
+      t.full = want.has(t) && !!t.spec && !t.spec.stale
       SLOTS.value[t.slot] = this.hidden(t) ? 0 : t.full ? 0 : 1
       if (t.spec) { t.spec.group.visible = t.full && !aloft }
     }
-    // Built ahead, nearest first, so that walking up to a bench finds its trees ready; let go when far.
-    if (!built) {
-      const cached = this.items.filter(t => t.spec).length
-      const ahead = order.find(({ t, d }) => !t.spec && d < PREFETCH)
-      if (ahead && cached < CACHE) { ahead.t.spec = this.build(ahead.t) }
+    // Made ready ahead, nearest first, so that walking up to a bench finds its trees there.
+    if (!worked) {
+      const ahead = order.find(({ t, d }) => d < PREFETCH && (!t.spec || t.spec.stale))
+      if (ahead) { this.prepare(ahead.t); worked = true }
     }
-    const kept = order.filter(({ t }) => t.spec)
-    for (const t of this.items) {
-      if (!t.spec || t.full) { continue }
-      const d = eye.distanceTo(t.mid)
-      if (d > RELEASE || kept.length > CACHE + 1 || this.hidden(t)) { this.letGo(t) }
+    // Out of season anywhere else, seen or not: one a frame while nothing else is being done, nearest first, so the eye seldom finds one to do.
+    if (!worked && performance.now() - t0 < 2) {
+      let later: Item | null = null
+      for (const t of this.items) { if (t.spec?.stale && (!later || eye.distanceToSquared(t.mid) < eye.distanceToSquared(later.mid))) { later = t } }
+      if (later) { this.reseason(later.spec as Specimen, later.plan) }
     }
+  }
+
+  /** A full tree made ready to show: grown again if it was let go, given the season if it missed one. */
+  private prepare (t: Item) {
+    if (!t.spec) { t.spec = this.build(t) } else { this.reseason(t.spec, t.plan) }
   }
 
   dispose () {
@@ -790,6 +799,24 @@ export class Collection {
     for (const d of this.disposables) { d.dispose() }
     this.group.removeFromParent()
   }
+}
+
+/** The octahedron every piece of a caster is cut from, its corners as they are drawn (three's, not indexed). */
+const OCT = (() => { const g = new OctahedronGeometry(1, 0); const p = Float32Array.from(g.getAttribute('position').array as Float32Array); g.dispose(); return p })()
+const CV = new Vector3()
+
+/** One piece of a caster, the octahedron placed by `m`, added to its corners. */
+function castOct (out: number[], m: Matrix4) {
+  for (let i = 0; i < OCT.length; i += 3) {
+    CV.set(OCT[i] as number, OCT[i + 1] as number, OCT[i + 2] as number).applyMatrix4(m)
+    out.push(CV.x, CV.y, CV.z)
+  }
+}
+
+/** The tree's parts answer "what is this?" by its plan's key, where it has one. */
+function rename (spec: Specimen, p: Plan) {
+  if (!p.info) { return }
+  spec.group.traverse((o) => { if (typeof o.userData.info === 'string' && o.userData.info.startsWith('species:')) { o.userData.info = p.info } })
 }
 
 /** One card in every few for the cheap leaves, and how much larger each is drawn: a few hundred cards a tree. */

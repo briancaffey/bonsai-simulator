@@ -29,8 +29,8 @@ import { lerp, clamp, smooth } from './rng'
 // ---------------------------------------------------------------- the plan, as light sees it
 
 /** The roofs' drip lines (houseShell.ts): the main roof, and the copper pent roof over the west veranda. */
-const ROOF = { x0: -8.9, x1: 18.95, z0: -6.45, z1: 6.45, eave: 5.75 }
-const PENT = { x0: -8.08, x1: 13.7, z1: 8.08, eave: 3.8 }
+const ROOF = { x0: -7.36, x1: 19.86, z0: -7.36, z1: 7.36, eave: 5.33 }
+const PENT = { x0: -8.08, x1: 13.15, z1: 8.08, eave: 3.8 }
 /** The rooms inside their walls, and where their walls open: screens to the south and west, windows and a door elsewhere. */
 const WALLS = { x0: -5, x1: 17.53, z0: -5, z1: 5 }
 const WEST_SCREENS = 12.5

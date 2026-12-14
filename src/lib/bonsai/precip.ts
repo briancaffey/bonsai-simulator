@@ -31,6 +31,7 @@ import {
   type WebGLProgramParametersWithUniforms
 } from 'three'
 import { makeRng, clamp } from './rng'
+import { DOORS, WINDOWS, EN } from './layout'
 
 /** The ground under a point (plan.ts), fetched once everything is loaded: plan.ts reaches back here through the pond. */
 let floorAt: (x: number, z: number) => Floor | null = () => null
@@ -127,8 +128,27 @@ const ROOFS: Array<[number, number, number, number, number]> = [
 export const CAR_BOXES = [new Vector4(0, 0, 1, 0), new Vector4(0, 0, 1, 0)]
 export const CAR_SIZES = [new Vector4(0, 0, 0, -1), new Vector4(0, 0, 0, -1)]
 
-/** The lit house, for the glow of its screens at night on what falls before them: x0, z0, x1, z1 (inside the eaves). */
-const GLOW_BOX = new Vector4(-5.6, -6.6, 17, 6.6)
+/**
+ * Where the lit house shows, for the glow of its screens at night on what
+ * falls before them, as boxes x0, z0, x1, z1: the old house inside its
+ * eaves, and each opening of the enlargement (layout.ts) once its storm
+ * shutters are down, a hand either side of its line. The veranda's glazing
+ * goes with its door to the court (houseWing.ts). Flakes take their light
+ * from the nearest.
+ */
+const GLOW_BOXES: Vector4[] = (() => {
+  const boxes = [new Vector4(-5.6, -6.6, 17, 6.6)]
+  const line = (axis: 'x' | 'z', at: number, a: number, b: number) => {
+    boxes.push(axis === 'x' ? new Vector4(Math.min(a, b), at - 0.05, Math.max(a, b), at + 0.05) : new Vector4(at - 0.05, Math.min(a, b), at + 0.05, Math.max(a, b)))
+  }
+  const outside = ['north', 'south', 'west', 'naka', 'yard']
+  for (const o of [...DOORS, ...WINDOWS]) {
+    if (o.shut || ('kind' in o && o.kind === 'gate') || !o.zones.some(z => outside.includes(z))) { continue }
+    if (o.id === 'higashiNaka') { line('x', EN.z, -5, EN.x); line('z', EN.x, -27.5, EN.z); continue }
+    line(o.axis, o.line, o.span[0], o.span[1])
+  }
+  return boxes
+})()
 /** How bright and warm the screens' glow is now (set each frame). */
 const GLOW = new Color(0, 0, 0)
 
@@ -267,7 +287,7 @@ function layerUniforms () {
     uRoofY: { value: ROOFS.map(r => r[4]) },
     uCarA: { value: CAR_BOXES },
     uCarB: { value: CAR_SIZES },
-    uGlowBox: { value: GLOW_BOX },
+    uGlowBox: { value: GLOW_BOXES },
     uGlow: { value: GLOW }
   }
 }
@@ -283,11 +303,16 @@ uniform float uScale; uniform vec2 uPx; uniform float uCocA; uniform float uFocu
 uniform float uSpeed[${NC}];
 attribute vec4 aSeed; attribute vec4 aFlake;
 varying vec2 vFlakeUv; varying float vCell; varying float vA; varying float vBias; varying float vBokeh;
-uniform vec4 uGlowBox; varying vec3 vGlowL;
-// At night the house's paper screens glow: toward the nearest of it, in view space, with its distance in w.
+uniform vec4 uGlowBox[${GLOW_BOXES.length}]; varying vec3 vGlowL;
+// At night the house's paper screens glow: toward the nearest of it, in view space.
 vec3 glowL (vec3 p) {
-  vec3 q = vec3(clamp(p.x, uGlowBox.x, uGlowBox.z), clamp(p.y, -0.8, 2.2), clamp(p.z, uGlowBox.y, uGlowBox.w));
-  return (viewMatrix * vec4(q - p, 0.0)).xyz;
+  vec3 near = vec3(1e4);
+  for (int i = 0; i < ${GLOW_BOXES.length}; i++) {
+    vec4 b = uGlowBox[i];
+    vec3 q = vec3(clamp(p.x, b.x, b.z), clamp(p.y, -0.8, 2.2), clamp(p.z, b.y, b.w)) - p;
+    if (dot(q, q) < dot(near, near)) { near = q; }
+  }
+  return (viewMatrix * vec4(near, 0.0)).xyz;
 }
 ${SHELTER_GLSL}
 float pxH (vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -563,7 +588,7 @@ export function buildPrecip (seed: number): Precip {
   const bQ = new InstancedBufferAttribute(new Float32Array(NBIT * 4), 4).setUsage(DynamicDrawUsage)
   bitGeo.setAttribute('aP', bP); bitGeo.setAttribute('aQ', bQ)
   bitGeo.instanceCount = 0
-  const bitU = { uScale: { value: 600 }, uGlow: { value: GLOW }, uGlowBox: { value: GLOW_BOX } }
+  const bitU = { uScale: { value: 600 }, uGlow: { value: GLOW } }
   const bitMat = keep(new MeshStandardMaterial({ color: 0xa9b1ba, roughness: 1, metalness: 0, transparent: true, depthWrite: false, side: DoubleSide }))
   bitMat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, bitU)

@@ -1170,7 +1170,7 @@ const PAL: Record<Season, Record<Kind, [string, string]>> = {
   summer: {
     sugi: ['#2c4230', '#385036'], hinoki: ['#3a5838', '#466442'], konara: ['#4a6a2e', '#5a7636'], kaede: ['#4c6e30', '#5a7a38'], sakura: ['#466230', '#526e38'],
     akamatsu: ['#3c5634', '#486038'], take: ['#6a8c3a', '#7a9642'], shrub: ['#3a5630', '#466236'], kuzu: ['#46622e', '#526c34'], sasa: ['#4e6c34', '#5c783a'],
-    shida: ['#4c6e30', '#5a7a36'], kusa: ['#5a7a36', '#7a8c48'], ho: ['#5a7a36', '#7a8c48'], clover: ['#4c6e32', '#587a38'], ine: ['#4c7c2e', '#5c8836'], ochiba: ['#6a5a3a', '#5a4c34'],
+    shida: ['#4c6e30', '#5a7a36'], kusa: ['#5a7a36', '#7a8c48'], ho: ['#5a7a36', '#7a8c48'], clover: ['#4c6e32', '#587a38'], ine: ['#2c5636', '#3a663e'], ochiba: ['#6a5a3a', '#5a4c34'],
     yomogi: ['#56704a', '#788a62'], susuki: ['#5a7438', '#6e8044'], hasa: ['#a89a6a', '#98885a']
   },
   autumn: {

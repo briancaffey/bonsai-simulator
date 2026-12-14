@@ -151,23 +151,25 @@ As `docs/HOUSE.md`: entrance hall, second formal room, north corridor,
 altar room, store, bath and washroom, workroom, the veranda carried round,
 the roof an L with a lean-to. One room per agent, the plan first.
 
-### 6. Water and koi, second round
+### 6. Water and koi: what is left
 
-The pond has landed (`pond.ts`, `koi.ts`): a planar mirror at half size,
-depth shaded in the bed, a wave simulation that carries rings, koi with
-moods that glide. Still to do: from the veranda the water is a dark olive
-pit with a hard line across it and no sky in it; the koi are saturated
-like toys and their fins opaque; a rise leaves hardly a ring; the mirror
-tints the maple. The veranda view is at 1.55 million triangles.
+The pond has had three rounds (`pond.ts`, `pondWater.ts`, `koi.ts`): a
+planar mirror with coarse stand-ins, a wave simulation, clear water over
+a gravel and silt bed, a waterline and bank lip, refraction, caustics,
+the lantern and lit screens in the water at night, koi with moods and
+translucent fins. Left: the far water's sky sheen is weak at noon; the
+caustic net is bold and can read as a pattern; bed pebbles are flat
+close up; no petals on the water; `pond.ts` still holds planting that
+the garden's `westPlanting.ts` replaces.
 
-### 7. Snow and rain, second round
+### 7. Snow and rain: what is left
 
-The snow has landed (`precip.ts`, `flakes.ts`, `treeSnow.ts`, `snowNets.ts`):
-flakes in layers of depth, and on a tree snow that lands, builds, bridges
-and lets go. Still to do: rain cannot be seen; snow in the pot piles into
-a pillow over the rim; heavy masses are too round; flakes against lit
-screens are dark; the general snow's edge at walls and eaves. Snow on the
-Pine wants re-shooting when this is right.
+Two rounds (`precip.ts`, `flakes.ts`, `treeSnow.ts`, `snowNets.ts`): flakes
+in layers of depth, snow that lands, builds, bridges and lets go, rain in
+three layers with splashes and eave drips, flakes lit by the screens at
+night. Left: the pot rim's snow cap beads; pads a little cushion-like;
+the eave drips' position is a fixed number that the new roof may have
+moved; splashes only on walkable floors; the far rain veil is light.
 
 ### 8. Trees and plants
 

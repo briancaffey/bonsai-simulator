@@ -144,7 +144,7 @@ export interface Room {
   /** Hang a picture in the frame on the back wall, or take it down. */
   setWallPhoto (picture: Texture | null): void
   setBasketGlow (on: boolean): void
-  setSeason (season: Season): void
+  setSeason (season: Season, day?: number): void
   /** Rain falling in the garden, 0..1. */
   setRain (rain: number): void
   /** A tree is shown in the alcove: the flowers make way for it, so one thing is shown with the scroll. */
@@ -1257,8 +1257,8 @@ export function buildRoom (seed: number, wind: Wind): Room {
     },
     setBasketGlow (on: boolean) { glow.opacity = on ? 0.8 : 0 },
     setRain (rain: number) { garden.setRain(rain) },
-    setSeason (season: Season) {
-      garden.setSeason(season)
+    setSeason (season: Season, day?: number) {
+      garden.setSeason(season, day)
       // What stands in the alcove vase follows the year.
       dress(season)
     },

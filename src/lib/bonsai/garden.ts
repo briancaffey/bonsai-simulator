@@ -15,14 +15,19 @@ import type { Season } from './species'
 import { weathered, addRainWater, OUTSIDE } from './precip'
 import { surface } from './surfaces'
 import { TileField, ShadowShell, layCoping, tileMaterial, woodMaterial, roofEye, type CopingEnd } from './roofs'
-import { skyTexture, mossSurface, gritSurface, stoneSurface, bambooSurface, bambooLeafTexture, hedgeSurface, dropTexture, type Surface } from './textures'
+import { skyTexture, mossSurface, stoneSurface, bambooSurface, bambooLeafTexture, dropTexture, type Surface } from './textures'
+import { coverMaterial, coverSheet, setStones, setSlabs, blockGeo, BLOCK, contactShade, stoneMaterial, ownShadow, cullable, type StoneAt } from './groundCover'
+import { buildPlanting, plantLit, CELL, SEASON_BIT, type ShrubAt, type ClumpAt, type CardAt } from './gardenPlants'
+import { mountWest, type WestPlanting } from './westPlanting'
+import { Inst, instanced } from './variationRuns'
 
 export interface Garden {
   group: Group
   /** The plot wall round the west garden: it belongs to the west, and is shown with it. */
   westWall: Group
   setSun (v: number): void
-  setSeason (season: Season): void
+  /** The season, and the day of the year (0 to 119) when known: the flowers keep their weeks. */
+  setSeason (season: Season, day?: number): void
   /** Rain falling, 0..1: the petals and leaves in the air stop, and so do the fireflies. */
   setRain (rain: number): void
   /** Advance what moves. Returns true on the frame the deer scarer knocks. */
@@ -47,20 +52,26 @@ const Z1 = 8.2
 const HOUSE_X = E + 1.9
 /** The bamboo stands on a bank the wall holds back. */
 const BANK = GY + 0.9
-/** Rake lines are this far apart. */
-const RAKE = 0.13
+/** Rake lines are this far apart: five centimetres, as the raked sand on the shelf is baked. */
+const RAKE = 0.125
 
 const LANTERN = { x: E - 3.3, z: -1.9 }
 const BASIN = { x: E - 2.5, z: 0.9 }
 const SCARER = { x: E - 1.75, z: 2.0 }
-/** Boulders: x, z, size, height as a share of size. */
-const ROCKS: ReadonlyArray<readonly [number, number, number, number]> = [
-  [E - 4.7, -4.4, 1.05, 0.8], [E - 5.5, -3.45, 0.6, 0.6], [E - 3.85, -5.1, 0.6, 0.38],
-  [E - 4.0, 3.0, 0.8, 0.7], [E - 4.85, 3.75, 0.45, 0.5], [E - 5.3, 6.4, 0.7, 0.62]
+/**
+ * Stones, set in odd-numbered groups, each with a third of it in the
+ * ground: x, z, size (its radius at the ground), height above the ground as
+ * a share of size, and its kind. One tall standing stone leads the main
+ * group, a low flat one closes it.
+ */
+const ROCKS: ReadonlyArray<readonly [number, number, number, number, 'standing' | 'boulder']> = [
+  [E - 4.85, -4.5, 0.55, 2.2, 'standing'], [E - 5.6, -3.5, 0.62, 0.75, 'boulder'], [E - 3.9, -5.15, 0.6, 0.42, 'boulder'],
+  [E - 4.0, 3.0, 0.78, 0.8, 'boulder'], [E - 4.85, 3.8, 0.45, 0.62, 'boulder'], [E - 3.35, 2.45, 0.36, 0.42, 'boulder'],
+  [E - 5.3, 6.4, 0.62, 1.25, 'standing'], [E - 5.95, 5.65, 0.38, 0.5, 'boulder'], [E - 4.4, 7.05, 0.32, 0.36, 'boulder']
 ]
 /** Clipped azaleas: x, z, size. */
 const SHRUBS: ReadonlyArray<readonly [number, number, number]> = [
-  [E - 3.75, -3.3, 0.85], [E - 5.2, -5.4, 0.95], [E - 4.65, 1.95, 1.0], [E - 5.4, 2.9, 0.8], [E - 3.1, 3.95, 0.7], [E - 4.5, 5.9, 0.8], [E - 2.5, -7.3, 1.1]
+  [E - 3.75, -3.3, 0.85], [E - 5.2, -5.55, 0.95], [E - 4.65, 1.95, 1.0], [E - 5.45, 2.85, 0.8], [E - 3.1, 3.95, 0.7], [E - 4.45, 5.85, 0.8], [E - 2.5, -7.3, 1.1]
 ]
 /** Moss islands, as overlapping discs: x, z, radius. The gravel is raked in rings round them. */
 const MOSS: ReadonlyArray<readonly [number, number, number]> = [
@@ -70,11 +81,34 @@ const MOSS: ReadonlyArray<readonly [number, number, number]> = [
   [E - 5.3, 6.3, 1.1], [E - 4.5, 5.9, 0.9],
   [E - 2.5, -7.3, 1.2], [E - 3.4, -7.7, 0.8]
 ]
-/** Stepping stones from the veranda toward the wall: x, z, size. */
-const STEPS: ReadonlyArray<readonly [number, number, number]> = [0, 1, 2, 3, 4, 5].map(i =>
-  [E - 1.35 - i * 0.87, -0.9 + Math.sin(i * 1.1) * 0.55 - i * 0.12, 0.4 + 0.04 * ((i * 7) % 3)] as const)
+/**
+ * Stepping stones from the veranda toward the wall: x, z, size (radius). A
+ * stride apart (45 to 50 cm, centre to centre), each a little to one side
+ * of the last, as feet fall, the line itself bending round the lantern.
+ */
+const STEPS: ReadonlyArray<readonly [number, number, number]> = [
+  [E - 1.5, -0.72, 0.5], [E - 2.66, -1.12, 0.44], [E - 3.78, -0.7, 0.48], [E - 4.92, -1.1, 0.42], [E - 6.02, -0.62, 0.46]
+]
 /** The stone one steps down onto from the veranda. */
 const SHOE = { x: E - 0.52, z: -0.8 }
+
+/** A soft minimum, for joining discs into one shape. */
+const smin = (a: number, b: number, k: number) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k / 4 }
+/** How far outside the moss islands a point is (negative inside): the same union the ground's shader draws. */
+function island (x: number, z: number): number {
+  let d = 9
+  for (const [mx, mz, r] of MOSS) { d = smin(d, Math.hypot(x - mx, z - mz) - r, 0.35) }
+  return d
+}
+/** The dry garden's ground: the gravel level, the islands rising a little at their edge and swelling to a hand's height inside. */
+function dryGround (x: number, z: number): number {
+  const d = island(x, z)
+  let h = 0.03 * smooth(0.03, -0.07, d) + 0.085 * smooth(-0.05, -1.3, d)
+  // Mounded a little more at the feet of stones and shrubs, as earth is drawn up round what is set.
+  for (const [rx, rz, s] of ROCKS) { h += 0.06 * smooth(s * 1.6, s * 0.7, Math.hypot(x - rx, z - rz)) * smooth(0.1, -0.2, d) }
+  for (const [sx, sz, s] of SHRUBS) { h += 0.05 * smooth(s * 1.1, s * 0.3, Math.hypot(x - sx, z - sz)) * smooth(0.1, -0.2, d) }
+  return GY + 0.012 + h
+}
 
 /**
  * Where a visitor on foot may go: from `wallX` (the foot of the retaining
@@ -276,9 +310,8 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
   }
   const grey = (lo: number, hi: number, warm = 0) => { const v = rand(r, lo, hi); return col.setRGB(v + warm, v + warm * 0.5, v) }
 
-  const moss = mossSurface(seed + 1); const grit = gritSurface(seed + 2); const stone = stoneSurface(seed + 3); const cane = bambooSurface(seed + 4)
-  const hedge = hedgeSurface(seed + 8)
-  for (const x of [moss, grit, stone, cane, hedge]) { keep(x.map); keep(x.normalMap) }
+  const moss = mossSurface(seed + 1); const stone = stoneSurface(seed + 3); const cane = bambooSurface(seed + 4)
+  for (const x of [moss, stone, cane]) { keep(x.map); keep(x.normalMap) }
 
   // ------------------------------------------------------------ far distance
   // A painted backdrop and bare ground, until the valley itself has been
@@ -296,153 +329,165 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
     m.userData.far = true
   }
 
-  // The dry garden. The grit is a texture; the rake lines are drawn in the
-  // shader, in rings round every stone and island and straight elsewhere,
-  // so they stay crisp from the veranda and from a hand's breadth away.
-  const rocks: Vector4[] = []
-  for (const [x, z, rad] of MOSS) { rocks.push(new Vector4(x + DX, z, rad, RAKE * 4)) }
-  for (const [x, z, size] of STEPS) { rocks.push(new Vector4(x + DX, z, size * 0.98, RAKE * 1.25)) }
-  rocks.push(new Vector4(SHOE.x + DX, SHOE.z, 0.62, RAKE * 1.25))
-  const nRocks = rocks.length
-  const gravelMat = std(grit, [8, 17], 0.12, { color: '#cfc9b8' })
-  gravelMat.normalScale.set(0.8, 0.8)
-  gravelMat.onBeforeCompile = (shader) => {
-    shader.uniforms.uRock = { value: rocks }
-    shader.uniforms.uWall = { value: new Vector3(WALL_X + DX, Z0, Z1) }
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWp;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;')
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', [
-        '#include <common>',
-        `uniform vec4 uRock[${nRocks}];`,
-        'uniform vec3 uWall;',
-        'varying vec3 vWp;',
-        // Height of the raked surface (0..1), its slope, and the distance to the nearest stone.
-        'vec4 rake(vec2 pt) {',
-        '  float best = 1.0; float ring = 0.0; float nd = 9.0; vec2 dir = vec2(1.0, 0.0);',
-        `  for (int i = 0; i < ${nRocks}; i++) {`,
-        '    vec4 o = uRock[i]; vec2 v = pt - o.xy; float l = length(v); float d = l - o.z;',
-        '    nd = min(nd, d);',
-        '    float m = d / o.w;',
-        '    if (m < best) { best = m; ring = d; dir = v / max(l, 0.0001); }',
-        '  }',
-        `  float k = 6.2832 / ${RAKE.toFixed(3)};`,
-        '  float ph = (pt.x + 0.035 * sin(pt.y * 1.9 + 1.3 * sin(pt.x * 0.7))) * k;',
-        '  if (best < 1.0) { ph = ring * k; } else { dir = vec2(1.0, 0.0); }',
-        '  return vec4(0.5 - 0.5 * cos(ph), sin(ph) * dir, nd);',
-        '}'
-      ].join('\n'))
-      .replace('#include <map_fragment>', [
-        '#include <map_fragment>',
-        'vec4 rk = rake(vWp.xz);',
-        // Far off the lines are finer than a pixel: let them fade rather than shimmer.
-        'float rfade = 1.0 - smoothstep(0.035, 0.12, fwidth(vWp.x) + fwidth(vWp.z));',
-        'float rshade = mix(0.94, 0.7 + 0.44 * rk.x, rfade);',
-        // Shade where the gravel meets a stone, and along the foot of the walls.
-        'rshade *= mix(0.6, 1.0, smoothstep(-0.03, 0.13, rk.w));',
-        'rshade *= mix(0.66, 1.0, smoothstep(0.1, 1.5, min(vWp.x - uWall.x, min(vWp.z - uWall.y, uWall.z - vWp.z) * 2.0)));',
-        'diffuseColor.rgb *= rshade;'
-      ].join('\n'))
-      .replace('#include <normal_fragment_maps>', [
-        '#include <normal_fragment_maps>',
-        'normal = normalize(normal - rfade * 0.9 * (viewMatrix * vec4(rk.y, 0.0, rk.z, 0.0)).xyz);'
-      ].join('\n'))
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= rshade;')
+  // The dry garden: one sheet of ground (groundCover.ts), islands of moss
+  // rising a little from raked sand, the rake in rings round every stone and
+  // island and straight elsewhere; along the drip line under the eaves a
+  // strip of dark river gravel behind a kerb of stones.
+  const ringed = [
+    ...STEPS.map(([x, z, s]) => new Vector4(x + DX, z, s * 0.98, RAKE * 1.5)),
+    new Vector4(SHOE.x + DX, SHOE.z, 0.62, RAKE * 1.5),
+    ...ROCKS.map(([x, z, s]) => new Vector4(x + DX, z, s * 0.95, RAKE * 3.5))
+  ]
+  const groundMat = keep(coverMaterial({
+    layers: ['mossCushion', 'mossCarpet', 'gravel', 'rakedSand'], seed: seed + 11,
+    tint: ['#c4d0a4', '#ccd0a0', '#8a8680', '#f4f1ea'], bump: [1.4, 1.2, 1.2, 2.6], sheen: [0.5, 0.4, 0, 0], scale: [1, 1, 0.8, 1], contrast: [0.45, 0.55, 1, 1],
+    dry: { islands: MOSS.map(([x, z, r]) => new Vector4(x + DX, z, r, 0)), rocks: ringed, wall: new Vector3(WALL_X + DX, Z0, Z1), pitch: RAKE }
+  }))
+  groundMat.userData.ownWet = true
+  lit.push(groundMat)
+  /** How shaded a point is: by the back wall (south of it), the side walls, and the stones and shrubs. */
+  const dryShade = (x: number, z: number) => {
+    let s = Math.max(1 - smooth(0.4, 3.2, x - WALL_X), 0.6 * (1 - smooth(0.3, 1.8, Math.min(z - Z0, Z1 - z))))
+    for (const [rx, rz, rs] of ROCKS) { s = Math.max(s, 0.8 * (1 - smooth(rs * 0.8, rs * 2.2, Math.hypot(x - rx, z - rz)))) }
+    for (const [sx, sz, ss] of SHRUBS) { s = Math.max(s, 0.7 * (1 - smooth(ss * 0.6, ss * 1.7, Math.hypot(x - sx, z - sz)))) }
+    return s
   }
-  const bed = add(new PlaneGeometry(HOUSE_X - WALL_X, Z1 - Z0), gravelMat, (HOUSE_X + WALL_X) / 2, GY + 0.012, (Z0 + Z1) / 2)
-  bed.rotation.x = -Math.PI / 2
+  const groundGeo = keep(coverSheet({
+    x0: WALL_X - 0.06, x1: HOUSE_X, z0: Z0 - 0.06, z1: Z1 + 0.06, step: 0.2,
+    height: (x, z) => x > E - 0.47 ? GY + 0.02 : dryGround(x, z),
+    cover: (x, z, c) => {
+      if (x > E - 0.47) { c[2] = 1; return }
+      const k = Math.min(1, Math.max(0, 0.15 + dryShade(x, z) * 0.9 + 0.45 * noise3(x * 0.8, 1, z * 0.8, seed + 13)))
+      c[0] = k; c[1] = 1 - k
+    },
+    tint: (x, z, out) => {
+      // A little darker where something stands over the ground and keeps the sky off it.
+      let ao = 1
+      for (const [rx, rz, rs] of ROCKS) { ao = Math.min(ao, lerp(0.62, 1, smooth(rs * 0.9, rs * 1.5, Math.hypot(x - rx, z - rz)))) }
+      for (const [sx, sz, ss] of SHRUBS) { ao = Math.min(ao, lerp(0.55, 1, smooth(ss * 0.7, ss * 1.3, Math.hypot(x - sx, z - sz)))) }
+      const n = noise3(x * 0.45, 2, z * 0.45, seed + 14) * 0.06
+      out.setRGB(ao * (1 + n), ao * (1 + n * 0.6), ao * (1 - n * 0.4))
+    }
+  }))
+  const bed = add(groundGeo, groundMat, 0, 0, 0)
   bed.userData.info = 'karesansui'
+  bed.receiveShadow = true
 
-  // Under the eave, where the rain comes off the roof: a strip of dark river
-  // pebbles between the veranda and a line of kerb stones.
-  const drainMat = std(grit, [0.2, 7], 0.1, { color: '#74777a', roughness: 0.75 })
-  drainMat.normalScale.set(2.2, 2.2)
-  const drain = add(new PlaneGeometry(0.46, 15), drainMat, E - 0.23, GY + 0.03, 0)
-  drain.rotation.x = -Math.PI / 2
-  drain.userData.info = 'amaochi'
-
-  const stoneMat = std(stone, [1.5, 1.5], 0.1, { color: '#c9c9c0' })
-  const rockMat = std(stone, [2.2, 2.2], 0.1, { color: '#cfcdc4', vertexColors: true })
-  rockMat.normalScale.set(1.5, 1.5)
-  const pebbleGeo = keep(lump(2, 0.16, seed + 24))
-  const kerb = batch(pebbleGeo, stoneMat, 'amaochi')
-  for (let z = -7.4; z < 7.4;) {
-    const len = rand(r, 0.3, 0.52)
-    if (Math.abs(z + len / 2 - SHOE.z) > 0.75) { kerb.at(E - 0.5, GY + 0.02, z + len / 2, 0.075, 0.075, len * 0.52, rand(r, -0.05, 0.05), grey(0.72, 1)) }
-    z += len + 0.02
-  }
-  kerb.build()
-
-  // ------------------------------------------------------------ moss
-  const mossMat = std(moss, [4, 4], 0.1, { color: '#b4c898' })
-  mossMat.normalScale.set(1.8, 1.8)
-  const mounds = batch(keep(planar(lump(3, 0.07, seed + 23))), mossMat, 'moss')
-  /** How high the moss stands at the middle of each disc. */
-  const mossTop = (rad: number) => (0.2 + 0.12 * rad) * 0.5
-  const mossAt = (x: number, z: number) => {
-    let h = 0
-    for (const [mx, mz, rad] of MOSS) { h = Math.max(h, mossTop(rad) * Math.sqrt(Math.max(0, 1 - ((x - mx) ** 2 + (z - mz) ** 2) / (rad * rad)))) }
-    return h
-  }
-  for (const [x, z, rad] of MOSS) {
-    const h = mossTop(rad) * 2
-    mounds.at(x, GY + 0.012 - h * 0.5, z, rad / 0.866, h, rad / 0.866, rand(r, 0, TAU), col.setHSL(rand(r, 0.24, 0.3), rand(r, 0.25, 0.45), rand(r, 0.62, 0.8)))
-  }
-  mounds.build()
-
-  // ------------------------------------------------------------ stones
-  // Round river boulders, each sunk a third into the ground it stands on.
-  const rockGeo = keep(boulder(3, 0.15, seed + 21))
+  // The stones, from the shelf: river stone for the set stones, granite for the stepping stones and the kerb.
+  const setMat = keep(stoneMaterial('riverStone', 'set', GY, seed + 15, '#d2d0c8', 0.62))
+  const stepMat = keep(stoneMaterial('granite', 'slab', GY, seed + 16, '#b2b0a8', 0.6, 0.55))
+  for (const m of [setMat, stepMat]) { lit.push(m) }
   const stonesGroup = group('rock')
-  ROCKS.forEach(([x, z, size, tall], i) => {
-    const m = add(rockGeo, rockMat, x, GY + mossAt(x, z) * 0.6 + size * tall * 0.3, z, stonesGroup)
-    m.scale.set(size, size * tall, size * rand(r, 0.82, 1.08))
-    m.rotation.y = i * 2.1 + rand(r, 0, 1)
-  })
-
+  const at = (x: number, z: number) => dryGround(x, z) - 0.015
+  const sets: Record<'standing' | 'boulder', StoneAt[]> = { standing: [], boulder: [] }
+  ROCKS.forEach(([x, z, s, tall, kind], i) => { sets[kind].push({ x, y: at(x, z), z, r: s, h: s * tall, yaw: i * 2.1 + rand(r, 0, 1) }) })
+  // The basin's companions (one to stand on in front, one at each hand) and the stone the deer scarer knocks on.
+  sets.boulder.push(
+    { x: BASIN.x + 0.1, y: at(BASIN.x + 0.1, BASIN.z + 0.72), z: BASIN.z + 0.72, r: 0.3, h: 0.22, yaw: 1.3 },
+    { x: BASIN.x + 0.05, y: at(BASIN.x, BASIN.z - 0.7), z: BASIN.z - 0.7, r: 0.26, h: 0.24, yaw: 2.6 },
+    { x: SCARER.x - 0.34, y: at(SCARER.x - 0.34, SCARER.z), z: SCARER.z, r: 0.2, h: 0.18, yaw: 0.4 }
+  )
+  for (const kind of ['standing', 'boulder'] as const) {
+    for (const m of setStones(kind, seed + (kind === 'standing' ? 40 : 50), 2, 'near', sets[kind], setMat, 'rock', keep)) { stonesGroup.add(m) }
+  }
   const steps = group('tobiishi')
-  const stepGeos = [0, 1, 2].map(i => keep(boulder(3, 0.1, seed + 30 + i, 0.34)))
-  STEPS.forEach(([x, z, size], i) => {
-    const m = add(stepGeos[i % 3] as BufferGeometry, rockMat, x, GY + 0.085 - 0.31 * size * 0.55, z, steps)
-    m.scale.set(size, size * 0.55, size * rand(r, 0.8, 1.02))
-    m.rotation.y = rand(r, 0, TAU)
-  })
-  const shoe = add(stepGeos[1] as BufferGeometry, rockMat, SHOE.x, GY + 0.3 - 0.31 * 0.7, SHOE.z, steps)
-  shoe.scale.set(0.5, 0.7, 0.86)
+  // Flat slabs, their tops 3 to 6 cm above the sand.
+  const stepList: StoneAt[] = STEPS.map(([x, z, s], i) => ({ x, y: dryGround(x, z) - 0.01, z, r: s, h: rand(r, 0.085, 0.13), yaw: rand(r, 0, TAU) + i }))
+  stepList.push({ x: BASIN.x + 0.78, y: dryGround(BASIN.x + 0.78, BASIN.z - 0.1) - 0.01, z: BASIN.z - 0.1, r: 0.36, h: 0.12, yaw: 0.8 })
+  // The shoe stone: broad, standing a hand proud, under the veranda's edge.
+  stepList.push({ x: SHOE.x, y: GY, z: SHOE.z, r: 0.62, h: 0.3, yaw: 1.57 })
+  for (const m of setSlabs(seed + 60, 2, stepList, stepMat, 'tobiishi', keep)) { steps.add(m) }
+  // The kerb along the drip line: rounded river stones in a row, almost touching.
+  const kerbList: StoneAt[] = []
+  for (let z = -7.4; z < 7.4;) {
+    const len = rand(r, 0.2, 0.34)
+    if (Math.abs(z + len / 2 - SHOE.z) > 0.75) { kerbList.push({ x: E - 0.5 + rand(r, -0.02, 0.02), y: GY + 0.01, z: z + len / 2, r: len / 2, h: rand(r, 0.07, 0.11), yaw: Math.PI / 2 + rand(r, -0.3, 0.3) }) }
+    z += len + rand(r, 0.005, 0.03)
+  }
+  const kerb = setStones('river', seed + 70, 1, 'far', kerbList, setMat, 'amaochi', keep)
+  for (const m of kerb) { g.add(m) }
 
-  // ------------------------------------------------------------ azaleas
-  // Clipped into low mounds. In spring they flower.
-  const shrubMat = std(hedge, [4.5, 4.5], 0.08, { color: '#aebd9c' })
-  const shrubGeo = keep(planar(lump(3, 0.09, seed + 26)))
-  const shrubs = group('azalea')
-  const bloomPos: number[] = []; const bloomCol: number[] = []
-  for (const [x, z, size] of SHRUBS) {
-    const sx = size; const sy = size * 0.64; const sz = size * 0.9
-    const y = GY + mossAt(x, z) * 0.5 + size * 0.22
-    const m = add(shrubGeo, shrubMat, x, y, z, shrubs)
-    m.scale.set(sx, sy, sz)
-    m.rotation.y = rand(r, 0, TAU)
-    for (let i = 0; i < 90 * size; i++) {
-      const a = rand(r, 0, TAU); const up = Math.sqrt(rand(r, 0.05, 1)); const out = Math.sqrt(1 - up * up)
-      bloomPos.push(x + Math.cos(a) * out * sx * 1.02, y + up * sy * 1.02, z + Math.sin(a) * out * sz * 1.02)
-      col.setHSL(rand(r, 0.9, 0.96), rand(r, 0.6, 0.9), rand(r, 0.55, 0.78))
-      bloomCol.push(col.r, col.g, col.b)
+  // ------------------------------------------------------------ plants
+  // Clipped azaleas on the islands; ferns and mondo grass in the shade of the
+  // back wall and round the basin; seedlings where the footing meets the
+  // ground; and what the wind leaves: bamboo leaves in spring (bamboo sheds
+  // in spring), maple leaves blown over the wall in autumn, a few brown ones
+  // through the winter, gathered against the stones and the foot of the wall.
+  const flowersOf = ['#ee7aa4', '#e2506a', '#f6eef0', '#f08aa8', '#d84a5c', '#f4c4d4', '#ea6a90'].map(c => new Color(c))
+  const plantR = makeRng(seed + 80)
+  const ferns: ClumpAt[] = []; const mondo: ClumpAt[] = []; const cards: CardAt[] = []
+  const onGround = (x: number, z: number) => x > WALL_X + 0.15 && x < E - 0.6 && z > Z0 + 0.15 && z < Z1 - 0.15
+  for (let i = 0; i < 9; i++) {
+    const z = lerp(Z0 + 0.6, Z1 - 0.6, (i + rand(plantR, 0.1, 0.9)) / 9)
+    if (Math.abs(z - 1.5) < 2.2 && plantR() < 0.6) { continue }
+    ferns.push({ x: WALL_X + rand(plantR, 0.3, 0.6), y: GY + 0.01, z, s: rand(plantR, 0.5, 0.8) })
+  }
+  ferns.push({ x: BASIN.x - 0.95, y: at(BASIN.x - 0.95, BASIN.z + 0.4), z: BASIN.z + 0.4, s: 0.65 }, { x: BASIN.x - 0.7, y: at(BASIN.x - 0.7, BASIN.z - 0.55), z: BASIN.z - 0.55, s: 0.5 })
+  ferns.push({ x: E - 5.7, y: at(E - 5.7, -4.6), z: -4.6, s: 0.6 }, { x: E - 6.0, y: at(E - 6.0, 6.3), z: 6.3, s: 0.55 })
+  for (const [mx, mz, mr] of MOSS) {
+    // Tufts along the islands' edges where they face the house, as a gardener sets them.
+    const n = Math.round(mr * 2.2)
+    for (let k = 0; k < n; k++) {
+      const a = rand(plantR, -1.3, 1.3)
+      const x = mx + Math.cos(a) * mr * 0.82; const z = mz + Math.sin(a) * mr * 0.82
+      if (island(x, z) > -0.08 || !onGround(x, z) || plantR() < 0.35) { continue }
+      if (ROCKS.some(([rx, rz, rs]) => Math.hypot(x - rx, z - rz) < rs + 0.15) || SHRUBS.some(([sx, sz, ss]) => Math.hypot(x - sx, z - sz) < ss * 0.85)) { continue }
+      mondo.push({ x, y: dryGround(x, z) - 0.01, z, s: rand(plantR, 0.8, 1.2) })
     }
   }
-  const dot = keep(dropTexture())
-  const bloomGeo = keep(new BufferGeometry())
-  bloomGeo.setAttribute('position', new Float32BufferAttribute(bloomPos, 3))
-  bloomGeo.setAttribute('color', new Float32BufferAttribute(bloomCol, 3))
-  const bloomMat = keep(new PointsMaterial({ map: dot, size: 0.085, vertexColors: true, transparent: true, alphaTest: 0.3, depthWrite: false }))
-  const blooms = new Points(bloomGeo, bloomMat)
-  blooms.frustumCulled = false
-  blooms.userData.info = 'azalea'
-  g.add(blooms)
+  for (let k = 0; k < 7; k++) { const a = k / 7 * TAU + 0.4; const x = BASIN.x + Math.cos(a) * 0.82; const z = BASIN.z + Math.sin(a) * 0.82; if (Math.cos(a) < 0.3) { mondo.push({ x, y: at(x, z), z, s: rand(plantR, 0.8, 1.1) }) } }
+  const seedling = (x: number, z: number, s: number) => cards.push({ x, y: dryGround(x, z) + 0.01, z, s, yaw: rand(plantR, 0, TAU), tilt: rand(plantR, -0.15, 0.15), cell: CELL.rosette, seasons: 7, color: new Color().setHSL(rand(plantR, 0.2, 0.27), rand(plantR, 0.35, 0.55), rand(plantR, 0.22, 0.32)) })
+  for (let i = 0; i < 14; i++) { seedling(WALL_X + rand(plantR, 0.12, 0.22), rand(plantR, Z0 + 0.3, Z1 - 0.3), rand(plantR, 0.08, 0.16)) }
+  for (const [rx, rz, rs] of ROCKS) { if (plantR() < 0.6) { const a = rand(plantR, 0, TAU); seedling(rx + Math.cos(a) * rs * 1.02, rz + Math.sin(a) * rs * 1.02, rand(plantR, 0.07, 0.12)) } }
+  /** Litter, gathered: most against the lee (south-east) side of stones and the foot of the back wall, a little loose. */
+  const litter = (cell: number, seasons: number, n: number, col: () => Color, size: [number, number]) => {
+    for (let i = 0; i < n; i++) {
+      let x: number; let z: number
+      const u = plantR()
+      if (u < 0.45) {
+        const [rx, rz, rs] = ROCKS[Math.floor(plantR() * ROCKS.length)] as typeof ROCKS[number]
+        const a = Math.PI * 1.25 + rand(plantR, -1.1, 1.1); const d = rs * rand(plantR, 0.95, 1.4)
+        x = rx + Math.cos(a) * d; z = rz + Math.sin(a) * d
+      } else if (u < 0.8) {
+        x = WALL_X + 0.12 + Math.pow(plantR(), 2) * 0.8; z = rand(plantR, Z0 + 0.2, Z1 - 0.2)
+      } else {
+        x = rand(plantR, WALL_X + 0.3, E - 0.6); z = rand(plantR, Z0 + 0.3, Z1 - 0.3)
+      }
+      if (!onGround(x, z) && x > WALL_X + 0.1) { continue }
+      cards.push({ x, y: dryGround(x, z) + 0.006 + i * 0.00002, z, s: rand(plantR, size[0], size[1]), yaw: rand(plantR, 0, TAU), tilt: rand(plantR, -0.3, 0.3), cell, seasons, color: col() })
+    }
+  }
+  litter(CELL.broad, SEASON_BIT.spring, 70, () => new Color().setHSL(rand(plantR, 0.1, 0.14), rand(plantR, 0.45, 0.65), rand(plantR, 0.45, 0.6)), [0.16, 0.24])
+  litter(CELL.maple, SEASON_BIT.autumn, 60, () => new Color().setHSL(rand(plantR, 0.0, 0.08), rand(plantR, 0.6, 0.85), rand(plantR, 0.32, 0.48)), [0.12, 0.16])
+  litter(CELL.maple, SEASON_BIT.winter, 30, () => new Color().setHSL(rand(plantR, 0.05, 0.09), rand(plantR, 0.3, 0.45), rand(plantR, 0.22, 0.32)), [0.11, 0.15])
+  litter(CELL.twigs, 15, 18, () => new Color().setHSL(0.08, 0.25, rand(plantR, 0.25, 0.38)), [0.14, 0.22])
+  const shrubList: ShrubAt[] = SHRUBS.map(([x, z, size], i) => ({ x, y: dryGround(x, z) - 0.05, z, size, yaw: rand(plantR, 0, TAU), flower: flowersOf[i % flowersOf.length] as Color }))
+  // Spent flowers dropped round each azalea in spring.
+  for (const s of shrubList) {
+    for (let i = 0; i < 10; i++) {
+      const a = rand(plantR, 0, TAU); const d = s.size * rand(plantR, 0.95, 1.25)
+      const x = s.x + Math.cos(a) * d; const z = s.z + Math.sin(a) * d
+      cards.push({ x, y: dryGround(x, z) + 0.008, z, s: rand(plantR, 0.1, 0.15), yaw: rand(plantR, 0, TAU), tilt: rand(plantR, -0.2, 0.2), cell: CELL.petals, seasons: SEASON_BIT.spring, color: s.flower.clone().multiplyScalar(0.85) })
+    }
+  }
+  const planting = buildPlanting(keep, wind, seed + 90, { shrubs: shrubList, ferns, mondo, cards })
+  const plantGroup = group('azalea')
+  for (const m of planting.meshes) { plantGroup.add(m) }
+  for (const m of plantLit(planting)) { m.userData.ownWet = true; lit.push(m) }
+
+  // Each thing sits in the ground: a soft dark ring at its foot.
+  const shadeAt: Array<[number, number, number, number]> = [
+    ...ROCKS.map(([x, z, s]) => [x, at(x, z), z, s * 1.25] as [number, number, number, number]),
+    ...stepList.map(s => [s.x, at(s.x, s.z), s.z, s.r * 1.2] as [number, number, number, number]),
+    ...SHRUBS.map(([x, z, s]) => [x, dryGround(x, z), z, s * 1.15] as [number, number, number, number]),
+    [LANTERN.x, at(LANTERN.x, LANTERN.z), LANTERN.z, 0.75], [BASIN.x, at(BASIN.x, BASIN.z), BASIN.z, 0.8]
+  ]
+  const shade = contactShade(shadeAt, keep)
+  g.add(shade)
 
   // ------------------------------------------------------------ stone lantern
   // A Kasuga lantern: base, shaft with its belt, platform, fire box, roof and jewel.
-  const toro = group('toro', LANTERN.x, GY + mossAt(LANTERN.x, LANTERN.z) * 0.7, LANTERN.z)
+  const toro = group('toro', LANTERN.x, at(LANTERN.x, LANTERN.z) - 0.03, LANTERN.z)
   toro.rotation.y = 0.3
   const lanternMat = std(stone, [1.2, 1.2], 0.1, { color: '#c6c5bb' })
   lanternMat.normalScale.set(1.4, 1.4)
@@ -497,7 +542,7 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
 
   // ------------------------------------------------------------ water basin
   // A boulder hollowed out for water, fed by a bamboo spout, with a ladle laid across it.
-  const tsukubai = group('tsukubai', BASIN.x, GY + mossAt(BASIN.x, BASIN.z) * 0.5, BASIN.z)
+  const tsukubai = group('tsukubai', BASIN.x, at(BASIN.x, BASIN.z) - 0.04, BASIN.z)
   const basinGeo = new LatheGeometry([[0, 0], [0.4, 0], [0.52, 0.1], [0.57, 0.28], [0.54, 0.44], [0.48, 0.5], [0.42, 0.5], [0.385, 0.455], [0.35, 0.33], [0.2, 0.25], [0, 0.24]].map(([x, y]) => new Vector2(x, y)), 36)
   const bp = basinGeo.getAttribute('position')
   for (let i = 0; i < bp.count; i++) {
@@ -524,17 +569,11 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
   for (const x of [0.1, 0.24]) { const rest = pipe(1.1, 0.013); rest.rotation.x = Math.PI / 2; rest.position.set(x, 0.512, 0); tsukubai.add(rest) }
   const handle = pipe(0.62, 0.011); handle.rotation.set(0, 0, Math.PI / 2); handle.position.set(0.02, 0.536, -0.22); tsukubai.add(handle)
   const cup = pipe(0.1, 0.055, 0); cup.position.set(0.33, 0.56, -0.22); tsukubai.add(cup)
-  // Its companion stones: one to stand on in front, one at each hand.
-  for (const [x, z, size, tall] of [[0.78, -0.1, 0.36, 0.3], [0.1, 0.72, 0.3, 0.6], [0.05, -0.7, 0.26, 0.75]] as const) {
-    const m = add(tall < 0.4 ? stepGeos[2] as BufferGeometry : rockGeo, rockMat, x, tall < 0.4 ? 0.02 : size * tall * 0.3, z, tsukubai)
-    m.scale.set(size, size * (tall < 0.4 ? 0.5 : tall), size * 0.85)
-    m.rotation.y = rand(r, 0, TAU)
-  }
 
   // ------------------------------------------------------------ deer scarer
   // Shishi-odoshi: a length of bamboo on a pivot fills from the spout, tips,
   // empties, and knocks on a stone as it swings back.
-  const scarer = group('shishiodoshi', SCARER.x, GY + mossAt(SCARER.x, SCARER.z) * 0.5, SCARER.z)
+  const scarer = group('shishiodoshi', SCARER.x, at(SCARER.x, SCARER.z) - 0.02, SCARER.z)
   for (const dz of [-0.1, 0.1]) { const m = pipe(0.66, 0.032); m.position.set(0, 0.3, dz); scarer.add(m) }
   const axle = pipe(0.3, 0.012); axle.rotation.x = Math.PI / 2; axle.position.y = 0.5; scarer.add(axle)
   const arm = new Group()
@@ -544,8 +583,6 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
   tube.position.x = 0.14
   arm.add(tube)
   scarer.add(arm)
-  const knock = add(rockGeo, rockMat, -0.34, 0.16, 0, scarer)
-  knock.scale.set(0.2, 0.2, 0.24)
   const feedPost = pipe(1.08, 0.045); feedPost.position.set(0.78, 0.52, 0); scarer.add(feedPost)
   const feed = pipe(0.5, 0.024, 0.9); feed.rotation.z = Math.PI / 2 + 0.22; feed.position.set(0.72, 0.93, 0); scarer.add(feed)
   const tie2 = cord(0.045); tie2.position.set(0.78, 0.98, 0); tie2.rotation.x = Math.PI / 2; scarer.add(tie2)
@@ -553,8 +590,8 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
   let knocked = false
 
   // ------------------------------------------------------------ the wall
-  // A tsuiji-bei: rammed earth plastered ochre, on a footing of fieldstones,
-  // between timber posts, under a coping of grey tiles.
+  // A tsuiji-bei: rammed earth plastered ochre, on a footing of split stones
+  // laid in two courses, between timber posts, under a coping of grey tiles.
   const wall = group('gardenwall')
   // The plaster from the shelf of surfaces: earth and straw at its real scale (UVs in world units below),
   // splashed and damp above the footing, streaked from the coping, wet with the rain.
@@ -565,10 +602,17 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
   const timber = std(stone, [1, 3], 0.05, { color: '#8a684a', roughness: 0.85 })
   // The coping's tiles and its timbers are roofs.ts's: laid course by course, drawn by distance.
   const copeTile = keep(tileMaterial()); const copeWood = keep(woodMaterial())
-  const footing = std(stone, [4, 1], 0.05, { color: '#6f6c62' })
+  // The bed the footing's stones are laid in: lime mortar and small stones packed between them, grey-brown.
+  const footing = std(stone, [4, 1], 0.05, { color: '#b0a690', roughness: 0.95 })
+  // The footing's stones: granite split into blocks, fitted (groundCover.ts), splashed from the ground, mossy low down.
+  const footMat = keep(stoneMaterial('granite', 'footing', GY, seed + 17, '#b8b4a8', 0.7, 0.45))
+  lit.push(footMat)
+  const footGeos = [0, 1].map(v => keep(blockGeo(seed + 18 + v * 7)))
+  const BACK = new Matrix4().makeTranslation(-0.52, 0, 0).multiply(new Matrix4().makeRotationY(Math.PI))
+  const fr = makeRng(seed + 19)
   const postGeo = keep(new BoxGeometry(0.1, 2.0, 0.22))
   const wallBatches = () => ({
-    fieldstones: batch(pebbleGeo, stoneMat, 'gardenwall'),
+    fieldstones: footGeos.map(() => new Inst()),
     posts: batch(postGeo, timber, 'gardenwall')
   })
   let wb = wallBatches()
@@ -602,7 +646,7 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
       if (basis) { m.multiply(basis) }
       return m.premultiply(part.matrix)
     }
-    add(new BoxGeometry(0.64, FOOT, L), footing, -0.25, FOOT / 2, L / 2, part)
+    add(new BoxGeometry(0.54, FOOT, L), footing, -0.26, FOOT / 2, L / 2, part)
     const face = add(new PlaneGeometry(L, PLATE - FOOT + 0.1), plasterMat, 0, (PLATE + FOOT) / 2, L / 2, part)
     face.rotation.y = Math.PI / 2
     const fu = face.geometry.getAttribute('uv')
@@ -615,22 +659,54 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
     add(new BoxGeometry(0.72, 0.15, L), timber, -0.25, PLATE + 0.075, L / 2, part)
     const nPost = Math.max(2, Math.round(L / 3.4))
     for (let i = 0; i <= nPost; i++) { posts.put(local(0.012, FOOT + 1.0, i * L / nPost, 1, 1, 1), grey(0.8, 1)) }
-    // Fieldstones in two courses, the upper breaking joint with the lower.
-    for (let lz = 0; lz < L;) {
-      const w = rand(r, 0.26, 0.62)
-      fieldstones.put(local(0.05, 0.17, lz + w / 2, 0.11, rand(r, 0.17, 0.21), w * 0.55), grey(0.7, 1.15, rand(r, 0, 0.1)))
-      lz += w
+    // The footing: split stones in two courses, fitted, the upper breaking joint with the lower, its top
+    // level under the sill; small stones packed into the wider joints. A wall seen from both sides has it on both.
+    const sides = back ? [part.matrix.clone(), part.matrix.clone().multiply(BACK).multiply(new Matrix4().makeTranslation(0, 0, -L))] : [part.matrix.clone()]
+    const m = new Matrix4(); const q = new Quaternion(); const e = new Euler(); const p3 = new Vector3(); const s3 = new Vector3()
+    for (const M of sides) {
+      const lay = (z: number, y: number, len: number, h: number, small = false) => {
+        const v = Math.floor(fr() * footGeos.length)
+        const inst = fieldstones[v] as Inst
+        const d = small ? 0.08 : rand(fr, 0.15, 0.21)
+        m.compose(p3.set(0.08 - d + rand(fr, -0.012, 0.012), y + h / 2, z + len / 2), q.setFromEuler(e.set(rand(fr, -0.05, 0.05), rand(fr, -0.05, 0.05), rand(fr, -0.04, 0.04))), s3.set(d / BLOCK.x, h / 2 / BLOCK.y, len / 2 / BLOCK.z))
+        const k = inst.putMatrix(m.premultiply(M))
+        const tone = rand(fr, 0.82, 1.08)
+        inst.color(k, new Color(tone, tone * rand(fr, 0.97, 1.01), tone * rand(fr, 0.93, 0.99)))
+        inst.vary(k, fr() * 9, fr() * 9, rand(fr, -0.06, 0.06), rand(fr, 0.6, 1))
+        inst.weather(k, rand(fr, -0.1, 0.1), rand(fr, -0.1, 0.25), 0, 0)
+      }
+      // The lower course from just below the ground, the upper up to the sill; joints a finger wide.
+      const h0 = rand(fr, 0.27, 0.32)
+      for (const [y, h, off] of [[-0.04, h0 + 0.04, 0], [h0 + 0.012, FOOT - h0 - 0.012, 0.22]] as const) {
+        for (let z = -off; z < L;) {
+          const len = Math.min(rand(fr, 1.3, 2.4) * h, L - z + 0.05)
+          const hh = h * rand(fr, 0.93, 1.0)
+          if (len > 0.06) { lay(Math.max(z, 0), y, len - (z < 0 ? -z : 0) - 0.018, hh) }
+          // A small stone packed into every third joint or so.
+          if (fr() < 0.35 && z + len < L - 0.1) { lay(z + len - 0.05, y + hh * rand(fr, 0.25, 0.55), 0.09, 0.08, true) }
+          z += len
+        }
+      }
     }
-    for (let lz = -0.15; lz < L;) {
-      const w = rand(r, 0.2, 0.5)
-      fieldstones.put(local(0.04, 0.43, lz + w / 2, 0.1, rand(r, 0.11, 0.16), w * 0.55), grey(0.7, 1.15, rand(r, 0, 0.1)))
-      lz += w
-    }
+  }
+  /** Build a wall group's batches, and its footing stones, one draw per shape. */
+  const buildWall = (to: Group) => {
+    const { fieldstones, ...rest } = wb
+    for (const b of Object.values(rest)) { b.build(to) }
+    fieldstones.forEach((inst, v) => {
+      if (!inst.count) { return }
+      const im = keep(instanced(footGeos[v] as BufferGeometry, footMat, inst, { weather: true, vary: true, shape: false }))
+      keep(im.geometry)
+      im.frustumCulled = false
+      im.userData.info = 'gardenwall'
+      cullable(im)
+      to.add(im)
+    })
   }
   run(WALL_X, Z0 - 0.9, 0, Z1 - Z0 + 1.8)
   run(HOUSE_X + 0.1, Z0, -Math.PI / 2, HOUSE_X - WALL_X + 0.4)
   run(WALL_X - 0.3, Z1, Math.PI / 2, HOUSE_X - WALL_X + 0.4, true)
-  for (const b of Object.values(wb)) { b.build() }
+  buildWall(wall)
   // The coping: along the house's plot wall, round the back, and back to the house; the north side dies into the back wall's.
   cope([line(HOUSE_X + 0.1, Z0, -Math.PI / 2, 0), line(WALL_X, Z0 - 0.9, 0, 0.9 - 0.25), line(WALL_X, Z0 - 0.9, 0, Z1 - Z0 + 1.8)], ['stop', 'stop'], 401, wall)
   cope([line(WALL_X - 0.3, Z1, Math.PI / 2, 0.3 - 0.25), line(WALL_X - 0.3, Z1, Math.PI / 2, HOUSE_X - WALL_X + 0.4)], ['stop', 'free'], 421, wall)
@@ -643,7 +719,7 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
   run(WALL_X, Z1 + 0.9, 0, W.z1 - Z1 - 0.9 + 0.3, false, westWall)
   run(WALL_X - 0.3, W.z1, Math.PI / 2, W.x1 - WALL_X + 0.6, false, westWall)
   run(W.x1, W.z1 + 0.3, Math.PI, W.z1 + 0.3 - 4.6, false, westWall)
-  for (const b of Object.values(wb)) { b.build(westWall) }
+  buildWall(westWall)
   // Its coping, carried on from the back wall's, round the far corner, and over the end of the north approach's wall.
   {
     const back = line(WALL_X, Z1 + 0.9, 0, 0)
@@ -786,6 +862,7 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
     dp[i * 3] = E - rand(r, 0.3, 6.4); dp[i * 3 + 1] = GY + rand(r, 0, 6); dp[i * 3 + 2] = rand(r, -8, 7)
     dseed[i] = r() * 100
   }
+  const dot = keep(dropTexture())
   const driftGeo = keep(new BufferGeometry())
   driftGeo.setAttribute('position', new BufferAttribute(dp, 3))
   const driftMat = keep(new PointsMaterial({ map: dot, color: '#ffd0dc', size: 0.07, transparent: true, opacity: 0.9, depthWrite: false }))
@@ -793,16 +870,45 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
   drift.frustumCulled = false
   g.add(drift)
   let season: Season = 'spring'
+  let today: number | undefined
   let sunNow = 1
 
   // Everything out here gets wet in the rain and takes snow on what faces up.
   for (const m of lit) { if (!m.userData.ownWet) { weathered(m) } }
-  addRainWater(BASIN.x + DX, GY + mossAt(BASIN.x, BASIN.z) * 0.5 + 0.42, BASIN.z, 0.33)
+  addRainWater(BASIN.x + DX, at(BASIN.x, BASIN.z) - 0.04 + 0.42, BASIN.z, 0.33)
   let raining = 0
 
   for (const o of [g, westWall]) {
     o.traverse((c) => { c.castShadow = false; c.receiveShadow = false })
     o.updateMatrixWorld(true)
+  }
+  // The ground and what lies on it take shadow and cast none; the stones and the shrubs cast.
+  ownShadow(bed, false)
+  for (const m of [...stonesGroup.children, ...steps.children]) { ownShadow(m, true) }
+  for (const m of planting.meshes) { ownShadow(m, m.userData.info === 'azalea') }
+  ownShadow(shade, false, false)
+  cullable(bed, ...stonesGroup.children, ...steps.children, ...kerb, ...planting.meshes, shade)
+
+  // The pond garden's ground and plants (westPlanting.ts) need the pond's shape and what pond.ts has set
+  // there; pond.ts imports this file, so it is fetched once both are loaded, and the planting is laid
+  // when the west garden is first built beside this garden's west wall.
+  let mods: [typeof import('./pond'), typeof import('./bench'), typeof import('./potting'), typeof import('./pondWater')] | null = null
+  let disposed = false
+  let west: WestPlanting | null = null
+  void Promise.all([import('./pond'), import('./bench'), import('./potting'), import('./pondWater')]).then((m) => { mods = m })
+  const mountWestWhenReady = () => {
+    if (west) { return }
+    const zone = westWall.parent
+    if (!mods || !zone || disposed) { return }
+    const niwa = zone.children.find(c => c !== westWall && c.userData.info === 'niwa')
+    if (!niwa) { return }
+    const [P, B, T, PW] = mods
+    west = mountWest(P, B.WEST_BENCHES, T.POTTING, PW.REFLECT_LAYER, niwa, keep, wind, seed + 400, WEST_WALL.x0, WEST_WALL.x1, WEST_WALL.z1)
+    west.group.position.x = -DX
+    westWall.add(west.group)
+    west.group.updateMatrixWorld(true)
+    for (const m of west.lit) { lit.push(m); m.emissiveIntensity = (m.userData.sky as number) * lerp(0.03, 1, sunNow) }
+    west.setSeason(season, today)
   }
 
   return {
@@ -813,14 +919,17 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
       for (const m of lit) { m.emissiveIntensity = (m.userData.sky as number) * lerp(0.03, 1, v) }
       skyMat.color.setScalar(lerp(0.035, 0.95, v)).lerp(col.set('#ffb070').multiplyScalar(lerp(0.035, 0.95, v)), Math.max(0, 0.5 - v) * 1.2)
       lampMat.color.set('#ffd68a').multiplyScalar(lerp(2.4, 0.5, v))
-      bloomMat.color.setScalar(lerp(0.12, 1, v))
     },
-    setSeason (next: Season) {
+    setSeason (next: Season, day?: number) {
       season = next
-      blooms.visible = next === 'spring'
+      today = day
+      groundMat.color.set(GROUND_TINT[next])
+      planting.setSeason(next, day)
+      west?.setSeason(next, day)
     },
     setRain (rain: number) { raining = rain },
     update (time: number, dt: number) {
+      mountWestWhenReady()
       if (roofEye.seen) { for (const f of copings) { f.update(roofEye.at) } }
       // The deer scarer: nine seconds filling, then over and back.
       const ph = (time % 11) / 11
@@ -858,6 +967,9 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
       }
       return hit
     },
-    dispose () { for (const f of copings) { f.dispose() } for (const d of disposables) { d.dispose() } }
+    dispose () { disposed = true; for (const f of copings) { f.dispose() } for (const d of disposables) { d.dispose() } }
   }
 }
+
+/** The moss and the green things by season: fresh, deep, yellowing, dull. */
+const GROUND_TINT: Record<Season, string> = { spring: '#ffffff', summer: '#eef4e4', autumn: '#f4ead0', winter: '#dcd6c2' }

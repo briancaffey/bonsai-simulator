@@ -17,7 +17,7 @@ import { dropTexture } from './textures'
 import { newSeed } from './code'
 import * as roomParts from './room'
 import { House } from './house'
-import { clear as standable, floorAt, zoneAt, walled, roadEnd, edgeEnd, inPlot, SOLID_GAP, ZONES, type Surface } from './plan'
+import { clear as standable, roadInfo, floorAt, zoneAt, walled, roadEnd, edgeEnd, inPlot, SOLID_GAP, ZONES, type Surface } from './plan'
 import { SPOTS, PLACES, VIEW_BOX, spotAt, spotById, spotsOf, parseSpot, type PlaceId, type Spot } from './spots'
 import { BENCH, WEST_BENCHES } from './bench'
 import { pondSdf, WATER_Y } from './pond'
@@ -32,6 +32,7 @@ import { disposePotSurfaces } from './pot'
 import { Thumbnailer } from './thumbs'
 import { Perf } from './perf'
 import type { Land } from './land'
+import type { Drive, CarId, DriveView, DriveSave } from './drive'
 import { Weather, LOOKS, type WeatherChoice, type WeatherId, type SkyNow, type Look } from './sky'
 import { CameraPath, fovOf, trackAt, type Shot, type PlayOptions, type CamAt } from './film'
 import { Post } from './post'
@@ -143,6 +144,10 @@ export interface GameState {
   kneel: boolean
   /** The tree being carried on foot, or -1. Not saved: a tree in the hands is saved where it was picked up. */
   carrying: number
+  /** At the wheel (drive.ts): which vehicle, the view, and whether slow enough to get out; null on foot. */
+  drive: { car: CarId, view: DriveView, still: boolean } | null
+  /** On foot beside a vehicle's driver's door: which one E would get into. */
+  door: CarId | null
 }
 
 interface Piece {
@@ -389,6 +394,9 @@ export class BonsaiGame {
   private shadowEvery = 1
   private disposed = false
   private land: Land | null = null
+  /** Driving the car or the truck (drive.ts), once the land is built; and where they were saved, until then. */
+  private drive: Drive | null = null
+  private savedCars: DriveSave | null = null
   /** The way up out of the room and back: a curve the camera follows, with where it looks. */
   private flight: { t: number, pts: Vector3[], from: Vector3, to: Vector3, up: boolean } | null = null
   private frustum = new Frustum()
@@ -446,7 +454,7 @@ export class BonsaiGame {
     this.onState = onState
     this.state = {
       day: 0, season: 'spring', sun: 0.75, hour: 10.5, weather: 'auto', speed: 1, music: false, focus: -1, trees: [], onTable: 0, cuts: 0, tidied: 0, clippings: 0,
-      hint: null, events: [], hover: null, canUndo: false, schedule: defaultSchedule(), settings: defaultSettings(), wallPhoto: -1, kept: false, walk: false, about: null, aboutAt: null, aboutXY: null, guide: 0, held: true, bare: false, kneel: false, carrying: -1, aerial: false
+      hint: null, events: [], hover: null, canUndo: false, schedule: defaultSchedule(), settings: defaultSettings(), wallPhoto: -1, kept: false, walk: false, about: null, aboutAt: null, aboutXY: null, guide: 0, held: true, bare: false, kneel: false, carrying: -1, aerial: false, drive: null, door: null
     }
 
     // Every frame is drawn through the post pipeline (post.ts), which has its own multisampling: the canvas needs none.
@@ -551,6 +559,15 @@ export class BonsaiGame {
     const { buildLand } = await import('./land')
     if (this.disposed) { return }
     this.land = buildLand(31, this.assets)
+    {
+      const { Drive } = await import('./drive')
+      if (this.disposed) { return }
+      this.drive = new Drive({
+        scene: this.scene, camera: this.camera, audio: this.audio, vehicles: this.land.vehicles,
+        canStand: (x, z) => { const f = floorAt(x, z); return !!f && f.surface !== 'water' && this.clear(x, z, f.y) }
+      })
+      this.drive.place(this.savedCars)
+    }
     this.land.setSeason(this.state.season)
     this.land.setSky(this.sky)
     this.scene.add(this.land.group)
@@ -571,6 +588,8 @@ export class BonsaiGame {
 
   private restore (d: SaveData | null) {
     const s = this.state
+    this.savedCars = d?.cars ?? null
+    if (this.drive && d?.cars) { this.drive.place(d.cars) }
     if (d) {
       this.dayF = d.day; s.day = Math.floor(d.day); s.season = seasonOf(s.day)
       s.speed = d.speed; s.tidied = d.tidied
@@ -1436,8 +1455,9 @@ export class BonsaiGame {
     if (this.filming) { return this.filming.was.save }
     const s = this.state
     return {
-      v: 5, at: Date.now(), day: this.dayF, hour: s.hour, weather: s.weather, speed: s.speed, focus: s.focus, nextId: this.nextId, tidied: s.tidied,
-      schedule: s.schedule, settings: s.settings, wallPhoto: s.wallPhoto, trees: this.trees.map(t => t.data()), taken: this.collection.taken()
+      v: 6, at: Date.now(), day: this.dayF, hour: s.hour, weather: s.weather, speed: s.speed, focus: s.focus, nextId: this.nextId, tidied: s.tidied,
+      schedule: s.schedule, settings: s.settings, wallPhoto: s.wallPhoto, trees: this.trees.map(t => t.data()), taken: this.collection.taken(),
+      cars: this.drive?.poses() ?? this.savedCars ?? undefined
     }
   }
 
@@ -1877,6 +1897,16 @@ export class BonsaiGame {
     lookLive: () => lookLive(),
     /** The card's view: its centre pixel, a fingerprint of its picture, and its own draw calls and triangles. */
     vehicles: () => this.land?.group.getObjectByName('vehicles')?.children.map(o => o.userData.vehicle).filter(Boolean),
+    /** Driving: which vehicle is driven, its speed (m/s) and view, and where both stand ([x, z, heading]). */
+    drive: () => this.drive ? { trace: this.drive.trace, car: this.drive.car, speed: this.drive.speed, view: this.drive.view, boarding: this.drive.boarding, poses: this.drive.poses(), door: this.state.door } : null,
+    /** The road's centre line at a distance along it, and how far along it a point is: for scripted drives. */
+    road: (s?: number, x?: number, z?: number) => roadInfo(s, x, z),
+    /** Out of the vehicle at once, beside it. */
+    getOut: () => { this.leaveCar() },
+    /** Put a vehicle at a pose ([x, z, heading]) while on foot; one that cannot stand there goes home. */
+    carAt: (id: CarId, x: number, z: number, yaw: number) => { const d = this.drive; if (d && !d.car) { const p = d.poses(); p[id] = [x, z, yaw]; d.place(p) } },
+    /** Get into a vehicle at once from wherever the walker is (for checks and pictures). */
+    getIn: (id: CarId) => { if (this.drive && !this.drive.car) { if (!this.state.walk) { this.setWalk(true) } this.getIn(id) } },
     look: () => this.look?.sample() ?? null,
     tree: () => this.spec(this.state.focus)?.tree,
     spec: (id?: number) => this.spec(id ?? this.state.focus),
@@ -1891,6 +1921,7 @@ export class BonsaiGame {
     /** Stand on foot at a point, facing `yaw` (0 is toward -z), kneeling or not. */
     stand: (x: number, z: number, yaw: number, pitch = -0.1, kneel = false) => {
       this.house.build()
+      if (this.drive?.car) { this.leaveCar() }
       if (!this.state.walk) { this.setWalk(true) }
       const f = this.feet
       f.x = x; f.z = z; f.yaw = yaw; f.pitch = pitch; f.vx = f.vz = 0
@@ -2814,6 +2845,8 @@ export class BonsaiGame {
   /** Get up and walk about, or kneel at the table again. */
   setWalk (on: boolean) {
     if (on === this.state.walk) { return }
+    // Leaving the walk from the driver's seat, one steps out first, and the car stays where it stopped.
+    if (!on && this.drive?.car) { this.leaveCar() }
     if (on && this.state.aerial) { this.leaveAerial(false) }
     this.state.walk = on
     this.controls.enabled = !on
@@ -2919,6 +2952,9 @@ export class BonsaiGame {
   interact (byPointer = false): boolean {
     if (!this.state.walk) { return false }
     this.audio.start()
+    // At the wheel, E gets out; beside a driver's door, it gets in.
+    if (this.drive?.car) { if (!byPointer) { this.getOut() } return true }
+    if (!byPointer && this.state.door && !this.carry) { this.getIn(this.state.door); return true }
     const aim = this.findAim(byPointer)
     if (aim?.kind === 'lift') { this.lift(aim.spec); return true }
     if (aim?.kind === 'take') { this.takeTree(aim.id); return true }
@@ -3296,6 +3332,7 @@ export class BonsaiGame {
 
   private stepWalk (dt: number) {
     const f = this.feet
+    if (this.drive?.car) { this.stepDrive(dt); return }
     const kneel = this.state.kneel
     this.turnHead(dt)
     const under = floorAt(f.x, f.z)
@@ -3351,6 +3388,90 @@ export class BonsaiGame {
     f.eye += ((kneel ? KNEEL : EYE) - f.eye) * (1 - Math.exp(-dt * 4.5))
     this.camera.position.set(f.x, f.y + f.eye, f.z)
     this.camera.quaternion.setFromEuler(new Euler(f.pitch, f.yaw, 0, 'YXZ'))
+    // Beside a driver's door, E gets in: say so.
+    const door = this.drive && !this.carry && here && here.rank < 0 ? this.drive.doorNear(f.x, f.z) : null
+    if (door !== this.state.door) { this.state.door = door; this.pushState() }
+  }
+
+  // ------------------------------------------------------------ at the wheel (drive.ts)
+
+  /** Get into the vehicle whose door the walker is beside. */
+  private getIn (id: CarId) {
+    const d = this.drive
+    if (!d || this.carry) { return }
+    d.enter(id)
+    const f = this.feet
+    // The head now turns within the cabin: its yaw and pitch are the head's, relative to the car.
+    f.yaw = 0; f.pitch = -0.06; f.vx = f.vz = 0
+    this.head = { yaw: 0, pitch: 0, vy: 0, vp: 0 }
+    this.state.door = null
+    this.state.kneel = false
+    this.state.drive = { car: id, view: 'cabin', still: true }
+    this.aimAt = null; this.feedAt = null; this.showHover()
+    this.pushState()
+  }
+
+  /** E or V when stopped: get out, beside the door. Returns whether it began. */
+  getOut (): boolean { return !!this.drive?.leave() }
+
+  /** Standing again after getting out, at a point beside the car, facing along it. */
+  private stoodUp (at: { x: number, z: number, yaw: number }) {
+    const f = this.feet
+    f.x = at.x; f.z = at.z; f.yaw = at.yaw; f.pitch = -0.05
+    f.vx = f.vz = 0; f.fwd = f.side = 0
+    f.y = floorAt(at.x, at.z)?.y ?? f.y
+    f.eye = EYE
+    this.head = { yaw: 0, pitch: 0, vy: 0, vp: 0 }
+    this.state.drive = null
+    this.saveSoon()
+    this.pushState()
+  }
+
+  /** Out of the car at once where it stands (a view button, the air, Escape). */
+  private leaveCar () {
+    const at = this.drive?.abandon()
+    if (at) { this.stoodUp(at); this.camera.position.set(this.feet.x, this.feet.y + EYE, this.feet.z) }
+  }
+
+  /** The keys that mean something at the wheel; returns whether the key was taken. `down` false is its release. */
+  driveKey (key: string, down: boolean): boolean {
+    const d = this.drive
+    if (!d?.car) { return false }
+    if (key === ' ') { d.setHandbrake(down); return true }
+    if (!down) { return false }
+    if (key === 'v') { if (d.boarding) { return true } if (Math.abs(d.speed) < 1.5) { this.getOut() } else { d.cycleView(); this.syncDrive() } return true }
+    if (key === 'c') { if (!d.boarding) { d.cycleView(); this.syncDrive() } return true }
+    if (key === 'e') { this.getOut(); return true }
+    if (key === 'h') { d.toggleLamps(); return true }
+    if (key === ',') { d.indicate('left'); return true }
+    if (key === '.') { d.indicate('right'); return true }
+    return false
+  }
+
+  private syncDrive () {
+    const d = this.drive
+    const s = this.state
+    const now = d?.car ? { car: d.car, view: d.view, still: Math.abs(d.speed) < 1.5 } : null
+    const was = s.drive
+    if (!now !== !was || (now && was && (now.car !== was.car || now.view !== was.view || now.still !== was.still))) { s.drive = now; this.pushState() }
+  }
+
+  private stepDrive (dt: number) {
+    const d = this.drive as Drive
+    const f = this.feet
+    this.turnHead(dt)
+    // The head turns about a hundred degrees each way and, driving on with nothing held, comes gently back to the road.
+    f.yaw = clamp(f.yaw, -1.75, 1.75)
+    f.pitch = clamp(f.pitch, -0.75, 0.5)
+    if (Math.abs(d.speed) > 2 && !this.head.yaw && !this.head.pitch && !this.looking) {
+      const k = 1 - Math.exp(-dt * 0.9)
+      f.yaw -= f.yaw * k; f.pitch += (-0.06 - f.pitch) * k
+    }
+    d.setSky(this.sky.light, this.sky.look.rain)
+    const out = d.step(dt, f.fwd, f.side, { yaw: f.yaw, pitch: f.pitch })
+    if (out) { this.stoodUp(out); return }
+    this.underfoot = null
+    this.syncDrive()
   }
 
   private onVisibility = () => { this.last = performance.now(); if (document.hidden) { saveLocal(this.snapshot()); void this.save() } }
@@ -3843,7 +3964,9 @@ export class BonsaiGame {
   /** The exposure the eye is heading for, where it is and at this hour. */
   private exposureGoal () {
     const open = this.state.aerial ? 1 : viewOpen(this.camera.position, this.camera.getWorldDirection(new Vector3()))
-    return EXPOSURE * exposureFor(open, this.sky.light) * this.exposureScale
+    // In the driver's seat the eye opens a little to the cabin's shade, and the day outside is bright beyond the screen.
+    const cabin = this.drive?.inCabin ? 1.3 : 1
+    return EXPOSURE * exposureFor(open, this.sky.light) * this.exposureScale * cabin
   }
 
   /**

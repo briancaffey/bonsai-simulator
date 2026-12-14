@@ -417,7 +417,8 @@
 
       <!-- On foot: how to move, and a pad for fingers. -->
       <template v-if="s.walk">
-        <p class="panel walk__help">{{ narrow ? L.ui.walkTouch : L.ui.walkHelp }}<!-- The house: sliding doors. --><template v-if="!narrow"> · {{ L.ui.doorHelp }}</template></p>
+        <p v-if="s.drive" class="panel walk__help" data-testid="bonsai-drive-help">{{ narrow ? L.ui.driveTouch : L.ui.driveHelp }}</p>
+        <p v-else class="panel walk__help"><!-- Driving: beside a driver's door, E gets in. --><template v-if="s.door"><b data-testid="bonsai-drive-here">{{ L.ui.driveHere }}</b> · </template>{{ narrow ? L.ui.walkTouch : L.ui.walkHelp }}<!-- The house: sliding doors. --><template v-if="!narrow"> · {{ L.ui.doorHelp }}</template></p>
         <div class="walk__pad" data-testid="bonsai-pad">
           <button v-for="d in pad" :key="d.k" :class="'pad pad--' + d.k" :aria-label="d.k" @pointerdown.prevent="press(d.k, true)" @pointerup="press(d.k, false)" @pointerleave="press(d.k, false)" @pointercancel="press(d.k, false)">{{ d.glyph }}</button>
         </div>
@@ -1177,6 +1178,8 @@ let bareKey = 0
 
 function onKeyUp (e: KeyboardEvent) {
   const k = e.key.toLowerCase()
+  // Driving: the handbrake is let off.
+  if (s.value?.drive) { game?.driveKey(k, false) }
   if (askHeld.value && (e.key === '?' || e.key === '/' || e.code === 'Slash')) { askHeld.value = false; game?.askCentre() }
   const dir = walkKey[k]
   if (dir && held[dir]) { press(dir, false) }
@@ -1228,6 +1231,8 @@ function onKey (e: KeyboardEvent) {
   }
   const k = e.key.toLowerCase()
   const f = s.value.focus
+  // At the wheel: the handbrake, the lamps, the indicators, the view, getting out.
+  if (s.value.drive && game.driveKey(k, true)) { e.preventDefault(); return }
   if (k === 'h') { setZen(!zen.value); e.preventDefault(); return }
   if (step.value >= 0) {
     // During the tour the keys turn its pages and nothing else.

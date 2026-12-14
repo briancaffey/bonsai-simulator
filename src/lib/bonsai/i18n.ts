@@ -48,7 +48,10 @@ const en = {
     code: 'Code', copy: 'Copy', copied: 'Copied', fromCode: 'Grow from a code', codeHint: 'e.g. pine-moyogi-vq7', codeTip: 'A code always grows the same tree. It describes the tree as first grown, not what has been done to it since.', badCode: 'That is not a tree code.',
     startOver: 'Start the garden afresh', startOverSure: 'Give every tree away and start again?', startOverTip: 'Replaces the whole collection with the nine trees the garden begins with.',
     // The house: sliding doors on foot.
-    doorHelp: 'E for screens, gates and trees'
+    doorHelp: 'E for screens, gates and trees',
+    driveHere: 'E: drive',
+    driveHelp: 'W ↑ go · S ↓ brake, hold to reverse · A D steer · Space handbrake · H lamps · , . indicators · I J K L look · C view · E get out',
+    driveTouch: 'The pad drives and steers · drag to look'
   },
   // Spots: where trees stand about the house, and carrying them there.
   spots: {
@@ -277,7 +280,10 @@ const ja: Strings = {
     code: '符号', copy: '写す', copied: '写しました', fromCode: '符号から育てる', codeHint: '例:pine-moyogi-vq7', codeTip: '同じ符号からは、いつも同じ樹が育ちます。符号が表すのは育てた時の姿で、その後の手入れは含みません。', badCode: '樹の符号ではありません。',
     startOver: '庭を最初からやり直す', startOverSure: 'すべての樹を手放して、やり直しますか?', startOverTip: '所蔵をすべて、庭の最初の九本に入れ替えます。',
     // The house: sliding doors on foot.
-    doorHelp: 'E で戸や木戸を開ける・樹を運ぶ'
+    doorHelp: 'E で戸や木戸を開ける・樹を運ぶ',
+    driveHere: 'E:運転する',
+    driveHelp: 'W↑進む・S↓ブレーキ、押し続けて後退・A D ハンドル・スペース サイドブレーキ・H ライト・, . ウインカー・I J K L 見回す・C 視点・E 降りる',
+    driveTouch: 'パッドで走る・曲がる・ドラッグで見回す'
   },
   spots: {
     name: { table: '卓', shelf: '棚', toko: '床の間', jiita: '茶の間の地板', genkan: '玄関', south: '南の縁側', west: '西の縁側', bench: '庭の盆栽棚', tana: '池の庭の盆栽棚', pond: '池のほとりの石' },
@@ -503,7 +509,10 @@ const zh: Strings = {
     code: '编码', copy: '复制', copied: '已复制', fromCode: '按编码培育', codeHint: '例如 pine-moyogi-vq7', codeTip: '同一个编码永远长出同一棵树。编码记录的是树最初的样子,不包括之后的修剪。', badCode: '这不是树的编码。',
     startOver: '重新开始整个庭院', startOverSure: '把所有的树送走,重新开始?', startOverTip: '把全部收藏换成庭院最初的九棵树。',
     // The house: sliding doors on foot.
-    doorHelp: '按 E 开门、开柴门、端起树'
+    doorHelp: '按 E 开门、开柴门、端起树',
+    driveHere: 'E:驾驶',
+    driveHelp: 'W↑ 前进 · S↓ 刹车,按住倒车 · A D 转向 · 空格 手刹 · H 车灯 · , . 转向灯 · I J K L 环顾 · C 视角 · E 下车',
+    driveTouch: '方向键驾驶和转向 · 拖动环顾'
   },
   spots: {
     name: { table: '桌子', shelf: '架子', toko: '壁龛', jiita: '起居室', genkan: '玄关', south: '南缘侧', west: '西缘侧', bench: '庭院盆景台', tana: '池边盆景架', pond: '池边的石头' },

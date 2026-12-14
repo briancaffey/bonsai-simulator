@@ -112,6 +112,9 @@ export const WALLS: Wall[] = [
   ...KADO_WALLS
 ]
 
+/** The nursery row outside the plot's east wall, with a hand's room round it: a walker and a car keep off it. */
+export const NURSERY = { x0: -6.6, x1: 1.8, z0: -13.4, z1: -10.4 }
+
 export const SOLIDS: Solid[] = [
   { x0: -TABLE.hx, x1: TABLE.hx, z0: -TABLE.hz, z1: TABLE.hz },
   { x0: 0.45, x1: 4.75, z0: -4.95, z1: -2.55 },
@@ -133,7 +136,9 @@ export const SOLIDS: Solid[] = [
   ...DAIDOKORO_SOLIDS,
   ...KADO_SOLIDS,
   // Out on the road: the utility poles and the curve mirror's pole.
-  ...roadPosts()
+  ...roadPosts(),
+  // In the yard, the nursery's benches and boxes along the plot's east wall (collection.ts: RUN_A, RUN_B, BOX).
+  NURSERY
 ]
 
 export const ZONES: Zone[] = [
@@ -252,6 +257,32 @@ function outdoorOf (x: number, z: number): Outdoor | null {
   if (woodAt(x, z) > WOOD || steepness(x, z) > STEEPEST) { return null }
   return yard && d > VERGE ? 'yard' : 'verge'
 }
+/**
+ * Whether a vehicle's body may hang out over a point its wheels may not go:
+ * beside the road, close to it, where no rail stands: over the ditch or the
+ * bank's foot below the bumpers. How high the ground rises there, so whether
+ * the bumper meets it, is for the vehicle to judge (drive.ts).
+ */
+let overhangs: Uint8Array | null = null
+export function overhang (x: number, z: number): boolean {
+  // Kept on the height grid's points, as outdoorAt is (0 not yet asked, 1 no, 2 yes).
+  const i = Math.round((x - GX0) / GRID); const j = Math.round((z - GZ0) / GRID)
+  if (i < 0 || j < 0 || i >= GW || j >= GH) { return false }
+  const k = (overhangs ??= new Uint8Array(GW * GH))
+  const n = j * GW + i
+  if (!k[n]) { k[n] = overhangOf(GX0 + i * GRID, GZ0 + j * GRID) ? 2 : 1 }
+  return k[n] === 2
+}
+function overhangOf (x: number, z: number): boolean {
+  if (x < LAND.x0 + EDGE || x > LAND.x1 - EDGE || z < LAND.z0 + EDGE || z > LAND.z1 - EDGE) { return false }
+  if (inPlot(x, z, 0.3)) { return false }
+  const rd = nearest(ROAD, x, z)
+  if (rd.s < ROAD_OPEN[0] || rd.s > ROAD_OPEN[1]) { return false }
+  // Uphill, only over the wall's foot; downhill, over the bank and the edge of the undergrowth.
+  if (rd.side < 0) { return rd.d - ROAD_HALF < 1.2 }
+  return !railed(rd.s) && rd.d - ROAD_HALF < VERGE + 3
+}
+
 /** The same, kept on the height grid's points (0 not yet asked, 1 nothing, 2.. the kinds), read at the nearest. */
 const KINDS: Array<Outdoor | null> = [null, null, 'road', 'verge', 'yard']
 let kinds: Uint8Array | null = null
@@ -295,6 +326,13 @@ export function edgeEnd (x: number, z: number): { k: number, dx: number, dz: num
   for (const e of g) { if (e[0] < best[0]) { best = e } }
   const k = Math.min(1, Math.max(0, 1 - (best[0] - EDGE - 0.5) / EDGE_CLOSE))
   return { k: k * k * (3 - 2 * k), dx: best[1], dz: best[2] }
+}
+
+/** For scripted drives and checks: the road's centre at `s` (or the `s` nearest a point), and the stretch open to go on. */
+export function roadInfo (s?: number, x?: number, z?: number) {
+  const at = typeof s === 'number' ? s : nearest(ROAD, x ?? 0, z ?? 0).s
+  const p = along(ROAD, at)
+  return { s: at, x: p.x, z: p.z, dx: p.dx, dz: p.dz, open: ROAD_OPEN }
 }
 
 // ---------------------------------------------------------------- queries

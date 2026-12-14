@@ -186,6 +186,8 @@ export class BonsaiAudio {
     this.timer = null
     this.hiss = null
     this.trickle = null
+    this.engine = null
+    this.crunch = null
     if (this.ctx) { void (this.ctx as AudioContext).close?.() }
     this.ctx = null
   }
@@ -1178,6 +1180,121 @@ export class BonsaiAudio {
   stopWorld () {
     if (this.worldTimer) { clearInterval(this.worldTimer) }
     this.worldTimer = null
+  }
+
+  // ------------------------------------------------------------ the car and the truck
+  // Not heard by anyone yet: kept quiet and plain. An engine is its firing
+  // pulse (three a turn for the Crown's six, the kei's three-cylinder
+  // two-stroke the same at twice the revs) as two detuned saw waves through a
+  // low-pass that opens with the throttle, under a breath of filtered noise;
+  // the kei's has a square partial and more noise, which is the buzz. Tyres
+  // on gravel are noise chopped into grains. Everything runs up from silence
+  // and back down to it before the sources stop.
+
+  private engine: { kind: 'crown' | 'kei', a: OscillatorNode, b: OscillatorNode, sq: OscillatorNode, lp: BiquadFilterNode, gain: GainNode, sqGain: GainNode, hiss: AudioBufferSourceNode, hissF: BiquadFilterNode, hissGain: GainNode } | null = null
+  private crunch: { src: AudioBufferSourceNode, f: BiquadFilterNode, gain: GainNode } | null = null
+  private nextGrain = 0
+
+  /**
+   * The engine of the vehicle driven: `rpm` 0 (idle) .. 1 (high), `load` how
+   * hard it is pulling 0..1. `kind` null runs it down and stops it.
+   */
+  setEngine (kind: 'crown' | 'kei' | null, rpm = 0, load = 0) {
+    if (!this.ctx) { return }
+    const ctx = this.ctx
+    const t = this.now()
+    if (this.engine && (kind === null || kind !== this.engine.kind)) {
+      const e = this.engine; this.engine = null
+      for (const g of [e.gain, e.hissGain]) { g.gain.cancelScheduledValues(t); g.gain.setTargetAtTime(0, t, 0.12) }
+      for (const o of [e.a, e.b, e.sq, e.hiss]) { o.stop(t + 1) }
+    }
+    if (kind === null) { return }
+    if (!this.engine) {
+      const a = ctx.createOscillator(); a.type = 'sawtooth'
+      const b = ctx.createOscillator(); b.type = 'sawtooth'; b.detune.value = kind === 'crown' ? 9 : 14
+      const sq = ctx.createOscillator(); sq.type = 'square'
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 0.7; lp.frequency.value = 200
+      const gain = ctx.createGain(); gain.gain.value = 0
+      const sqGain = ctx.createGain(); sqGain.gain.value = kind === 'kei' ? 0.35 : 0
+      const hiss = ctx.createBufferSource(); hiss.buffer = this.noise; hiss.loop = true
+      const hissF = ctx.createBiquadFilter(); hissF.type = 'bandpass'; hissF.Q.value = 0.9; hissF.frequency.value = 400
+      const hissGain = ctx.createGain(); hissGain.gain.value = 0
+      a.connect(lp); b.connect(lp); sq.connect(sqGain).connect(lp)
+      lp.connect(gain).connect(this.sfx)
+      hiss.connect(hissF).connect(hissGain).connect(this.sfx)
+      for (const o of [a, b, sq]) { o.start(t) }
+      hiss.start(t, Math.random() * 1.7)
+      this.engine = { kind, a, b, sq, lp, gain, sqGain, hiss, hissF, hissGain }
+    }
+    const e = this.engine
+    const r = Math.max(0, Math.min(1, rpm)); const l = Math.max(0, Math.min(1, load))
+    // Firing frequency: the Crown idles at 650 rpm and turns 2,600 at most here; the kei idles at 1,100 and buzzes to 5,000.
+    const f = kind === 'crown' ? (650 + r * 1950) / 60 * 3 : (1100 + r * 3900) / 60 * 3
+    for (const o of [e.a, e.b]) { o.frequency.setTargetAtTime(f, t, 0.08) }
+    e.sq.frequency.setTargetAtTime(f * 0.5, t, 0.08)
+    e.lp.frequency.setTargetAtTime((kind === 'crown' ? 180 : 420) + f * (kind === 'crown' ? 1.6 : 2.6) * (0.6 + 0.8 * l), t, 0.1)
+    e.gain.gain.setTargetAtTime((kind === 'crown' ? 0.035 : 0.03) * (0.55 + 0.3 * r + 0.25 * l), t, 0.1)
+    e.hissF.frequency.setTargetAtTime(f * (kind === 'crown' ? 4 : 6), t, 0.1)
+    e.hissGain.gain.setTargetAtTime((kind === 'crown' ? 0.006 : 0.012) * (0.4 + r + l), t, 0.1)
+  }
+
+  /** Tyres on gravel or earth: `amount` 0..1 of the wheels on it, `speed` metres a second. */
+  setTyres (amount: number, speed: number) {
+    if (!this.ctx) { return }
+    const ctx = this.ctx
+    const t = this.now()
+    const on = Math.min(1, amount * Math.min(1, speed / 4))
+    if (on > 0.01 && !this.crunch) {
+      const src = ctx.createBufferSource(); src.buffer = this.noise; src.loop = true
+      const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1500; f.Q.value = 0.7
+      const gain = ctx.createGain(); gain.gain.value = 0
+      src.connect(f).connect(gain).connect(this.sfx)
+      src.start(t)
+      this.crunch = { src, f, gain }
+    }
+    if (!this.crunch) { return }
+    if (on <= 0.01) {
+      const c = this.crunch; this.crunch = null
+      c.gain.gain.cancelScheduledValues(t); c.gain.gain.setTargetAtTime(0, t, 0.06); c.src.stop(t + 0.6)
+      return
+    }
+    this.crunch.gain.gain.setTargetAtTime(0.025 * on, t, 0.08)
+    // Grains: a stone flicked or crushed now and then, more of them the faster.
+    if (t > this.nextGrain) {
+      const f0 = 1200 + Math.random() * 2800
+      this.noiseVoice(t + Math.random() * 0.03, 0.02 + Math.random() * 0.02, { type: 'bandpass', f: f0, f1: f0 * 0.8, q: 3, gain: 0.035 * on, env: this.curve('hit', 0.1, 3) })
+      this.nextGrain = t + 0.03 + 0.12 * (1 - on) * Math.random()
+    }
+  }
+
+  /** A car door shut (or opened: the latch's click, softer): a padded steel box closing on its seal. */
+  carDoor (shut: boolean, kind: 'crown' | 'kei') {
+    if (!this.ctx) { return }
+    const t = this.now()
+    if (!shut) {
+      this.strike(t, [[2400, 14, 0.4], [3900, 12, 0.2]], 0.05, { tone: 5000 })
+      return
+    }
+    // The Crown's door is heavy and dull; the kei's thin and tinny.
+    const low = kind === 'crown' ? 95 : 150
+    this.strike(t, [[low, 4, 1], [low * 2.7, 5, 0.4], [kind === 'crown' ? 610 : 980, 9, 0.25]], kind === 'crown' ? 0.32 : 0.26, { tone: kind === 'crown' ? 900 : 2200, thud: 160 })
+    this.strike(t + 0.012, [[2600, 14, 0.3]], 0.04, { tone: 5000 })
+  }
+
+  /** The indicator's relay: a dry tick, the off-beat a little lower. */
+  indicator (on: boolean) {
+    if (!this.ctx) { return }
+    const t = this.now()
+    this.strike(t, [[on ? 3100 : 2600, 16, 0.5], [on ? 5200 : 4300, 14, 0.2]], 0.035, { tone: 6000 })
+  }
+
+  /** Bumping into something slowly: a dull knock through the body. */
+  bump (amount: number) {
+    if (!this.ctx) { return }
+    const t = this.now()
+    const a = Math.max(0, Math.min(1, amount))
+    if (this.voice('bump', t, 0.3, 1) < 0) { return }
+    this.strike(t, [[70, 3, 1], [190, 4, 0.5], [520, 7, 0.2]], 0.15 + 0.35 * a, { tone: 700, thud: 120 })
   }
 }
 

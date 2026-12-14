@@ -281,8 +281,13 @@ export function buildVehicles (seed: number): Vehicles {
   let view: 'room' | 'out' | 'aerial' = 'out'
   const eye = new Vector3()
   // Each vehicle's own ground and shade go when it is far: its far body draws the patch itself.
-  const nearCrown = [patch, oil, stop, shadows[0]]
-  const nearKei = [earth, shadows[1]]
+  const nearCrown = [patch, oil, stop]
+  const nearKei = [earth]
+  /** Whether a vehicle stands off its place (by more than a hand, or turned). */
+  const away = (v: Vehicle, p: { x: number, z: number, yaw: number }) => {
+    const yaw = (v.group.userData.yaw as number | undefined) ?? v.group.rotation.y
+    return Math.hypot(v.group.position.x - p.x, v.group.position.z - p.z) > 0.25 || Math.abs(Math.atan2(Math.sin(yaw - p.yaw), Math.cos(yaw - p.yaw))) > 0.03
+  }
   return {
     group: g,
     crown,
@@ -296,8 +301,15 @@ export function buildVehicles (seed: number): Vehicles {
       g.visible = view !== 'room' && !inside
       if (!g.visible) { return }
       crown.update(eye); kei.update(eye)
-      for (const m of nearCrown) { if (m) { m.visible = crown.level !== 'far' } }
-      for (const m of nearKei) { if (m) { m.visible = kei.level !== 'far' } }
+      // Driven away, a vehicle leaves its ground behind: the patch, the oil and the stop are drawn where they lie, and its far body no longer carries them.
+      const awayC = away(crown, PARKED.crown); const awayK = away(kei, PARKED.kei)
+      crown.spec.uniforms.uAway.value = awayC ? 1 : 0
+      kei.spec.uniforms.uAway.value = awayK ? 1 : 0
+      for (const m of nearCrown) { if (m) { m.visible = awayC || crown.level !== 'far' } }
+      for (const m of nearKei) { if (m) { m.visible = awayK || kei.level !== 'far' } }
+      // The contact shade goes with the vehicle.
+      if (shadows[0]) { shadows[0].visible = crown.level !== 'far' }
+      if (shadows[1]) { shadows[1].visible = kei.level !== 'far' }
       void YARD
     },
     dispose () {

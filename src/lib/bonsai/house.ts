@@ -155,11 +155,11 @@ export class House {
     // Seen from outside, an opening whose room is not drawn shows dark.
     const outside = this.here === 'north' || this.here === 'west'
     for (const p of this.plugs) { p.mesh.visible = outside && !seen.has(p.zone) }
-    // The pond moves only while it is seen; the fish keep their places meanwhile.
-    if (this.garden && seen.has('west')) {
+    // The pond moves only while it is seen; the fish live on meanwhile, cheaply.
+    if (this.garden) {
       const sun = this.room.sun
       this.sunDir.copy(sun.position).sub(sun.target.position).normalize()
-      this.garden.update(time, dt, this.sunDir)
+      this.garden.update(time, dt, this.sunDir, p, seen.has('west'))
     }
   }
 

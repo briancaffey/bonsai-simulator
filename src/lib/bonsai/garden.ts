@@ -14,6 +14,7 @@ import { lump, smoothNormals } from './pot'
 import type { Season } from './species'
 import { weathered, addRainWater, OUTSIDE } from './precip'
 import { surface } from './surfaces'
+import { TileField, ShadowShell, layCoping, tileMaterial, woodMaterial, roofEye, type CopingEnd } from './roofs'
 import { skyTexture, mossSurface, gritSurface, stoneSurface, bambooSurface, bambooLeafTexture, hedgeSurface, dropTexture, type Surface } from './textures'
 
 export interface Garden {
@@ -156,29 +157,6 @@ export function prism (pts: Array<[number, number]>, sides: number, soft = 0.25,
         idx.push(a, c, b, b, c, d)
       }
     }
-  }
-  const geo = new BufferGeometry()
-  geo.setAttribute('position', new Float32BufferAttribute(pos, 3))
-  geo.setAttribute('normal', new Float32BufferAttribute(nor, 3))
-  geo.setAttribute('uv', new Float32BufferAttribute(uv, 2))
-  geo.setIndex(idx)
-  return geo
-}
-
-/** Flat four-cornered panels, each turned to face its `n`. */
-function panels (qs: Array<{ p: number[][], n: number[], u: number, v: number }>): BufferGeometry {
-  const pos: number[] = []; const nor: number[] = []; const uv: number[] = []; const idx: number[] = []
-  const a = new Vector3(); const b = new Vector3(); const c = new Vector3()
-  for (const q of qs) {
-    const base = pos.length / 3
-    const [p0, p1, p2, p3] = q.p as [number[], number[], number[], number[]]
-    a.fromArray(p1).sub(c.fromArray(p0)); b.fromArray(p3).sub(c)
-    const nn = a.cross(b).normalize()
-    const flip = nn.dot(c.fromArray(q.n)) < 0
-    if (flip) { nn.negate() }
-    for (const p of [p0, p1, p2, p3]) { pos.push(...p); nor.push(nn.x, nn.y, nn.z) }
-    uv.push(0, 0, 0, q.v, q.u, q.v, q.u, 0)
-    if (flip) { idx.push(base, base + 2, base + 1, base, base + 3, base + 2) } else { idx.push(base, base + 1, base + 2, base, base + 2, base + 3) }
   }
   const geo = new BufferGeometry()
   geo.setAttribute('position', new Float32BufferAttribute(pos, 3))
@@ -585,28 +563,36 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
   plasterMat.userData.ownWet = true
   lit.push(plasterMat)
   const timber = std(stone, [1, 3], 0.05, { color: '#8a684a', roughness: 0.85 })
-  const tileMat = std(stone, [3, 3], 0.1, { color: '#7c8286', roughness: 0.55, metalness: 0.15 })
+  // The coping's tiles and its timbers are roofs.ts's: laid course by course, drawn by distance.
+  const copeTile = keep(tileMaterial()); const copeWood = keep(woodMaterial())
   const footing = std(stone, [4, 1], 0.05, { color: '#6f6c62' })
-  const ribGeo = keep(new CylinderGeometry(0.058, 0.058, 1.03, 7, 1, true, -Math.PI / 2, Math.PI))
-  const discGeo = keep(new CylinderGeometry(0.07, 0.07, 0.05, 12))
-  const rafterGeo = keep(new BoxGeometry(0.56, 0.075, 0.1))
   const postGeo = keep(new BoxGeometry(0.1, 2.0, 0.22))
   const wallBatches = () => ({
     fieldstones: batch(pebbleGeo, stoneMat, 'gardenwall'),
-    ribs: batch(ribGeo, tileMat, 'gardenwall'),
-    discs: batch(discGeo, tileMat, 'gardenwall'),
-    rafters: batch(rafterGeo, timber, 'gardenwall'),
     posts: batch(postGeo, timber, 'gardenwall')
   })
   let wb = wallBatches()
-  const FOOT = 0.55; const PLATE = 2.52; const EAVE_X = 0.62; const EAVE_Y = 2.7; const RIDGE_X = -0.25; const RIDGE_Y = 3.24
-  const slope = new Vector3(EAVE_X - RIDGE_X, EAVE_Y - RIDGE_Y, 0).normalize()
-  const up = new Vector3(-slope.y, slope.x, 0)
-  const ribBasis = new Matrix4().makeBasis(new Vector3(0, 0, 1), slope, up)
+  const FOOT = 0.55; const PLATE = 2.52
+  /** The wall's centre line, `a` to `b` along a run (see run below), in the garden's plan. */
+  const line = (x: number, z: number, yaw: number, t: number): [number, number] =>
+    [x - 0.25 * Math.cos(yaw) + t * Math.sin(yaw), z + 0.25 * Math.sin(yaw) + t * Math.cos(yaw)]
+  const copings: TileField[] = []
+  /** Lay a coping along runs of the wall, corner to corner, into `to`. */
+  const cope = (pts: Array<[number, number]>, ends: [CopingEnd, CopingEnd], s: number, to: Group) => {
+    const f = new TileField(copeTile, copeWood)
+    const sh = new ShadowShell()
+    layCoping(f, { pts, y: GY + PLATE + 0.15, half: 0.26, ends, seed: seed + s }, sh)
+    to.add(f.build(new Vector3(pts[0]?.[0] ?? 0, GY + 3, pts[0]?.[1] ?? 0), 'gardenwall'))
+    const shadow = sh.build()
+    shadow.userData.ownShadow = true
+    keep(shadow.geometry); keep(shadow.material as Material)
+    to.add(shadow)
+    copings.push(f)
+  }
   const run = (x: number, z: number, yaw: number, L: number, back = false, to: Group = wall) => {
     // In the wall's own frame +z runs along it and +x faces the garden,
     // with the origin at the foot of the plastered face.
-    const { fieldstones, ribs, discs, rafters, posts } = wb
+    const { fieldstones, posts } = wb
     const part = new Group()
     part.position.set(x, GY, z); part.rotation.y = yaw
     part.updateMatrix()
@@ -627,22 +613,6 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
       rear.rotation.y = -Math.PI / 2
     }
     add(new BoxGeometry(0.72, 0.15, L), timber, -0.25, PLATE + 0.075, L / 2, part)
-    add(new BoxGeometry(0.28, 0.17, L), tileMat, RIDGE_X, RIDGE_Y + 0.07, L / 2, part)
-    add(new CylinderGeometry(0.125, 0.125, L, 10, 1, false), tileMat, RIDGE_X, RIDGE_Y + 0.17, L / 2, part).rotation.x = Math.PI / 2
-    add(panels([
-      { p: [[RIDGE_X, RIDGE_Y, 0], [EAVE_X, EAVE_Y, 0], [EAVE_X, EAVE_Y, L], [RIDGE_X, RIDGE_Y, L]], n: [0.4, 1, 0], u: L / 2, v: 1 },
-      { p: [[RIDGE_X, RIDGE_Y, 0], [2 * RIDGE_X - EAVE_X, EAVE_Y, 0], [2 * RIDGE_X - EAVE_X, EAVE_Y, L], [RIDGE_X, RIDGE_Y, L]], n: [-0.4, 1, 0], u: L / 2, v: 1 },
-      { p: [[EAVE_X, EAVE_Y - 0.06, 0], [EAVE_X, EAVE_Y, 0], [EAVE_X, EAVE_Y, L], [EAVE_X, EAVE_Y - 0.06, L]], n: [1, 0, 0], u: L / 2, v: 0.1 }
-    ]), tileMat, 0, 0, 0, part)
-    add(panels([{ p: [[0, EAVE_Y - 0.05, 0], [EAVE_X - 0.02, EAVE_Y - 0.05, 0], [EAVE_X - 0.02, EAVE_Y - 0.05, L], [0, EAVE_Y - 0.05, L]], n: [0, -1, 0], u: L / 3, v: 1 }]), timber, 0, 0, 0, part)
-    const nRib = Math.floor(L / 0.34)
-    for (let i = 0; i < nRib; i++) {
-      const lz = (i + 0.5) * L / nRib
-      const tone = grey(0.62, 1, rand(r, 0, 0.05))
-      ribs.put(local((RIDGE_X + EAVE_X) / 2, (RIDGE_Y + EAVE_Y) / 2, lz, 1, 1, 1, ribBasis), tone)
-      discs.put(local(EAVE_X + 0.012, EAVE_Y + 0.012, lz, 1, 1, 1, ribBasis), tone)
-      rafters.put(local(0.29, PLATE + 0.11, lz, 1, 1, 1), grey(0.75, 1))
-    }
     const nPost = Math.max(2, Math.round(L / 3.4))
     for (let i = 0; i <= nPost; i++) { posts.put(local(0.012, FOOT + 1.0, i * L / nPost, 1, 1, 1), grey(0.8, 1)) }
     // Fieldstones in two courses, the upper breaking joint with the lower.
@@ -661,6 +631,9 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
   run(HOUSE_X + 0.1, Z0, -Math.PI / 2, HOUSE_X - WALL_X + 0.4)
   run(WALL_X - 0.3, Z1, Math.PI / 2, HOUSE_X - WALL_X + 0.4, true)
   for (const b of Object.values(wb)) { b.build() }
+  // The coping: along the house's plot wall, round the back, and back to the house; the north side dies into the back wall's.
+  cope([line(HOUSE_X + 0.1, Z0, -Math.PI / 2, 0), line(WALL_X, Z0 - 0.9, 0, 0.9 - 0.25), line(WALL_X, Z0 - 0.9, 0, Z1 - Z0 + 1.8)], ['stop', 'stop'], 401, wall)
+  cope([line(WALL_X - 0.3, Z1, Math.PI / 2, 0.3 - 0.25), line(WALL_X - 0.3, Z1, Math.PI / 2, HOUSE_X - WALL_X + 0.4)], ['stop', 'free'], 421, wall)
   // The west garden's walls: the back wall carried on, the far end, and the north side.
   const westWall = new Group()
   westWall.userData.info = 'gardenwall'
@@ -671,6 +644,12 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
   run(WALL_X - 0.3, W.z1, Math.PI / 2, W.x1 - WALL_X + 0.6, false, westWall)
   run(W.x1, W.z1 + 0.3, Math.PI, W.z1 + 0.3 - 4.6, false, westWall)
   for (const b of Object.values(wb)) { b.build(westWall) }
+  // Its coping, carried on from the back wall's, round the far corner, and over the end of the north approach's wall.
+  {
+    const back = line(WALL_X, Z1 + 0.9, 0, 0)
+    const far = line(WALL_X - 0.3, W.z1, Math.PI / 2, 0.3 - 0.25)
+    cope([back, far, [W.x1 + 0.25, far[1]], line(W.x1, W.z1 + 0.3, Math.PI, W.z1 + 0.3 - 4.6 + 0.73)], ['stop', 'free'], 441, westWall)
+  }
 
   // ------------------------------------------------------------ bamboo
   // Wind: the whole grove leans with height, each stem a little out of step.
@@ -842,6 +821,7 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
     },
     setRain (rain: number) { raining = rain },
     update (time: number, dt: number) {
+      if (roofEye.seen) { for (const f of copings) { f.update(roofEye.at) } }
       // The deer scarer: nine seconds filling, then over and back.
       const ph = (time % 11) / 11
       const rest = -0.42
@@ -878,6 +858,6 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
       }
       return hit
     },
-    dispose () { for (const d of disposables) { d.dispose() } }
+    dispose () { for (const f of copings) { f.dispose() } for (const d of disposables) { d.dispose() } }
   }
 }

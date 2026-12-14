@@ -29,8 +29,8 @@ import { lerp, clamp, smooth } from './rng'
 // ---------------------------------------------------------------- the plan, as light sees it
 
 /** The roofs' drip lines (houseShell.ts): the main roof, and the copper pent roof over the west veranda. */
-const ROOF = { x0: -8.9, x1: 18.95, z0: -6.45, z1: 6.45, eave: 5.75 }
-const PENT = { x0: -8.08, x1: 13.7, z1: 8.08, eave: 3.8 }
+const ROOF = { x0: -7.36, x1: 19.86, z0: -7.36, z1: 7.36, eave: 5.33 }
+const PENT = { x0: -8.08, x1: 13.15, z1: 8.08, eave: 3.8 }
 /** The rooms inside their walls, and where their walls open: screens to the south and west, windows and a door elsewhere. */
 const WALLS = { x0: -5, x1: 17.53, z0: -5, z1: 5 }
 const WEST_SCREENS = 12.5
@@ -438,20 +438,25 @@ export class Casters {
 
 /**
  * The main roof's shadow without its tiles: the hip-and-gable's outline
- * (houseShell.ts: hipped four units in from each end, gabled above) as a
- * dozen triangles drawn only into the sun's shadow map, standing in for the
- * sixty thousand of the kawara, which then cast nothing. If the roof's shape
- * changes in houseShell.ts, change it here.
+ * (houseShell.ts: eaves 2.3 out from the walls, hipped four units in from
+ * each end, gabled above with the verges 0.5 out past the gables) as a few
+ * triangles drawn only into the sun's shadow map, standing in for the tiles,
+ * which cast nothing. It lies a little under the tiles' seat (the slope sags
+ * up to 8 cm in its middle) so the tiles never shade themselves. If the
+ * roof's shape changes in houseShell.ts, change it here.
  */
 export function roofShade (): Mesh {
-  const { x0, x1, z1: w, eave } = ROOF
-  const d = 4; const s = 0.56
+  const { x0, x1, z1: w } = ROOF
+  const eave = ROOF.eave - 0.14
+  const d = 4; const s = 0.56; const o = 0.5
   const yg = eave + s * d; const yr = eave + s * w
   const a = x0 + d; const b = x1 - d
+  // The upper slopes run out over the gables to the verges.
+  const av = a - o; const bv = b + o
   const quads: number[][][] = [
-    // The long slopes, eave to ridge.
-    [[x0, eave, w], [x1, eave, w], [b, yg, w - d], [a, yg, w - d]], [[a, yg, w - d], [b, yg, w - d], [b, yr, 0], [a, yr, 0]],
-    [[x1, eave, -w], [x0, eave, -w], [a, yg, d - w], [b, yg, d - w]], [[b, yg, d - w], [a, yg, d - w], [a, yr, 0], [b, yr, 0]],
+    // The long slopes, eave to the gables' feet, then to the ridge.
+    [[x0, eave, w], [x1, eave, w], [b, yg, w - d], [a, yg, w - d]], [[av, yg, w - d], [bv, yg, w - d], [bv, yr, 0], [av, yr, 0]],
+    [[x1, eave, -w], [x0, eave, -w], [a, yg, d - w], [b, yg, d - w]], [[bv, yg, d - w], [av, yg, d - w], [av, yr, 0], [bv, yr, 0]],
     // The hipped feet at the ends.
     [[x0, eave, -w], [x0, eave, w], [a, yg, w - d], [a, yg, d - w]], [[x1, eave, w], [x1, eave, -w], [b, yg, d - w], [b, yg, w - d]],
     // The gables (a quad folded to a triangle).

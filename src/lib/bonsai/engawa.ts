@@ -21,6 +21,7 @@ import { woodBox, merge, at, tube, type Part, type WoodOpts } from './roomParts'
 import { FLOOR, BEAM, type HouseKit } from './room'
 import { GARDEN_BOUNDS, WEST_WALL } from './garden'
 import type { Floor } from './plan'
+import { hipCutQuad } from './roofs'
 
 const GY = GARDEN_BOUNDS.y
 const BOARDS = FLOOR - 0.02
@@ -117,7 +118,9 @@ export function buildEngawa (kit: HouseKit): Engawa {
   eaveGroup.position.set(-6.5, BEAM + 0.42, EC)
   eaveGroup.rotation.set(Math.PI / 2, 0.16, 0)
   turn.add(eaveGroup)
-  add(eaveGroup, new PlaneGeometry(3.2, EX1 - EX0), kit.eave, 0, 0, 0, { cast: true, receive: false })
+  // Cut along the hip (world z = -x), where the south eave ends (roofs.ts).
+  const eh = (EX1 - EX0) / 2
+  add(eaveGroup, hipCutQuad(3.2, EX1 - EX0, [[-1.6, -eh], [1.6, -eh + 3.2], [1.6, eh], [-1.6, eh]]), kit.eave, 0, 0, 0, { cast: true, receive: false })
   const rafters = batch()
   // Rafters from the corner of the house on; within the corner the hip takes them.
   for (let x = -4.75; x < EX1 - 0.2; x += 0.5) { rafters.box(2.95, 0.07, 0.1, -0.125, x - EC, 0.052, { grain: 'x', r: 0.006 }) }

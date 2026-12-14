@@ -110,7 +110,9 @@ Nothing is "fast enough" without a number.
 ## Branches
 
 In rough order. The measure has landed (`docs/MEASURE.md`, `npm run measure`,
-F2 or `?fps` for the counter). The next two make everything after them look
+F2 or `?fps` for the counter), and so have the helpers for nature's
+variation (`docs/VARIATION.md`, the workshop at `/?vary`): every piece from
+here on builds its boards, posts, stones, tiles and fences with them. The next two make everything after them look
 better, so they go first.
 
 ### 2. Light and materials
@@ -124,13 +126,6 @@ panning; tone mapping and exposure by hour; fog with depth. Light through
 paper screens that glows. One shared library of surfaces (old cedar, new
 cypress, plaster, tile, stone, moss, steel, chrome, glass, rubber, paper,
 cloth) so every later piece draws from the same shelf.
-
-### 3. Nature's variation
-
-A shared helper set for irregularity: no two boards, stones, tiles or
-leaves the same; edges worn, corners softened (no knife edges on anything
-a hand has touched); dirt where water runs and moss where it stays; lines
-that sag a little. Used by every piece after it.
 
 ### 4. The house, made true
 

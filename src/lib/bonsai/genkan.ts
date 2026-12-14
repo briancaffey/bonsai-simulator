@@ -23,7 +23,7 @@ import {
   MeshStandardMaterial, MeshPhysicalMaterial, MeshBasicMaterial, Color, Vector2, Vector3,
   DoubleSide, AdditiveBlending, Float32BufferAttribute, CircleGeometry, Matrix4, type BufferGeometry
 } from 'three'
-import { lerp, noise3, smooth as smoothstep } from './rng'
+import { lerp, noise3, makeRng, smooth as smoothstep } from './rng'
 import { canvas, tex } from './textures'
 import { woodBox, merge, at, lathe, tube, blossom, leaf, tint, type Part } from './roomParts'
 import { eased } from './roomFabric'
@@ -123,6 +123,76 @@ function umbrella (len: number): { paper: BufferGeometry, wood: BufferGeometry }
     { geo: new TorusGeometry(0.03, 0.006, 5, 12), m: at(0, len + 0.02, 0, 0, Math.PI / 2) }
   ])
   return { paper, wood }
+}
+
+/**
+ * What the lattice door's frosted glass shows, as light: four strips side by
+ * side, each 1 wide by 4 high: the day outside as seen from the hall through
+ * the east leaf and the west (the eave dark at the top, then the sky, the
+ * hedge and the gate's dark roof, the paving; the lattice's bars and rails
+ * dark against it), then the hall as seen from outside through each (dim,
+ * warm, brightest low by the lamp at the hall's east end, the shoe shelf a
+ * darker mass). All of it blurred as such glass blurs. And the pressed
+ * pattern, as a normal map: a field of small irregular facets.
+ */
+function frostedTexture (seed: number) {
+  const W = 512; const H = 512; const Q = W / 4
+  const { c, ctx } = canvas(W, H)
+  const r = makeRng(seed)
+  // The day outside, across both leaves (half the width): blurred bands and shapes.
+  ctx.filter = 'blur(10px)'
+  const sky = ctx.createLinearGradient(0, 0, 0, H)
+  sky.addColorStop(0, '#5a5a58'); sky.addColorStop(0.07, '#7c7e7c'); sky.addColorStop(0.12, '#e2e8ec'); sky.addColorStop(0.42, '#d8e0e2')
+  sky.addColorStop(0.5, '#9aa88a'); sky.addColorStop(0.66, '#6f7d5c'); sky.addColorStop(0.74, '#a6a294'); sky.addColorStop(1, '#bab4a6')
+  ctx.fillStyle = sky; ctx.fillRect(-20, -20, Q * 2 + 40, H + 40)
+  // The gate's roof and posts, dark, straight ahead; the pine beside it.
+  ctx.fillStyle = 'rgba(52,50,48,0.8)'; ctx.fillRect(Q * 0.55, H * 0.4, Q * 0.9, H * 0.05)
+  ctx.fillStyle = 'rgba(70,64,56,0.6)'; ctx.fillRect(Q * 0.65, H * 0.44, Q * 0.08, H * 0.26); ctx.fillRect(Q * 1.27, H * 0.44, Q * 0.08, H * 0.26)
+  ctx.fillStyle = 'rgba(60,78,50,0.55)'; ctx.beginPath(); ctx.ellipse(Q * 0.25, H * 0.4, Q * 0.3, H * 0.1, 0, 0, Math.PI * 2); ctx.fill()
+  for (let i = 0; i < 14; i++) { ctx.fillStyle = `rgba(${60 + r() * 40},${80 + r() * 30},${50 + r() * 20},0.35)`; ctx.beginPath(); ctx.ellipse(r() * Q * 2, H * (0.48 + r() * 0.16), 10 + r() * 30, 8 + r() * 20, 0, 0, Math.PI * 2); ctx.fill() }
+  // The bars and rails of the lattice, just outside the glass: softer than the frame, but plain.
+  ctx.filter = 'blur(2px)'
+  ctx.fillStyle = 'rgba(40,32,24,0.78)'
+  for (let leaf = 0; leaf < 2; leaf++) {
+    for (let i = 0; i < 15; i++) { ctx.fillRect(leaf * Q + (i + 0.5) / 15 * Q - 1.6, 0, 3.2, H) }
+    for (const y of [0.33, 0.66]) { ctx.fillRect(leaf * Q, H * (1 - y) - 1.5, Q, 3) }
+  }
+  // The hall from outside, across both leaves (mirrored as it is seen): warm and dim, the lamp low at the east end.
+  ctx.filter = 'blur(14px)'
+  const hall = ctx.createLinearGradient(0, 0, 0, H)
+  hall.addColorStop(0, '#3c3226'); hall.addColorStop(0.5, '#6a563e'); hall.addColorStop(0.85, '#8c7254'); hall.addColorStop(1, '#5e4c38')
+  ctx.fillStyle = hall; ctx.fillRect(Q * 2 - 20, -20, Q * 2 + 40, H + 40)
+  const lamp = ctx.createRadialGradient(Q * 2 + Q * 0.15, H * 0.82, 4, Q * 2 + Q * 0.15, H * 0.82, Q * 0.9)
+  lamp.addColorStop(0, 'rgba(255,214,160,0.95)'); lamp.addColorStop(0.4, 'rgba(230,170,110,0.5)'); lamp.addColorStop(1, 'rgba(0,0,0,0)')
+  ctx.fillStyle = lamp; ctx.fillRect(Q * 2, 0, Q * 2, H)
+  ctx.fillStyle = 'rgba(30,24,18,0.55)'; ctx.fillRect(Q * 2 + Q * 0.35, H * 0.55, Q * 0.6, H * 0.45)
+  ctx.fillStyle = 'rgba(255,236,200,0.12)'; ctx.fillRect(Q * 3.1, H * 0.3, Q * 0.6, H * 0.5)
+  ctx.filter = 'none'
+  const light = tex(c, { repeat: false })
+  // The pattern: small facets, each tilted its own way.
+  const P = 128
+  const pc = canvas(P, P * 2)
+  const img = pc.ctx.createImageData(P, P * 2)
+  const cells: Array<[number, number, number, number]> = []
+  for (let i = 0; i < 260; i++) { cells.push([r() * P, r() * P * 2, r() - 0.5, r() - 0.5]) }
+  for (let y = 0; y < P * 2; y++) {
+    for (let x = 0; x < P; x++) {
+      let best = 1e9; let nx = 0; let ny = 0
+      for (const [cx, cy, a, b] of cells) {
+        let dx = Math.abs(x - cx); let dy = Math.abs(y - cy)
+        dx = Math.min(dx, P - dx); dy = Math.min(dy, P * 2 - dy)
+        const d = dx * dx + dy * dy
+        if (d < best) { best = d; nx = a; ny = b }
+      }
+      const k = 1 / Math.hypot(nx * 0.6, ny * 0.6, 1)
+      const i = (y * P + x) * 4
+      img.data[i] = Math.round((nx * 0.6 * k * 0.5 + 0.5) * 255); img.data[i + 1] = Math.round((ny * 0.6 * k * 0.5 + 0.5) * 255); img.data[i + 2] = Math.round((k * 0.5 + 0.5) * 255); img.data[i + 3] = 255
+    }
+  }
+  pc.ctx.putImageData(img, 0, 0)
+  const pattern = tex(pc.c, { srgb: false })
+  pattern.repeat.set(5, 6)
+  return { light, pattern, dispose () { light.dispose(); pattern.dispose() } }
 }
 
 export function buildGenkan (kit: HouseKit): Genkan {
@@ -445,8 +515,26 @@ export function buildGenkan (kit: HouseKit): Genkan {
   finishShade()
 
   // ------------------------------------------------------------ doors
-  /** Pressed-pattern frosted glass: pale, letting the day through as a glow. */
-  const frosted = keep(new MeshStandardMaterial({ color: '#c8ccca', emissive: new Color('#eef2f4'), emissiveIntensity: 0.6, roughness: 0.35, transparent: true, opacity: 0.55, map: kit.speckle.map, side: DoubleSide, depthWrite: false }))
+  // Pressed-pattern frosted glass (型板ガラス): it lets light through and blurs everything behind it to colour and shape.
+  // Drawn opaque: the light it passes is its glow, from a picture of what lies beyond each face (frostedTexture), the day's
+  // from inside (the lattice's bars dark against it), the hall's lamp from outside after dark. Its own sheen and pattern
+  // take the light that falls on it.
+  const glassPics = keep(frostedTexture(kit.seed + 712))
+  const glassIn = { value: new Color(0, 0, 0) }; const glassOut = { value: new Color(0, 0, 0) }
+  const frosted = keep(new MeshStandardMaterial({ color: '#b4bab8', roughness: 0.42, emissive: new Color('#ffffff'), emissiveMap: glassPics.light, normalMap: glassPics.pattern, normalScale: new Vector2(0.35, 0.35), side: DoubleSide }))
+  frosted.onBeforeCompile = (sh) => {
+    sh.uniforms.glassIn = glassIn; sh.uniforms.glassOut = glassOut
+    sh.fragmentShader = 'uniform vec3 glassIn;\nuniform vec3 glassOut;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', [
+      '#ifdef USE_EMISSIVEMAP',
+      // The front faces the hall: the picture's first half is the day outside; the back, the second half, the hall within.
+      '  vec4 emissiveColor = texture2D( emissiveMap, vEmissiveMapUv * vec2( 0.5, 1.0 ) + vec2( gl_FrontFacing ? 0.0 : 0.5, 0.0 ) );',
+      '  totalEmissiveRadiance = emissiveColor.rgb * ( gl_FrontFacing ? glassIn : glassOut );',
+      // Seen from the hall it shows little of the light on its own face: what comes through it is most of it.
+      '  diffuseColor.rgb *= gl_FrontFacing ? 0.3 : 1.0;',
+      '#endif'
+    ].join('\n'))
+  }
+  frosted.customProgramCacheKey = () => 'frostedGlass'
   const doors: SlidingDoor[] = []
   const [koshiPlan, chanomaPlan, kitchenPlan] = GENKAN_DOORS as [DoorPlan, DoorPlan, DoorPlan]
 
@@ -483,9 +571,14 @@ export function buildGenkan (kit: HouseKit): Genkan {
       for (let i = 0; i < n; i++) { lb.box(0.03, top - bot, 0.022, 0.014, (top + bot) / 2, -w / 2 + st + (i + 0.5) * (w - st * 2) / n, { grain: 'y' }) }
       for (const y of [bot + (top - bot) * 0.33, bot + (top - bot) * 0.66]) { lb.box(0.02, 0.026, w - st * 2, 0.02, y, 0, { grain: 'z' }) }
       lb.build(pg, kit.post, { cast: true })
-      const pane = new Mesh(keep(new PlaneGeometry(w - st * 2, top - bot)), frosted)
+      // Each leaf its half of the pictures, the east one first.
+      const paneGeo = new PlaneGeometry(w - st * 2, top - bot)
+      const uv = paneGeo.getAttribute('uv')
+      for (let i = 0; i < uv.count; i++) { uv.setX(i, uv.getX(i) * 0.5 + (x > IN.line ? 0 : 0.5)) }
+      const pane = new Mesh(keep(paneGeo), frosted)
       pane.position.set(-0.01, (top + bot) / 2, 0); pane.rotation.y = -Math.PI / 2
-      pane.renderOrder = 1
+      // In the house's shadow: the sun reaches its inside face only through the glass, as its glow.
+      pane.receiveShadow = true
       pg.add(pane)
       // A brass pull let into the stile, both faces, and the lock plate with its keyhole where the leaves meet.
       const fit: Part[] = []
@@ -556,6 +649,7 @@ export function buildGenkan (kit: HouseKit): Genkan {
   }
 
   const lampAt = new Vector3(LAMP.x, BOARD_Y + 0.5, LAMP.z)
+  const dayLight = new Color(1.0, 0.98, 0.94); const dim = new Color()
   const seasonBloom: Record<Season, string> = { spring: '#e8889a', summer: '#4a62c8', autumn: '#7a4aa8', winter: '#b8243a' }
 
   return {
@@ -565,8 +659,12 @@ export function buildGenkan (kit: HouseKit): Genkan {
     setSun (v: number) {
       lampPaper.emissiveIntensity = lerp(2.4, 0.25, v)
       pool.opacity = lerp(0.28, 0, Math.min(1, v * 1.6))
-      // By day the frosted glass is the brightest thing in the hall; at night it goes grey.
-      frosted.emissiveIntensity = lerp(0.03, 0.22, Math.min(1, v * 1.4))
+      // By day the frosted glass is the brightest thing in the hall, never white; at dusk it goes blue and then grey. From
+      // outside after dark it glows with the lamp in the hall; by day the hall behind it is dim.
+      const day = Math.pow(smoothstep(0.01, 0.7, v), 0.6)
+      glassIn.value.setRGB(0.62, 0.68, 0.78).lerp(dayLight, smoothstep(0.15, 0.6, v)).multiplyScalar(lerp(0.006, 0.2, day))
+      const lit = 1 - smoothstep(0.12, 0.45, v)
+      glassOut.value.setRGB(1.0, 0.62, 0.3).multiplyScalar(0.5 * lit).add(dim.setRGB(0.05, 0.05, 0.048).multiplyScalar(day))
     },
     setSeason (season: Season) {
       bloomMat.color.set(seasonBloom[season])

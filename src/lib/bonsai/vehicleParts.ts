@@ -70,7 +70,9 @@ export const CH = {
   /** Rope and cord. */
   rope: 17,
   /** Lit plastic: the gauges' faces (decal with a glow when the lamps are on). */
-  gauge: 18
+  gauge: 18,
+  /** The ground a parked vehicle stands on, seen from far: gravel or bare earth in its vertex colour. */
+  ground: 19
 } as const
 
 /** The lamps, by index into the lamp uniform. */
@@ -539,8 +541,8 @@ export function vehicleMaterial (u: VehicleUniforms): MeshPhysicalMaterial {
           // Paint: colour coat; metallic flake glints under the lacquer; single-stage enamel chalks instead.
           float fl = vH(floor(vObj * 2400.0));
           diffuseColor.rgb = base * (1.0 + uFlake * 0.35 * (step(0.82, fl) * (fl - 0.82) * 6.0 - 0.15));
-          vRough = mix(0.32, 0.5, uChalk);
-          vMetal = 0.45 * uFlake;
+          vRough = mix(0.2, 0.5, uChalk);
+          vMetal = 0.35 * uFlake;
           vCoat = mix(1.0, 0.25, uChalk);
           float chalk = uChalk * (0.6 + 0.4 * smoothstep(0.0, 0.8, up.y)) * (0.7 + 0.6 * vF(vObj * 3.0));
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.85, 0.80), clamp(chalk * 0.25, 0.0, 1.0));
@@ -568,7 +570,7 @@ export function vehicleMaterial (u: VehicleUniforms): MeshPhysicalMaterial {
           // Tyre: very dark grey, greyer in the shoulders where dust settles.
           float side = abs(vObjN.z);
           diffuseColor.rgb = vec3(0.034, 0.034, 0.035) * (0.9 + 0.2 * vN(vObj * 200.0));
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.13, 0.12, 0.1), (0.25 + 0.5 * grime) * dustN * side);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.13, 0.12, 0.1), (0.1 + 0.2 * grime) * dustN * side);
           vRough = 0.86;
         } else if (vCh == 5.0) {
           diffuseColor.rgb = base;
@@ -609,7 +611,8 @@ export function vehicleMaterial (u: VehicleUniforms): MeshPhysicalMaterial {
           vec2 q2 = fract(q * 4.0) - 0.5;
           float net = min(abs(q2.x), abs(q2.y));
           if (ring > 0.07 && net > 0.08 && length(cell) > 0.12) discard;
-          diffuseColor.rgb = vec3(0.93, 0.92, 0.88);
+          // Cotton, a little yellowed: not paper white, which glares through the tinted glass.
+          diffuseColor.rgb = vec3(0.78, 0.76, 0.71);
           vRough = 0.85; vSheen = vec3(0.3);
         } else if (vCh == 12.0) {
           diffuseColor.rgb = base * (0.85 + 0.25 * vN(vObj * 500.0));
@@ -617,6 +620,9 @@ export function vehicleMaterial (u: VehicleUniforms): MeshPhysicalMaterial {
         } else if (vCh == 13.0) {
           diffuseColor.rgb = mix(vec3(0.05, 0.045, 0.04), vec3(0.16, 0.1, 0.06), vF(vObj * 9.0) * (0.4 + grime));
           vRough = 0.9;
+        } else if (vCh == 19.0) {
+          diffuseColor.rgb = base * (0.85 + 0.3 * vN(vObj * 40.0));
+          vRough = 0.95;
         } else if (vCh == 14.0) {
           // Wood: grain along the board (u), each board its own tone.
           float g = vN(vec3(vUvA.x * 3.0, vUvA.y * 60.0, 0.0)) * 0.6 + vN(vec3(vUvA.x * 12.0, vUvA.y * 240.0, 1.0)) * 0.4;
@@ -632,7 +638,11 @@ export function vehicleMaterial (u: VehicleUniforms): MeshPhysicalMaterial {
         }
         // Dust: thrown up by the wheels along the sills and the lower panels, settled on what faces up.
         if (vCh != 6.0 && vCh != 11.0 && vCh < 7.0 || vCh == 13.0 || vCh == 16.0) {
-          float d = uDust * (low * (0.55 + 0.45 * dustN) + 0.25 * smoothstep(0.6, 1.0, up.y) * dustN + 0.5 * grime * dustN);
+          // On what faces up an even film, only its finest grain varying; low on the flanks, heavier toward the sills.
+          float film = 0.14 * smoothstep(0.6, 1.0, up.y) * (0.85 + 0.15 * vN(vObj * 80.0));
+          float d = uDust * (low * (0.55 + 0.45 * dustN) + film + 0.5 * grime * (0.6 + 0.4 * dustN));
+          // Tyres are dressed black; what dust they carry is grey, and little of it.
+          if (vCh == 4.0) { d *= 0.3; }
           d = clamp(d, 0.0, 0.85);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42, 0.38, 0.32), d * 0.55);
           vRough = mix(vRough, 0.8, d * 0.8); vCoat *= 1.0 - d * 0.7;
@@ -685,6 +695,21 @@ export function vehicleMaterial (u: VehicleUniforms): MeshPhysicalMaterial {
             totalEmissiveRadiance += lc * lit * fac * (vCh == 18.0 ? 0.4 : 3.0);
           }
         }`)
+      .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
+        // The scene's sky map is warm and pale toward its horizon: at full strength a dark lacquer seen along
+        // its length turns the colour of that horizon, so paint takes less of it than chrome and glass do.
+        // Inside the cabin the sky is mostly roof: the cloth, the carpet, the dash and the lace see little of it.
+        if (vCh == 9.0 || vCh == 10.0 || vCh == 11.0 || vCh == 12.0 || vCh == 16.0) {
+          iblIrradiance *= 0.3; radiance *= 0.3;
+        }
+        // Looking down on a roof, the pale zenith would sit on its crown as a blotch: less of it there.
+        if (vCh == 0.0) {
+          float zen = mix(0.45, 0.22, smoothstep(0.75, 1.0, normalize(vWorldN).y));
+          radiance *= zen;
+          #ifdef USE_CLEARCOAT
+          clearcoatRadiance *= zen;
+          #endif
+        }`)
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
         material.clearcoat = vCoat * (1.0 - vSnowK);
         material.sheenColor = vSheen;`)
@@ -699,7 +724,7 @@ export function vehicleMaterial (u: VehicleUniforms): MeshPhysicalMaterial {
  */
 export function glassMaterial (u: VehicleUniforms, tint: ColorRepresentation = '#9fb3ad'): MeshPhysicalMaterial {
   const m = new MeshPhysicalMaterial({
-    color: new Color(tint), roughness: 0.03, metalness: 0, transparent: true, opacity: 1, depthWrite: false, side: DoubleSide, envMapIntensity: 1.2
+    color: new Color(tint), roughness: 0.03, metalness: 0, transparent: true, opacity: 1, depthWrite: false, side: DoubleSide, envMapIntensity: 1.7
   })
   m.name = 'vehicleGlass'
   m.onBeforeCompile = (shader) => {
@@ -739,8 +764,9 @@ export function glassMaterial (u: VehicleUniforms, tint: ColorRepresentation = '
         {
           // Glass shows the cabin through it head on and becomes a mirror at a slant.
           float ndv = abs(dot(normalize(normal), normalize(vViewPosition)));
-          float fres = 0.04 + 0.96 * pow(1.0 - ndv, 5.0);
-          float a = clamp(0.62 + fres * 0.38 + vInfo.w * 0.3, 0.0, 0.97);
+          // Square on, the cabin shows dimly through; toward a slant the sky's reflection takes over.
+          float fres = pow(1.0 - ndv, 3.0);
+          float a = clamp(0.46 + fres * 0.5 + vInfo.w * 0.3, 0.0, 0.97);
           diffuseColor.a = a;
         }
         #include <opaque_fragment>`)
@@ -1067,6 +1093,32 @@ export function bez (a: [number, number], b: [number, number], c: [number, numbe
 }
 
 /** Linear interpolation through a table of [x, y] knots (sorted by x), smooth between them (Catmull-Rom). */
+/**
+ * The outline of the patch a vehicle stands on, at angle `th` round its middle: a rounded rectangle of half
+ * length `hl` and half width `hw`, its edge wandering in and out as gravel or worn earth does. Metres.
+ */
+export function patchEdge (hl: number, hw: number, th: number, seed: number): [number, number] {
+  const c = Math.cos(th); const s = Math.sin(th)
+  // A superellipse: squarish, with round corners.
+  const n = 5
+  const r = 1 / ((Math.abs(c) / hl) ** n + (Math.abs(s) / hw) ** n) ** (1 / n)
+  const k = 1 + 0.05 * Math.sin(5 * th + seed) + 0.03 * Math.sin(11 * th + seed * 2.1) + 0.02 * Math.sin(23 * th + seed * 0.7) + 0.012 * Math.sin(41 * th + seed * 3.3)
+  return [c * r * k, s * r * k]
+}
+
+/** The patch, seen from far: a flat fan at the ground in its colour, drawn with the vehicle's body. */
+export function farPatch (S: Shape, cx: number, cz: number, hl: number, hw: number, seed: number, col: ColorRepresentation) {
+  S.set({ ch: CH.ground, col, grime: 0, part: PART.body, lamp: LAMP.none })
+  const n = 28
+  const y = 0.012
+  for (let k = 0; k < n; k++) {
+    const [x0, z0] = patchEdge(hl, hw, k / n * Math.PI * 2, seed)
+    const [x1, z1] = patchEdge(hl, hw, (k + 1) / n * Math.PI * 2, seed)
+    const p0 = new Vector3(cx + x0, y, cz + z0)
+    S.face(new Vector3(cx, y, cz), new Vector3(cx + x1, y, cz + z1), p0, p0)
+  }
+}
+
 export function curve (given: Array<[number, number]>) {
   const knots = [...given].sort((a, b) => a[0] - b[0])
   return (x: number) => {
@@ -1098,7 +1150,7 @@ export function tyre (S: Shape, r: number, w: number, rr: number, lod: Lod, o: {
   // The section: bead at the rim, sidewall bulging out, shoulder, tread across.
   const prof: Array<[number, number]> = lod === 'far'
     ? [[-hw * 0.9, rr], [-hw, r * 0.86], [-hw * 0.8, r], [hw * 0.8, r], [hw, r * 0.86], [hw * 0.9, rr]]
-    : [[-hw * 0.82, rr - 0.004], [-hw * 0.92, rr + 0.02], [-hw * 1.02, rr + (r - rr) * 0.45], [-hw * 0.99, r - 0.03], [-hw * 0.9, r - 0.008], [-hw * 0.7, r], [hw * 0.7, r], [hw * 0.9, r - 0.008], [hw * 0.99, r - 0.03], [hw * 1.02, rr + (r - rr) * 0.45], [hw * 0.92, rr + 0.02], [hw * 0.82, rr - 0.004]]
+    : [[-hw * 0.82, rr - 0.004], [-hw * 0.92, rr + 0.02], [-hw * 1.06, rr + (r - rr) * 0.42], [-hw * 0.99, r - 0.03], [-hw * 0.9, r - 0.008], [-hw * 0.7, r], [hw * 0.7, r], [hw * 0.9, r - 0.008], [hw * 0.99, r - 0.03], [hw * 1.06, rr + (r - rr) * 0.42], [hw * 0.92, rr + 0.02], [hw * 0.82, rr - 0.004]]
   // The lathe turns about x: build it about x and turn it so the axle lies along z.
   S.with(new Matrix4().makeRotationY(-Math.PI / 2), () => {
     S.lathe(prof, seg, true)

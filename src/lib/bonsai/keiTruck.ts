@@ -33,9 +33,12 @@
 // wheel is on the right.
 
 import { Vector3, Matrix4, Color, type BufferGeometry } from 'three'
-import { Shape, CH, LAMP, PART, curve, tyre, stations, vehicleUniforms, type Lod, type Station, type VehicleSpec } from './vehicleParts'
+import { Shape, CH, LAMP, PART, curve, tyre, stations, vehicleUniforms, farPatch, type Lod, type Station, type VehicleSpec } from './vehicleParts'
 import { ATLAS, vehicleAtlas } from './plates'
 import { clamp, lerp } from './rng'
+
+/** The ground it is parked on (vehicles.ts lays it near; far, the body draws it): centre, half length and width, metres. */
+export const KEI_PATCH = { cx: -0.25, cz: 0, hl: 2.5, hw: 1.25, seed: 4.1 }
 
 export const CARRY = {
   length: 3.195, width: 1.395, height: 1.66, wheelbase: 1.84, trackF: 1.17, trackR: 1.15,
@@ -177,6 +180,7 @@ function buildCarry (lod: Lod) {
       }
       S.set({ ch: CH.under, col: '#4a3a28', grime: 1 })
       S.patch([rim, deep], { flip: true })
+      S.patch([deep, rim], { flip: true })
       // The underside of the cab.
       S.set({ ch: CH.under, col: '#151412', grime: 0.8 })
       S.face(new Vector3(1.44, 0.42, 0), new Vector3(1.44, 0.42, 0.69), new Vector3(XB, 0.42, 0.69), new Vector3(XB, 0.42, 0))
@@ -392,6 +396,8 @@ function buildCarry (lod: Lod) {
     load(S, lod)
   }
 
+  // From far the patch it stands on is drawn with it: one draw fewer from the air.
+  if (far) { const P = KEI_PATCH; farPatch(S, P.cx, P.cz, P.hl, P.hw, P.seed, '#6b5a46') }
   return { opaque: S.geometry(), glass: far ? null : G.geometry() }
 }
 
@@ -494,7 +500,8 @@ function load (S: Shape, lod: Lod) {
   }
   crate(-1.38, DECK, 0.36, 0.06, 1)
   crate(-1.38, DECK, -0.08, -0.04, 0.86)
-  crate(-1.36, DECK + 0.3, 0.16, 0.5, 0.93)
+  // The third sits square across the other two, a little back from the headboard.
+  crate(-1.38, DECK + 0.3, 0.14, 0.03, 0.93)
   // The rope: a coil lying by the headboard, and a run from the stacked crates to a hook.
   S.set({ ch: CH.rope, col: '#b8a27a', grime: 0.2 })
   const coil: Vector3[] = []
@@ -513,8 +520,9 @@ const PLACES: Array<[number, number, number]> = [[-0.32, DECK + 0.01, 0.33], [-0
 
 function hull (): BufferGeometry {
   const S = new Shape()
-  S.box(0.82, 1.03, 0, 0.62, 0.61, 0.69)
-  S.box((BED0 + BED1) / 2, DECK + GATE / 2 - 0.05, 0, (BED0 - BED1) / 2, GATE / 2 + 0.05, BEDW)
+  // Inside the skin, so it shades nothing of the truck's own outside.
+  S.box(0.8, 1.02, 0, 0.58, 0.58, 0.65)
+  S.box((BED0 + BED1) / 2, DECK + GATE / 2 - 0.05, 0, (BED0 - BED1) / 2 - 0.02, GATE / 2 + 0.02, BEDW - 0.03)
   S.box(BED0, 1.1, 0, 0.02, 0.45, BEDW)
   for (const x of [AX, -AX]) { for (const z of [-0.58, 0.58]) { S.box(x, 0.24, z, 0.24, 0.24, 0.07) } }
   return S.geometry()

@@ -763,3 +763,38 @@ test('what is this? on foot in the bonsai room and in the pond garden', async ({
   })
   expect(errors).toEqual([])
 })
+
+test('the table draws the same after a trip into the air and back', async ({ page }) => {
+  test.skip(!!process.env.CI, 'needs a real graphics card')
+  test.setTimeout(120_000)
+  type Perf = {
+    setSpeed(v: number): void
+    debug: { quality(hold: boolean): unknown, orbit(speed: number): void, settled(): boolean, perfReset(): void, perf(): { calls: number }, eye(): { x: number, y: number, z: number } }
+  }
+  await page.goto('./?notour')
+  const webgl = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl2'))
+  test.skip(!webgl, 'no WebGL here')
+  await expect(page.getByTestId('bonsai-water')).toBeVisible({ timeout: 90_000 })
+  await page.evaluate(() => { const g = (window as unknown as { __bonsai: Perf }).__bonsai; g.setSpeed(0); g.debug.quality(true); g.debug.orbit(0) })
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __bonsai: Perf }).__bonsai.debug.settled()), { timeout: 60_000 }).toBe(true)
+  await page.waitForTimeout(1500)
+  /** The worst frame's draw calls over a second and a half. */
+  const calls = async () => {
+    await page.evaluate(() => (window as unknown as { __bonsai: Perf }).__bonsai.debug.perfReset())
+    await page.waitForTimeout(1500)
+    return page.evaluate(() => (window as unknown as { __bonsai: Perf }).__bonsai.debug.perf().calls)
+  }
+  const eye = () => page.evaluate(() => (window as unknown as { __bonsai: Perf }).__bonsai.debug.eye())
+  const start = await eye()
+  const before = await calls()
+  const above = page.getByTestId('bonsai-aerial')
+  await above.click()
+  await expect.poll(async () => (await eye()).y, { timeout: 20_000 }).toBeGreaterThan(start.y + 40)
+  await above.click()
+  // Down by the way it went up, to the very view it left.
+  await expect.poll(async () => { const e = await eye(); return Math.hypot(e.x - start.x, e.y - start.y, e.z - start.z) }, { timeout: 20_000 }).toBeLessThan(0.01)
+  await page.waitForTimeout(1000)
+  const after = await calls()
+  // Nothing shown for the air is left drawn: the same calls, give or take the mirror's flicker.
+  expect(Math.abs(after - before)).toBeLessThanOrEqual(6)
+})

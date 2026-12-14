@@ -55,8 +55,8 @@ const en = {
   },
   // Spots: where trees stand about the house, and carrying them there.
   spots: {
-    name: { table: 'Table', shelf: 'Shelf', toko: 'Alcove', jiita: 'Living room', genkan: 'Entrance', south: 'South veranda', west: 'West veranda', bench: 'Garden bench', tana: 'Benches by the pond', pond: 'Stone by the pond' },
-    at: { table: 'on the table', shelf: 'on the shelf', toko: 'in the alcove', jiita: 'on the board in the living room', genkan: 'on the shelf in the entrance', south: 'on the south veranda', west: 'on the west veranda', bench: 'on the bench in the garden', tana: 'on the benches in the pond garden', pond: 'on the stone at the water' },
+    name: { table: 'Table', shelf: 'Shelf', toko: 'Alcove', jiita: 'Living room', genkan: 'Entrance', south: 'South veranda', west: 'West veranda', bench: 'Garden bench', tana: 'Benches by the pond', pond: 'Stone by the pond', sagyo: 'Workroom' },
+    at: { table: 'on the table', shelf: 'on the shelf', toko: 'in the alcove', jiita: 'on the board in the living room', genkan: 'on the shelf in the entrance', south: 'on the south veranda', west: 'on the west veranda', bench: 'on the bench in the garden', tana: 'on the benches in the pond garden', pond: 'on the stone at the water', sagyo: 'on the turntable in the workroom' },
     elsewhere: 'About the house',
     moveTo: 'Move to',
     sent: '{species}: {place}.',
@@ -286,8 +286,8 @@ const ja: Strings = {
     driveTouch: 'パッドで走る・曲がる・ドラッグで見回す'
   },
   spots: {
-    name: { table: '卓', shelf: '棚', toko: '床の間', jiita: '茶の間の地板', genkan: '玄関', south: '南の縁側', west: '西の縁側', bench: '庭の盆栽棚', tana: '池の庭の盆栽棚', pond: '池のほとりの石' },
-    at: { table: '卓の上', shelf: '棚の上', toko: '床の間', jiita: '茶の間の地板', genkan: '玄関の飾り棚', south: '南の縁側', west: '西の縁側', bench: '庭の盆栽棚', tana: '池の庭の盆栽棚', pond: '池のほとりの石' },
+    name: { table: '卓', shelf: '棚', toko: '床の間', jiita: '茶の間の地板', genkan: '玄関', south: '南の縁側', west: '西の縁側', bench: '庭の盆栽棚', tana: '池の庭の盆栽棚', pond: '池のほとりの石', sagyo: '作業場' },
+    at: { table: '卓の上', shelf: '棚の上', toko: '床の間', jiita: '茶の間の地板', genkan: '玄関の飾り棚', south: '南の縁側', west: '西の縁側', bench: '庭の盆栽棚', tana: '池の庭の盆栽棚', pond: '池のほとりの石', sagyo: '作業場の回転台の上' },
     elsewhere: '家のあちこち',
     moveTo: '置き場所を替える',
     sent: '{species}を{place}へ移しました。',
@@ -515,8 +515,8 @@ const zh: Strings = {
     driveTouch: '方向键驾驶和转向 · 拖动环顾'
   },
   spots: {
-    name: { table: '桌子', shelf: '架子', toko: '壁龛', jiita: '起居室', genkan: '玄关', south: '南缘侧', west: '西缘侧', bench: '庭院盆景台', tana: '池边盆景架', pond: '池边的石头' },
-    at: { table: '桌上', shelf: '架上', toko: '壁龛里', jiita: '起居室的地板台上', genkan: '玄关的架子上', south: '南边的缘侧上', west: '西边的缘侧上', bench: '庭院里的盆景台上', tana: '池庭的盆景架上', pond: '水边的石头上' },
+    name: { table: '桌子', shelf: '架子', toko: '壁龛', jiita: '起居室', genkan: '玄关', south: '南缘侧', west: '西缘侧', bench: '庭院盆景台', tana: '池边盆景架', pond: '池边的石头', sagyo: '工作间' },
+    at: { table: '桌上', shelf: '架上', toko: '壁龛里', jiita: '起居室的地板台上', genkan: '玄关的架子上', south: '南边的缘侧上', west: '西边的缘侧上', bench: '庭院里的盆景台上', tana: '池庭的盆景架上', pond: '水边的石头上', sagyo: '工作间的转台上' },
     elsewhere: '屋里屋外',
     moveTo: '移到',
     sent: '{species}移到了{place}。',

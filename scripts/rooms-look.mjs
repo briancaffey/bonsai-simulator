@@ -131,15 +131,32 @@ const VIEWS = {
   'annex-rain': { cam: [[23.0, 1.6, -26.0], [20.0, 1.8, -31.5], 44], doors: {}, weather: 'rain', wet: 1, hours: [12, 18] },
   'annex-snow': { cam: [[23.0, 1.6, -26.0], [20.0, 1.8, -31.5], 44], doors: {}, weather: 'snow', snow: 0.8, day: 100, hours: [12] },
   'window-rain': { cam: [[17.2, 2.3, -31.2], [20, 1.9, -32.8], 40], doors: {}, weather: 'rain', wet: 1, hours: [12, 21] },
-  'window-snow': { cam: [[17.4, 2.6, -27.6], [20, 2.2, -27.3], 40], doors: {}, weather: 'snow', snow: 0.8, day: 100, hours: [12] }
+  'window-snow': { cam: [[17.4, 2.6, -27.6], [20, 2.2, -27.3], 40], doors: {}, weather: 'snow', snow: 0.8, day: 100, hours: [12] },
+  // Step 9: the workroom (sagyoba.ts), boards and earth floor, and its doors on the yard and the court. --set sagyoba
+  'sagyo-door': { cam: [[4.0, 2.6, -26.4], [4.6, 0.0, -33.5], 44], doors: { enSagyo: 1 } },
+  'sagyo-stand': { stand: [9.2, -28.3, 0.65, -0.12, false], doors: { sagyoYard: 1 } },
+  'sagyo-bench': { cam: [[7.3, 2.7, -32.2], [7.05, 0.7, -34.5], 44], doors: {} },
+  'sagyo-tree': { cam: [[7.0, 1.9, -32.9], [7.05, 1.35, -34.1], 34], doors: {} },
+  'sagyo-tools': { cam: [[8.1, 2.0, -32.9], [8.15, 0.86, -34.0], 36], doors: {} },
+  'sagyo-n': { cam: [[5.6, 2.8, -30.2], [9.9, 2.0, -29.9], 52], doors: {} },
+  'sagyo-shelves': { cam: [[7.4, 2.8, -32.0], [7.4, 1.4, -27.6], 50], doors: {} },
+  'sagyo-earth': { cam: [[8.8, 3.2, -29.4], [2.0, -0.6, -32.6], 48], doors: { sagyoYard: 1 } },
+  'sagyo-bins': { cam: [[3.0, 2.2, -31.4], [2.5, -0.4, -34.6], 44], doors: {} },
+  'sagyo-stove': { cam: [[2.6, 1.5, -30.2], [4.0, 0.3, -32.5], 42], doors: {}, day: 100 },
+  'sagyo-yard': { cam: [[4.3, 2.6, -31.2], [-3.0, 0.8, -31.0], 48], doors: { sagyoYard: 1 } },
+  'sagyo-from-yard': { cam: [[-4.5, 2.6, -29.8], [2.5, 0.4, -31.6], 46], doors: { sagyoYard: 1 } },
+  'sagyo-window-out': { cam: [[4.0, 2.4, -41.0], [6.0, 1.8, -35.0], 42], doors: {} },
+  'sagyo-rain': { cam: [[1.6, 2.6, -31.0], [2.6, -0.9, -27.7], 50], doors: {}, weather: 'rain', wet: 1, hours: [12, 21] },
+  'sagyo-snow': { cam: [[7.3, 2.8, -32.0], [7.3, 1.8, -36.0], 46], doors: {}, weather: 'snow', snow: 0.8, day: 100, hours: [12, 21] }
 }
-const FURO = Object.keys(VIEWS).slice(Object.keys(VIEWS).indexOf('furo-door'))
+const FURO = Object.keys(VIEWS).slice(Object.keys(VIEWS).indexOf('furo-door'), Object.keys(VIEWS).indexOf('sagyo-door'))
+const SAGYOBA = ['table-view', ...Object.keys(VIEWS).slice(Object.keys(VIEWS).indexOf('sagyo-door'))]
 const THIRD = ['table-view', 'kitchen-door', 'kitchen-n', 'kitchen-kneel', 'kitchen-s', 'counter-close', 'stove-close', 'sink-close', 'sink-near', 'lamp-up',
   'living-door', 'living-w', 'living-s', 'tv-close', 'tv-side', 'entrance-out', 'entrance-in', 'entrance-hall', 'glass-in', 'glass-out',
   'alcove-spring', 'alcove-summer', 'alcove-autumn', 'alcove-winter', 'alcove-close', 'alcove-kneel']
 const TORITSUGI = ['table-view', 'hall-landing', 'hall-n', 'hall-w', 'hall-kneel', 'hall-passage', 'hall-flower', 'hall-phone', 'hall-shikidai', 'hall-getabako']
 const only = opt('only', '')
-const SETS = { third: THIRD, toritsugi: TORITSUGI, furo: FURO }
+const SETS = { third: THIRD, toritsugi: TORITSUGI, furo: FURO, sagyoba: SAGYOBA }
 const views = only ? only.split(',') : SETS[opt('set', '')] ?? Object.keys(VIEWS)
 for (const v of views) { if (!VIEWS[v]) { console.error(`no view ${v}: ${Object.keys(VIEWS).join(' ')}`); process.exit(1) } }
 const tag = opt('tag', 'now')

@@ -21,7 +21,7 @@
 
 import {
   ShaderChunk, FogExp2, Vector3, Color, Scene, Mesh, MeshBasicMaterial, CircleGeometry,
-  type Object3D, type Material, type PMREMGenerator, type WebGLRenderTarget, type Texture
+  Box3, type Object3D, type Material, type PMREMGenerator, type WebGLRenderTarget, type Texture
 } from 'three'
 import { BEAM, CEIL } from './room'
 import { lerp, clamp, smooth } from './rng'
@@ -123,7 +123,7 @@ const FOG_FALL = 0.01
 export class SkyFog extends FogExp2 {
   readonly isFog = true
   far = 0
-  get near () { return this.density * 0.8 }
+  get near () { return this.density * 0.45 }
 }
 
 // ---------------------------------------------------------------- the chunks
@@ -327,11 +327,13 @@ export class SkyEnv {
 
 /**
  * Let the solid things of a garden cast shadows and everything in it receive
- * them: stones, lanterns, walls, shrubs, posts. Flat things (ground, gravel,
- * water) do not cast; nor does what is not lit (water, glows, sky), nor what
- * a material says it should not (`userData.noCast`).
+ * them: stones, lanterns, walls, shrubs, posts. What stands lower than
+ * `least` (world units) does not cast (ground, gravel, water, small stones);
+ * nor does what is not lit (water, glows, sky), what is transparent, or what
+ * is marked `userData.far`.
  */
-export function castIn (root: Object3D) {
+export function castIn (root: Object3D, least = 0.06) {
+  const scale = new Vector3()
   root.traverse((o) => {
     const m = o as Mesh
     if (!m.isMesh) { return }
@@ -342,7 +344,45 @@ export function castIn (root: Object3D) {
     const g = m.geometry
     if (!g.boundingBox) { g.computeBoundingBox() }
     const b = g.boundingBox
-    const tall = b ? (b.max.y - b.min.y) * Math.abs(m.scale.y) : 1
-    m.castShadow = tall > 0.06
+    m.getWorldScale(scale)
+    const tall = b ? (b.max.y - b.min.y) * Math.abs(scale.y) : 1
+    m.castShadow = tall > least
   })
+}
+
+/**
+ * Which casters the one shadow map draws, by where the eye is. Indoors and at
+ * the table, all of them. Walking outside, nothing small inside the rooms: the
+ * roof already shades it, and its shadows on the mats hardly show through a
+ * door. From the air, also nothing in the gardens lower than a person: at
+ * that distance a texel is a hand's width, and only trees, walls and the house
+ * read. What is switched off is remembered and switched back on; meshes made
+ * since keep whatever their makers gave them.
+ */
+export class Casters {
+  private off: Mesh[] = []
+  private mode: 'all' | 'out' | 'aerial' = 'all'
+  private box = new Box3()
+  private c = new Vector3()
+
+  set (scene: Object3D, mode: 'all' | 'out' | 'aerial', again = false) {
+    if (mode === this.mode && !again) { return }
+    this.mode = mode
+    for (const m of this.off) { m.castShadow = true }
+    this.off.length = 0
+    if (mode === 'all') { return }
+    scene.traverse((o) => {
+      const m = o as Mesh
+      if (!m.isMesh || !m.castShadow || o.userData.keepShadow) { return }
+      const g = m.geometry
+      if (!g.boundingBox) { g.computeBoundingBox() }
+      if (!g.boundingBox) { return }
+      this.box.copy(g.boundingBox).applyMatrix4(m.matrixWorld)
+      const size = this.box.getSize(this.c)
+      if (Math.max(size.x, size.y, size.z) > 6) { return }
+      this.box.getCenter(this.c)
+      const inside = indoors(this.c.x, this.c.z) && this.c.y < CEIL
+      if (inside || (mode === 'aerial' && size.y < 4)) { m.castShadow = false; this.off.push(m) }
+    })
+  }
 }

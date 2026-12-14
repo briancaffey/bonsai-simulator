@@ -2,7 +2,9 @@
 // the wood on it tree by tree, ridges beyond as flat layers paling into the
 // haze, the stream, the lane, mist, the near trees, and the house seen from
 // outside. It is built once, after the room is on screen, and is drawn only
-// where it can be seen. Nothing here casts or receives real-time shadows.
+// where it can be seen. The near trees and the house cast the sun's shadow and
+// the ground receives it (game.ts turns them on, light.ts says which); the
+// forest and the hills do neither.
 
 import {
   Group, Mesh, InstancedMesh, BufferGeometry, BufferAttribute, Float32BufferAttribute, SphereGeometry,

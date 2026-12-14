@@ -3,7 +3,7 @@
 
 import {
   WebGLRenderer, Scene, PerspectiveCamera, Group, Mesh, Vector2, Vector3, Color, Ray, Plane, MOUSE, TOUCH, Raycaster, Quaternion, Euler, Box3,
-  PCFShadowMap, AgXToneMapping, SRGBColorSpace, PMREMGenerator, CanvasTexture, InstancedMesh, RingGeometry, MeshBasicMaterial, Frustum, Box3 as Box, Matrix4,
+  PCFShadowMap, NeutralToneMapping, SRGBColorSpace, PMREMGenerator, CanvasTexture, InstancedMesh, RingGeometry, MeshBasicMaterial, Frustum, Box3 as Box, Matrix4,
   type Material, type WebGLRenderTarget, type Object3D
 } from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
@@ -33,7 +33,7 @@ import type { Land } from './land'
 import { Weather, LOOKS, type WeatherChoice, type WeatherId, type SkyNow, type Look } from './sky'
 import { CameraPath, fovOf, trackAt, type Shot, type PlayOptions, type CamAt } from './film'
 import { Post } from './post'
-import { Eye, SkyEnv, castIn, exposureFor, shadowFocus, viewOpen, indoors } from './light'
+import { Eye, SkyEnv, Casters, castIn, exposureFor, shadowFocus, viewOpen, indoors } from './light'
 import { buildPrecip, OUTSIDE, type Precip } from './precip'
 import { buildTreeSnow, type TreeSnow } from './treeSnow'
 import {
@@ -197,8 +197,8 @@ interface Filming {
 }
 
 const DAY_SECONDS = 12
-/** The exposure of the open garden at noon, under AgX; light.ts scales it for the place and the hour. */
-const EXPOSURE = 1.5
+/** The exposure of the open garden at noon; light.ts scales it for the place and the hour. */
+const EXPOSURE = 1.05
 /** The thickest limb that training wire will bend, as a radius. */
 const WIRE_REACH = 0.028
 /** The book on the table. */
@@ -339,6 +339,7 @@ export class BonsaiGame {
   private envPlace = 'room'
   private roomStale = true
   private castDone = { house: false, land: false }
+  private casters = new Casters()
   private focusAt = new Vector3()
   private envTimer = 0
   private slow = 0
@@ -409,8 +410,9 @@ export class BonsaiGame {
     renderer.shadowMap.enabled = true
     renderer.shadowMap.type = PCFShadowMap
     renderer.shadowMap.autoUpdate = false
-    // AgX keeps greens green and wood warm, and lets bright water and paper ease into white (chosen by pictures over ACES and neutral).
-    renderer.toneMapping = AgXToneMapping
+    // Khronos neutral, chosen by pictures: greens stay green and wood warm, and bright paper and water ease into white.
+    // ACES pushed greens to yellow and crushed the rooms; AgX greyed everything.
+    renderer.toneMapping = NeutralToneMapping
     renderer.outputColorSpace = SRGBColorSpace
     container.appendChild(renderer.domElement)
     renderer.domElement.style.display = 'block'
@@ -3540,10 +3542,13 @@ export class BonsaiGame {
       this.room.setShadowFocus(null)
     }
     // The gardens and the house outside cast, once they are built.
+    let built = false
     if (!this.castDone.house && this.house.garden) {
       this.castDone.house = true
       castIn(this.room.zones.south)
-      castIn(this.house.garden.group.parent ?? this.house.garden.group)
+      // Out in the gardens only what stands knee-high or more casts (stones, lanterns, shrubs, fences): the contact shade does the rest.
+      castIn(this.house.garden.group.parent ?? this.house.garden.group, 1.2)
+      built = true
     }
     if (!this.castDone.land && this.land) {
       this.castDone.land = true
@@ -3553,7 +3558,9 @@ export class BonsaiGame {
         const m = c as Mesh
         if (m.isMesh && !(m as InstancedMesh).isInstancedMesh && (m.material as Material).type === 'MeshLambertMaterial') { m.receiveShadow = true }
       }
+      built = true
     }
+    this.casters.set(this.scene, film || !mode || inside ? 'all' : aloft ? 'aerial' : 'out', built)
     const jump = p.distanceToSquared(this.lastEye) > 9
     this.lastEye.copy(p)
     const goal = this.exposureGoal()
@@ -3641,7 +3648,11 @@ export class BonsaiGame {
     this.precip.update(this.camera, { rain: look.rain, snow: look.snow, wind: look.wind, light: this.sky.light, time: this.clock, px: this.filming?.size[1] }, this.sky.wet)
     if (!film) { this.thumbs.step() }
     this.light(dt, aloft)
-    this.renderer.shadowMap.needsUpdate = film ? draw : this.frameNo % this.shadowEvery === 0
+    // Under cloud, snow or a new moon the sun casts nothing worth a pass: the last map stays, too faint to see, until it shines again.
+    // From the air a shadow moves less than a texel a frame: every third frame is enough.
+    const faint = this.room.sun.intensity < 0.12
+    const every = aloft ? Math.max(3, this.shadowEvery) : this.shadowEvery
+    this.renderer.shadowMap.needsUpdate = film ? draw : !faint && this.frameNo % every === 0
     if (film) {
       if (draw) { this.filmDraw(film) }
     } else {

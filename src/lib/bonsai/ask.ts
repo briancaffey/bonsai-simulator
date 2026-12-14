@@ -114,12 +114,37 @@ export function answerOf (hit: Intersection): Answer | null {
 /** The places a thing can be, for the card's second line. */
 export type Where = 'zashiki' | 'chanoma' | 'genkan' | 'daidokoro' | 'north' | 'south' | 'west' | 'roof' | 'valley'
 
-/** Which place a point is in: a room, a garden, the approach, the roof, or the valley beyond. */
-export function whereIs (p: Vector3): Where {
+/** The rooms under the roof. */
+const ROOMS = new Set<Where>(['zashiki', 'chanoma', 'genkan', 'daidokoro'])
+/**
+ * The house's own fabric, and the verandas' (posts, rails, sills, boards,
+ * eaves, gutters, walls, foundation stones, the doors and windows in the
+ * outer wall): out under the eaves it belongs to the room it stands against,
+ * not to the garden or the approach it stands in.
+ */
+const FABRIC = new Set(['engawa', 'hashira', 'kamoi', 'shikii', 'nageshi', 'beams', 'hisashi', 'soseki', 'plaster', 'shitamiita', 'doban', 'toi', 'tatedoi', 'kusaritoi', 'shoji', 'fusuma', 'hikido', 'itado', 'koshido', 'mado', 'katteguchi', 'kutsunugi'])
+/** The house's roof tiles, wherever over the eaves they are hit. */
+const ROOFING = new Set(['kawara', 'munagawara', 'onigawara', 'kemuridashi'])
+
+/**
+ * Which place a point is in: a room, a garden, the approach, the roof, or the
+ * valley beyond. With the key of what is there, a piece of the house or of a
+ * veranda out under the eaves answers with the room it belongs to.
+ */
+export function whereIs (p: Vector3, key?: string): Where {
   const z = zoneAt(p.x, p.z, 'valley' as never) as unknown as Where
-  if (z === 'valley' || Math.hypot(p.x - 6, p.z) > 46) { return 'valley' }
-  // Above the ceilings, under the roofs' drip lines, it is the roof.
-  if (p.y > CEIL + 0.3 && p.x > -7.4 && p.x < 19.9 && p.z > -7.4 && p.z < 7.4 && (z === 'zashiki' || z === 'chanoma' || z === 'genkan' || z === 'daidokoro')) { return 'roof' }
+  if (Math.hypot(p.x - 6, p.z) > 46) { return 'valley' }
+  // Under the roofs' drip lines; the eaves' own edges and gutters reach a little past them.
+  const eaves = p.x > -7.4 && p.x < 19.9 && p.z > -7.4 && p.z < 7.4
+  const edge = p.x > -8.2 && p.x < 20.5 && p.z > -8.2 && p.z < 8.2
+  if (edge && key && ROOFING.has(key)) { return 'roof' }
+  if (edge && key && FABRIC.has(key) && !ROOMS.has(z)) {
+    // The room it stands against: the nearest point inside the house's walls.
+    return zoneAt(Math.min(17.5, Math.max(-4.99, p.x)), Math.min(4.99, Math.max(-4.99, p.z)), 'zashiki') as Where
+  }
+  if (z === 'valley') { return 'valley' }
+  // Above the ceilings it is the roof.
+  if (p.y > CEIL + 0.3 && eaves && ROOMS.has(z)) { return 'roof' }
   return z
 }
 
@@ -162,12 +187,12 @@ export function audit (scene: Scene, skip: ReadonlySet<Object3D>): AuditRow[] {
       if (!geo.boundingSphere) { geo.computeBoundingSphere() }
       _s.copy(geo.boundingSphere as Sphere).applyMatrix4(m.matrixWorld)
     }
-    const where = whereIs(_c.copy(_s.center))
+    let key: string | null = null
+    for (let p: Object3D | null = m; p && !key; p = p.parent) { if (typeof p.userData.info === 'string') { key = p.userData.info } }
+    const where = whereIs(_c.copy(_s.center), key ?? undefined)
     const mat = (Array.isArray(m.material) ? m.material[0] : m.material) as Material & { color?: { getHexString: () => string } }
     const hint = `${geo.type} ${mat.type}${mat.color ? ' #' + mat.color.getHexString() : ''} at ${_s.center.x.toFixed(1)},${_s.center.y.toFixed(1)},${_s.center.z.toFixed(1)} r ${_s.radius.toFixed(1)}`
     const kind = m.isBatchedMesh ? 'batched' : m.isInstancedMesh ? 'instanced' : 'mesh'
-    let key: string | null = null
-    for (let p: Object3D | null = m; p && !key; p = p.parent) { if (typeof p.userData.info === 'string') { key = p.userData.info } }
     if (m.isBatchedMesh) {
       // The forest: its stand-ins say what each kind is.
       const kinds = m.children.filter(c => typeof c.userData.info === 'string').map(c => c.userData.info as string)

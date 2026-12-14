@@ -2743,7 +2743,7 @@ export class BonsaiGame {
     this.closeLook()
     this.asked = a
     this.state.about = a?.key ?? null
-    this.state.aboutAt = a ? whereIs(a.point) : null
+    this.state.aboutAt = a ? whereIs(a.point, a.key) : null
     const v = a ? a.point.clone().project(this.camera) : null
     this.state.aboutXY = v ? [(v.x + 1) / 2, (1 - v.y) / 2] : null
     if (a) { this.audio.click() }

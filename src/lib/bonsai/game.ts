@@ -625,7 +625,7 @@ export class BonsaiGame {
 
   private prewarm (root: Object3D) {
     if (this.disposed) { return }
-    const go = () => { if (!this.disposed) { void this.renderer.compileAsync(root, this.camera, this.scene).catch(() => {}) } }
+    const go = () => { if (!this.disposed) { const r = this.renderer; const was = r.getRenderTarget(); r.setRenderTarget(this.post.targets()[0] ?? null); void r.compileAsync(root, this.camera, this.scene).catch(() => {}); r.setRenderTarget(was) } }
     if ('requestIdleCallback' in window) { window.requestIdleCallback(go, { timeout: 3000 }) } else { setTimeout(go, 200) }
   }
 

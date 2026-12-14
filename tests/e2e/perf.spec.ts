@@ -48,3 +48,73 @@ test('the frame counter shows with ?fps or F2, and the measure reads what is dra
   })
   expect(errors).toEqual([])
 })
+
+// The garden's own trees (collection.ts) are grown while the page starts and
+// kept, their shaders compiled with the rest of the scene: coming out to them
+// for the first time, after the page has been idle a while, must not stall.
+type Arrive = {
+  collection: { update: (...a: unknown[]) => void }
+  debug: {
+    settled(): boolean
+    perfReset(): void
+    perf(): { frameMs: { max: number } }
+    stand(x: number, z: number, yaw: number, pitch?: number): void
+    collection(shown?: boolean): Array<{ id: string, full: boolean }>
+  }
+}
+type Recorded = { __coll: number, __bonsai: Arrive }
+
+test('out into the yard and up to the shohin stand for the first time, without a stall', async ({ page }) => {
+  test.skip(!!process.env.CI, 'needs a real graphics card')
+  test.setTimeout(180_000)
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.goto('./?notour')
+  const webgl = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl2'))
+  test.skip(!webgl, 'no WebGL here')
+  await expect.poll(() => page.evaluate(() => !!(window as unknown as { __bonsai?: Arrive }).__bonsai?.debug?.settled()), { timeout: 90_000 }).toBe(true)
+  await page.waitForTimeout(4000)
+  // The longest frame (the game's own record, from one frame to the next), and the longest the collection's update took.
+  await page.evaluate(() => {
+    const w = window as unknown as Recorded
+    const c = w.__bonsai.collection
+    const update = c.update.bind(c)
+    w.__coll = 0
+    c.update = (...a: unknown[]) => { const s = performance.now(); update(...a); w.__coll = Math.max(w.__coll, performance.now() - s) }
+  })
+  const record = async (stand: [number, number, number, number], ms: number) => {
+    await page.evaluate((s) => { const w = window as unknown as Recorded; w.__coll = 0; w.__bonsai.debug.perfReset(); w.__bonsai.debug.stand(...s) }, stand)
+    await page.waitForTimeout(ms)
+    return page.evaluate(() => { const w = window as unknown as Recorded; return { worst: w.__bonsai.debug.perf().frameMs.max, coll: w.__coll } })
+  }
+
+  await test.step('first out into the yard: the outdoors drawn without compiling its shaders on the spot', async () => {
+    const r = await record([21.5, -8.8, 2.1, -0.02], 3000)
+    test.info().annotations.push({ type: 'yard', description: `worst frame ${r.worst.toFixed(1)} ms, collection ${r.coll.toFixed(1)} ms` })
+    // Compiled on the spot, this frame took from half a second to nearly three; what is left (about 100 ms here) is not the
+    // collection's: the first use of the outdoors' shaders, the sky's own, the shadows' depth.
+    expect(r.worst).toBeLessThan(250)
+    expect(r.coll).toBeLessThan(5)
+  })
+
+  await test.step('by the shohin stand with the collection not drawn, and back across the pond garden: all else there has been drawn once', async () => {
+    // What is not the collection's (the garden round the stand, its first frames) is paid for here, out of the measure.
+    await page.evaluate(() => (window as unknown as Recorded).__bonsai.debug.collection(false))
+    await record([15.4, 15.6, Math.PI, -0.25], 3000)
+    await page.evaluate(() => (window as unknown as Recorded).__bonsai.debug.collection(true))
+    await record([15.4, 6.6, Math.PI, -0.1], 3000)
+    const full = (await page.evaluate(() => (window as unknown as Recorded).__bonsai.debug.collection())).filter(t => t.id.startsWith('shohin') && t.full)
+    expect(full).toEqual([])
+  })
+
+  await test.step('up to the stand: its nearest trees drawn in full at once, and no frame over 50 ms', async () => {
+    const r = await record([15.4, 15.6, Math.PI, -0.25], 2500)
+    test.info().annotations.push({ type: 'shohin', description: `worst frame ${r.worst.toFixed(1)} ms, collection ${r.coll.toFixed(1)} ms` })
+    const full = (await page.evaluate(() => (window as unknown as Recorded).__bonsai.debug.collection())).filter(t => t.full).map(t => t.id)
+    expect(full.some(id => id.startsWith('shohin'))).toBe(true)
+    // Grown on the spot, a full tree took 20 ms and more of the collection's update; kept, it is only shown.
+    expect(r.coll).toBeLessThan(10)
+    expect(r.worst).toBeLessThan(50)
+  })
+  expect(errors).toEqual([])
+})

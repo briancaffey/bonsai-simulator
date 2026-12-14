@@ -12,7 +12,8 @@
 // Options: --port (4199), --url <running app>, --only crown|kei,
 // --conditions day,night (some of day, dusk, night, rain, snow),
 // --skip-pictures, --skip-timing, --turn-runs n (only turning round at each end, n times), --spikes (on the timed
-// drive, say what each frame's work over 25 ms did: shaders compiled, textures and geometries made). The timed drive runs uncapped (as the
+// drive, say what each frame's work over 25 ms did: shaders compiled, textures and geometries made, and the milliseconds of it spent
+// in the collection's update, collection.ts). The timed drive runs uncapped (as the
 // measure does), so its frame times say how much room there is; judge them
 // against each other, and the counts against the budget (350 calls, 1.5
 // million triangles).
@@ -161,14 +162,19 @@ async function open (uncapped) {
       // Each animation frame's own work, timed: the game's frame (and the pilot's) runs inside these callbacks.
       const r = window.__bonsai.debug.renderer()
       window.__spikes = []
+      // The collection's own share of a frame (collection.ts, update): its trees are grown and swapped there.
+      const c = window.__bonsai.collection
+      let coll = 0
+      if (c?.update) { const u = c.update.bind(c); c.update = (...x) => { const s = performance.now(); u(...x); coll += performance.now() - s } }
       const raf = window.requestAnimationFrame.bind(window)
       window.requestAnimationFrame = (cb) => raf((t) => {
         const p0 = r.info.programs?.length ?? 0; const t0 = r.info.memory.textures; const g0 = r.info.memory.geometries
+        coll = 0
         const a = performance.now(); cb(t); const ms = performance.now() - a
         const programs = (r.info.programs?.length ?? 0) - p0
         if (ms > 25 || programs) {
           const d = window.__bonsai.debug.drive(); const at = d?.car ? d.poses[d.car] : null
-          window.__spikes.push({ ms: +ms.toFixed(1), programs, textures: r.info.memory.textures - t0, geometries: r.info.memory.geometries - g0, at: at ? at.map(v => +v.toFixed(0)) : null })
+          window.__spikes.push({ ms: +ms.toFixed(1), collection: +coll.toFixed(1), programs, textures: r.info.memory.textures - t0, geometries: r.info.memory.geometries - g0, at: at ? at.map(v => +v.toFixed(0)) : null })
         }
       })
     })

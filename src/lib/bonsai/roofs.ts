@@ -44,7 +44,7 @@ export const TILE_LOOK: WeatherOpts = { dirt: 0.45, moss: 0.35, wear: 0.15, blea
 export const WOOD_LOOK: WeatherOpts = { dirt: 0.5, moss: 0.3, wear: 0.4, bleach: 0.45, splash: 0.3, streak: 0.3, foot: 0, wearTone: 0.5 }
 
 /** The grey of smoked tile, and the white of the lime under the ridges. */
-export const TILE_GREY = new Color('#6a6f74')
+export const TILE_GREY = new Color('#5e6368')
 export const LIME = new Color('#e4e0d6')
 
 /** Hooks a material's shader for the land's light (houseShell gives landShade's). */

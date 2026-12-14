@@ -584,6 +584,7 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
     layCoping(f, { pts, y: GY + PLATE + 0.15, half: 0.26, ends, seed: seed + s }, sh)
     to.add(f.build(new Vector3(pts[0]?.[0] ?? 0, GY + 3, pts[0]?.[1] ?? 0), 'gardenwall'))
     const shadow = sh.build()
+    shadow.userData.ownShadow = true
     keep(shadow.geometry); keep(shadow.material as Material)
     to.add(shadow)
     copings.push(f)

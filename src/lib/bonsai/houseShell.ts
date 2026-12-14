@@ -249,6 +249,7 @@ export function buildHouseShell (seed: number, wind: Wind, shade: LandShade): Ho
   const field = new TileField(tileMat, woodMat)
   const shadow = new ShadowShell()
 
+  // (The main roof casts through light.ts's roofShade; the shell below is for the smaller roofs.)
   // ------------------------------------------------------------ main roof
   const { x0: X0, x1: X1, w: W, d: DD, o: OO } = ROOF
   const vergeX = [X0 + DD - OO, X1 - DD + OO] as const
@@ -260,7 +261,7 @@ export function buildHouseShell (seed: number, wind: Wind, shade: LandShade): Ho
       range: (v) => { const rr = v * COS; return rr < DD ? [X0 + rr, X1 - rr] : [vergeX[0], vergeX[1]] },
       vTop: W / COS, u0: vergeX[0], pitch: (vergeX[1] - vergeX[0]) / upperCols,
       verge: [true, true], vergeFrom: DD / COS,
-      seed: seed + (sz > 0 ? 1 : 2), mossReach: 1.4, shadow
+      seed: seed + (sz > 0 ? 1 : 2), mossReach: 1.4
     })
   }
   // The hipped ends, up to the foot of each gable; the north one stays damp.
@@ -269,20 +270,20 @@ export function buildHouseShell (seed: number, wind: Wind, shade: LandShade): Ho
       at: (u, v, out) => { const rr = v * COS; const x = sx > 0 ? X0 + rr : X1 - rr; return out.set(x, seat(rr, x, u), u) },
       range: (v) => { const rr = v * COS; return [-(W - rr), W - rr] },
       vTop: DD / COS, u0: -TILE.pitch / 2,
-      seed: seed + (sx > 0 ? 3 : 4), mossReach: 1.6, damp: sx < 0 ? 0.3 : 0, shadow
+      seed: seed + (sx > 0 ? 3 : 4), mossReach: 1.6, damp: sx < 0 ? 0.3 : 0
     })
   }
   // The main ridge, broken by the smoke vent; the verges' ridges down to the gables' feet; the hips; the gables' feet.
   const ridgeAt = (x: number) => seat(W, x, 0) + 0.03
   let ridgeTop = 0
   for (const [a, b] of [[vergeX[0] - 0.05, VENT.x - VENT.len / 2], [VENT.x + VENT.len / 2, vergeX[1] + 0.05]] as const) {
-    ridgeTop = layRidge(field, { path: (t, out) => { const x = lerp(a, b, t); return out.set(x, ridgeAt(x), 0) }, layers: 5, cap: 0.2, seed: seed + 40 + a, drop: ROOF.s, shadow })
+    ridgeTop = layRidge(field, { path: (t, out) => { const x = lerp(a, b, t); return out.set(x, ridgeAt(x), 0) }, layers: 5, cap: 0.2, seed: seed + 40 + a, drop: ROOF.s })
   }
   for (const [ix, xv] of [[0, vergeX[0] + 0.33], [1, vergeX[1] - 0.33]] as const) {
     for (const sz of [1, -1]) {
       layRidge(field, {
         path: (t, out) => { const rr = lerp(W, DD, t); const z = sz * (W - rr); return out.set(xv, seat(rr, xv, z) + 0.03, z) },
-        layers: 3, cap: 0.15, seed: seed + 50 + ix * 2 + sz, drop: 0.15, scale: 0.9, shadow
+        layers: 3, cap: 0.15, seed: seed + 50 + ix * 2 + sz, drop: 0.15, scale: 0.9
       })
       // Its foot: a small ogre tile looking down the verge.
       const rr = DD + 0.05; const z = sz * (W - rr)
@@ -292,12 +293,12 @@ export function buildHouseShell (seed: number, wind: Wind, shade: LandShade): Ho
       const ex = ix === 0 ? X0 : X1
       layRidge(field, {
         path: (t, out) => { const rr2 = lerp(DD, HIP_END, t); const x = lerp(hx, ex + (ix === 0 ? HIP_END : -HIP_END), t); const zz = sz * (W - rr2); return out.set(x, seat(rr2, x, zz) + 0.03, zz) },
-        layers: 3, cap: 0.16, seed: seed + 70 + ix * 2 + sz, drop: 0.4, scale: 0.9, shadow
+        layers: 3, cap: 0.16, seed: seed + 70 + ix * 2 + sz, drop: 0.4, scale: 0.9
       })
       // Below it, a row of caps runs on over the cut tiles to the corner's lifted tip.
       layRidge(field, {
         path: (t, out) => { const rr2 = lerp(HIP_END + 0.05, 0.04, t); const x = ex + (ix === 0 ? rr2 : -rr2); const zz = sz * (W - rr2); return out.set(x, seat(rr2, x, zz) + 0.03, zz) },
-        layers: 0, cap: 0.15, seed: seed + 75 + ix * 2 + sz, drop: 0.4, scale: 0.9, bed: false, shadow
+        layers: 0, cap: 0.15, seed: seed + 75 + ix * 2 + sz, drop: 0.4, scale: 0.9, bed: false
       })
       // The hip ends a little short of the corner in a small ogre tile.
       const ox = ex + (ix === 0 ? HIP_END - 0.05 : -HIP_END + 0.05); const oz = sz * (W - HIP_END + 0.05)
@@ -305,7 +306,7 @@ export function buildHouseShell (seed: number, wind: Wind, shade: LandShade): Ho
     }
     // The foot of the gable: two noshi courses where the hipped end meets the gable's wall.
     const gx = ix === 0 ? X0 + DD + 0.02 : X1 - DD - 0.02
-    layRidge(field, { path: (t, out) => { const z = lerp(-(W - DD), W - DD, t); return out.set(gx, seat(DD, gx, z) + 0.03, z) }, layers: 2, cap: 0.13, seed: seed + 90 + ix, drop: 0.3, scale: 0.85, shadow })
+    layRidge(field, { path: (t, out) => { const z = lerp(-(W - DD), W - DD, t); return out.set(gx, seat(DD, gx, z) + 0.03, z) }, layers: 2, cap: 0.13, seed: seed + 90 + ix, drop: 0.3, scale: 0.85 })
     // The great ogre tiles at the main ridge's ends.
     const ox = ix === 0 ? vergeX[0] - 0.08 : vergeX[1] + 0.08
     oni(V3(ox, ridgeAt(ox) - 0.02, 0), V3(ix === 0 ? -1 : 1, 0, 0), 1.05, 90 + ix)
@@ -796,7 +797,7 @@ export function buildHouseShell (seed: number, wind: Wind, shade: LandShade): Ho
   for (const s of [plaster, dark, timber]) { keep(s.map); keep(s.normalMap) }
   const copper = keep(new MeshStandardMaterial({ color: '#ffffff', roughness: 0.55, metalness: 0.15, vertexColors: true, envMapIntensity: 0.6 }))
   weathered(copper, { snow: 1, wet: 1 })
-  const oniMat = keep(new MeshStandardMaterial({ color: '#6a6f74', roughness: 0.5, metalness: 0.22, vertexColors: true, envMapIntensity: 0.8 }))
+  const oniMat = keep(new MeshStandardMaterial({ color: '#5e6368', roughness: 0.5, metalness: 0.22, vertexColors: true, envMapIntensity: 0.8 }))
   applyWeather(oniMat, { ...TILE_LOOK })
   weathered(oniMat, { snow: 1, wet: 1 })
   const mats: Record<string, Material> = {
@@ -828,6 +829,7 @@ export function buildHouseShell (seed: number, wind: Wind, shade: LandShade): Ho
   for (const o of onis) { o.dispose() }
   g.add(field.build(V3(6, 20, -30)))
   const shell = shadow.build()
+  shell.userData.ownShadow = true
   keep(shell.geometry); keep(shell.material as Material)
   g.add(shell)
 

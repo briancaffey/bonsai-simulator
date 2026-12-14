@@ -241,10 +241,14 @@ the date in the era's calendar.
 
 ### 13. Looking
 
-"What is this?" on everything, everywhere. The card shows the thing above
-its text in a small view of its own that turns, pans and zooms (one small
-renderer shared by all cards, drawing a clone or the object's own mesh
-under neutral light; released when the card closes).
+Landed (`ask.ts`, `lookView.ts`): "what is this?" on foot, in every room
+and garden and from the air (right-click, hold `?`, long press), and a
+card that shows the thing in a small view of its own that turns, pans
+and zooms, released on close. 766 of 774 meshes answer by name
+(`scripts/ask-audit.mjs`). Left: a veranda post says it is in the dry
+garden; the tatami view shows a yellow band; a bonsai's leaves stir in
+the card; a forest tree shows as one small tree; the other rooms' posts
+and rails answer as the room; touch gestures untried on a real phone.
 
 ### 14. Walking
 

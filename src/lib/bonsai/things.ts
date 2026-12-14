@@ -210,7 +210,26 @@ const en: Record<string, Thing> = {
   mado: { name: 'Kitchen window', native: '窓', text: 'A window over the sink, barred outside with bamboo. It lets the steam out and the light of the north side in, which stays even all day: the light to see what you are cutting by.' },
   manaita: { name: 'Chopping board', native: 'まな板', text: 'A board of soft wood that is kind to the knife\'s edge. It is wetted before use, so that smells and stains do not soak in. Half a daikon and the knife lie on it as they were left.' },
   ikezoko: { name: 'Pond bed', native: '池底', text: 'Gravel and stones on the bottom of the pond, fallen from the bank or set there. The water is kept clear enough to see them, and the koi nose among them for food.' },
-  karikomi: { name: 'Clipped shrubs', native: '刈り込み', text: 'Evergreen shrubs sheared into low mounds along the approach. Clipped after the spring growth and again in autumn, they stay dense down to the ground.' }
+  karikomi: { name: 'Clipped shrubs', native: '刈り込み', text: 'Evergreen shrubs sheared into low mounds along the approach. Clipped after the spring growth and again in autumn, they stay dense down to the ground.' },
+  // The collection round the house (collection.ts) and what it stands on (stands.ts).
+  hinadan: { name: 'Stepped stand', native: '雛壇', text: 'Three shelves rising to the back, for shohin. Small pots dry out within a day in summer, so the little trees are kept together where they can all be watered at once, and each stands clear of the one in front.' },
+  shohin: { name: 'Shohin', native: '小品', text: 'A tree small enough to hold in one hand, under twenty centimetres. A shohin takes as long to make as a big tree: every branch has to be built with only a few leaves to work with.' },
+  sarubo: { name: 'Monkey pole', native: '猿棒', text: 'A single thick post with a board on top, for a big tree that deserves to stand alone. Standing apart, it gets sun and air on every side, and it is turned a quarter every week or two so that it grows evenly.' },
+  meiboku: { name: 'Old black pine', native: '名木', text: 'The oldest tree of the collection, near a metre across, trained for generations. Its candles are pinched in spring and its old needles pulled in autumn, every year, or the inner branches die from the shade.' },
+  kengaidai: { name: 'Cascade stand', native: '懸崖台', text: 'A tall, narrow stand, so that a cascade can fall below its pot as a tree on a cliff hangs down over the rock. On a bench, the trunk would have nowhere to go.' },
+  yoseue: { name: 'Forest planting', native: '寄せ植え', text: 'Several trees of one kind on a shallow tray, set as a grove. The trees are always an odd number, of different heights, with the tallest a little off centre; a person looking should not be able to see two in a line.' },
+  nesabaki: { name: 'Repotting', native: '根さばき', text: 'A pine lifted out of its pot in early spring, its old soil combed out of the roots with a chopstick. A third of the roots are cut back, and the tree goes into fresh akadama in the pot that waits beside it.' },
+  nekiri: { name: 'Root mass', native: '根', text: 'The roots combed out on the newspaper. The thick ones heading straight down are cut off, and the fine ones near the trunk are kept: the tree drinks through them.' },
+  kaitendai: { name: 'Turntable', native: '回転台', text: 'A heavy round board on a bearing. The tree is turned on it while it is wired or pruned, so that each side can be looked at from the front without lifting the pot.' },
+  akadamabukuro: { name: 'Bags of akadama', native: '赤玉土の袋', text: 'Akadama comes in fourteen-litre sacks, graded by the size of the grains. Fine grains go to shohin, medium to most trees, coarse to the bottom of a big pot so that water drains through.' },
+  naeba: { name: 'Nursery', native: '苗場', text: 'Young stock growing on. Planks over concrete blocks keep the pots off the ground, so that roots do not go into the earth through the holes and the slugs have farther to climb.' },
+  sozai: { name: 'Young stock', native: '素材', text: 'Trees being grown on to thicken before they are styled. Left in a big pot or the ground, a trunk thickens many times faster than in a bonsai pot, and the scars of the cut branches close.' },
+  ikuseibachi: { name: 'Training pot', native: '育成鉢', text: 'A black plastic pot or a plain one of terracotta, much bigger than the bonsai pot the tree will end in. It holds enough soil for strong growth, and it does not matter if it cracks.' },
+  kibako: { name: 'Grow box', native: '木箱', text: 'A box of rough boards, filled with coarse soil. A tree in a box grows almost as fast as in the ground, and its roots stay shallow and spread, ready for a shallow pot later.' },
+  sashiki: { name: 'Cuttings', native: '挿し木', text: 'Pieces of this year\'s shoots, cut in early summer, their leaves halved, stuck in a tray of fine akadama and kept moist in the shade. Junipers, elms and azaleas root easily; pines hardly ever.' },
+  toriki: { name: 'Air layer', native: '取り木', text: 'A ring of bark is stripped from a branch, and the wound is wrapped in wet sphagnum moss and clear film. Roots grow into the moss over a summer; then the branch is cut off below them and potted as a new tree.' },
+  kokedama: { name: 'Moss ball', native: '苔玉', text: 'A small plant whose roots are packed in a ball of clay and peat, wrapped in moss and bound with thread, and set on a dish. It is watered by dipping the whole ball in a bowl.' },
+  kusamono: { name: 'Accent planting', native: '草物', text: 'Grass, a fern or a wild flower in a small pot, set beside a tree when it is shown. It says the season and the place: a clump of grass is a meadow, and the tree above it is a tree in that meadow.' }
 }
 
 const ja: Record<string, Thing> = {
@@ -414,7 +433,25 @@ const ja: Record<string, Thing> = {
   mado: { name: '台所の窓', text: '流しの上の窓。外に竹の格子。湯気を逃がし、北の庭の光を入れます。北の光は一日中むらがなく、手元を見るのにいちばんです。' },
   manaita: { name: 'まな板', text: '刃に優しい柔らかい木の板。使う前に水で濡らすと、においや色が染み込みません。半分の大根と包丁が、置いたときのままです。' },
   ikezoko: { name: '池底', text: '池の底の砂利と石。岸から落ちたものも、据えたものもあります。水はそれが見えるほど澄ませておき、鯉はその間をつついて餌を探します。' },
-  karikomi: { name: '刈り込み', text: '門までの道沿いに、常緑の低木を低い丸に刈り込んだもの。春の伸びのあとと秋に刈ると、根元まで葉が詰まります。' }
+  karikomi: { name: '刈り込み', text: '門までの道沿いに、常緑の低木を低い丸に刈り込んだもの。春の伸びのあとと秋に刈ると、根元まで葉が詰まります。' },
+  hinadan: { name: '雛壇', text: '奥ほど高い三段の棚。小品のための台です。小さな鉢は夏なら一日で乾くので、まとめて置いて一度に水をやり、前の木に隠れないように段をつけます。' },
+  shohin: { name: '小品', text: '片手に載る、二十センチに満たない木。作るのにかかる年月は大きな木と変わりません。わずかな葉で一本一本の枝を作らなければならないからです。' },
+  sarubo: { name: '猿棒', text: '太い柱一本の上に板を載せた台。独りで立たせたい大きな木のためのものです。周りが開いていて日も風もよく当たり、一、二週間ごとに四分の一ずつ回して、片寄らずに育てます。' },
+  meiboku: { name: '名木', text: '棚でいちばん古い、幅一メートル近い黒松。何代もかけて作られてきました。毎年、春に芽を摘み、秋に古葉を抜きます。怠ると内側の枝が陰で枯れます。' },
+  kengaidai: { name: '懸崖台', text: '背の高い細い台。崖の木が岩から垂れ下がるように、懸崖の幹が鉢より下へ流れ落ちられるようにします。棚の上では幹の行き場がありません。' },
+  yoseue: { name: '寄せ植え', text: '同じ種類の木を何本も浅い鉢に植えて林に見立てたもの。本数は奇数、高さはまちまち、いちばん高い木は中心から少しずらします。見る人から二本が重なって見えないように置きます。' },
+  nesabaki: { name: '根さばき', text: '早春に鉢から抜いた松。古い土を箸で根からほぐし落とします。根を三分の一ほど切り詰め、隣で待っている鉢に新しい赤玉土で植え付けます。' },
+  nekiri: { name: '根', text: '新聞紙の上にほぐした根。まっすぐ下へ伸びる太い根は切り、幹の近くの細い根は残します。木はその細根から水を吸います。' },
+  kaitendai: { name: '回転台', text: '軸受けの上に載った重い丸板。針金掛けや剪定のあいだ木を載せて回し、鉢を持ち上げずにどの面も正面から見られるようにします。' },
+  akadamabukuro: { name: '赤玉土の袋', text: '赤玉土は十四リットルの袋で売られ、粒の大きさで分けてあります。細粒は小品に、小粒はたいていの木に、大粒は大きな鉢の底に入れて水はけをよくします。' },
+  naeba: { name: '苗場', text: '素材を育てている場所。ブロックに渡した板の上に鉢を置き、地面から離します。根が鉢穴から土へ潜らず、なめくじも上りにくくなります。' },
+  sozai: { name: '素材', text: '樹形を作る前に、太らせるために育てている木。大きな鉢や地植えなら、盆栽鉢の何倍もの速さで幹が太り、枝を切った跡もふさがります。' },
+  ikuseibachi: { name: '育成鉢', text: '黒いプラスチック鉢や素焼きの鉢。いずれ入る盆栽鉢よりずっと大きく、よく育つだけの土が入ります。割れても構いません。' },
+  kibako: { name: '木箱', text: '荒板で作り、粗い土を入れた箱。箱の木は地植えに近い速さで育ち、根は浅く横に広がるので、後で浅い鉢に移しやすくなります。' },
+  sashiki: { name: '挿し木', text: '初夏に切ったその年の枝。葉を半分に切り、細かい赤玉土のトレーに挿し、日陰で湿らせておきます。真柏やニレ、さつきはよく根付き、松はめったに付きません。' },
+  toriki: { name: '取り木', text: '枝の皮を輪に剥ぎ、湿らせた水苔で包んで透明なフィルムで巻いたもの。夏のあいだに苔の中へ根が出たら、その下で枝を切り、新しい木として鉢に植えます。' },
+  kokedama: { name: '苔玉', text: '小さな草木の根を土の玉に包み、苔を巻いて糸で縛り、皿に載せたもの。水は玉ごと鉢の水に浸けてやります。' },
+  kusamono: { name: '草物', text: '草やしだ、山野草を小さな鉢に植えたもの。木を飾るときに添えます。季節と場所を語り、草の一株は野原を、その上の木は野原に立つ一本の木を思わせます。' }
 }
 
 const zh: Record<string, Thing> = {
@@ -618,7 +655,25 @@ const zh: Record<string, Thing> = {
   mado: { name: '厨房窗', native: '窓', text: '水槽上方的窗,外面装着竹栅。散出蒸汽,引进北面庭院的光;北光整天均匀,最适合看清手里切的东西。' },
   manaita: { name: '砧板', native: 'まな板', text: '软木做的板,不伤刀刃。用前先打湿,气味和颜色就不会渗进去。半根萝卜和菜刀还照原样放着。' },
   ikezoko: { name: '池底', native: '池底', text: '池底的砾石和石头,有的从岸上落下,有的是特意放的。池水保持清澈到看得见它们,锦鲤在其间翻找食物。' },
-  karikomi: { name: '修剪灌木', native: '刈り込み', text: '门前小路两旁,常绿灌木修剪成低矮的圆丘。春梢长出后和秋天各剪一次,枝叶便一直密到根部。' }
+  karikomi: { name: '修剪灌木', native: '刈り込み', text: '门前小路两旁,常绿灌木修剪成低矮的圆丘。春梢长出后和秋天各剪一次,枝叶便一直密到根部。' },
+  hinadan: { name: '阶梯架', native: '雛壇', text: '越往后越高的三层架子,专放小品盆景。小盆在夏天一天就干,所以把小树放在一起,一次浇完;分出高低,前面的树就不会挡住后面的。' },
+  shohin: { name: '小品盆景', native: '小品', text: '一只手托得住的树,不到二十厘米。做一棵小品所花的年月不比大树少:每根枝条都只能靠寥寥几片叶子来培养。' },
+  sarubo: { name: '独柱台', native: '猿棒', text: '一根粗木柱,顶上一块板,专给值得单独站立的大树。四面开阔,日照和通风都好;每一两周转四分之一圈,让它长得均匀。' },
+  meiboku: { name: '老黑松', native: '名木', text: '园中最老的一棵,冠幅近一米,经过几代人培养。每年春天摘芽、秋天拔老叶,不然内膛的枝条会因不见光而枯死。' },
+  kengaidai: { name: '悬崖架', native: '懸崖台', text: '又高又窄的架子,让悬崖式的树干能垂到盆下,就像崖上的树从岩石上垂挂下来。放在台面上,树干就无处可垂。' },
+  yoseue: { name: '丛林式', native: '寄せ植え', text: '几棵同种的树种在一只浅盆里,当作一片树林。株数总是单数,高矮不一,最高的一棵稍偏离中心;从观赏的方向看,不能有两棵重叠在一条线上。' },
+  nesabaki: { name: '翻盆', native: '根さばき', text: '早春从盆里起出的一棵松,用筷子把旧土从根间梳落。根剪去三分之一左右,再用新的赤玉土种进旁边等着的盆里。' },
+  nekiri: { name: '根团', native: '根', text: '在报纸上梳开的根。直往下长的粗根剪掉,靠近树干的细根留着:树靠这些细根喝水。' },
+  kaitendai: { name: '转台', native: '回転台', text: '装在轴承上的一块厚重圆板。绑丝或修剪时把树放在上面转动,不用搬盆就能从正面看每一侧。' },
+  akadamabukuro: { name: '赤玉土袋', native: '赤玉土の袋', text: '赤玉土按颗粒大小分级,装在十四升的袋里出售。细粒给小品,小粒给大多数树,大粒铺在大盆底部,利于排水。' },
+  naeba: { name: '苗圃', native: '苗場', text: '正在养坯的地方。木板架在水泥砖上,让盆离开地面:根不会从盆底孔钻进土里,蛞蝓也难爬上来。' },
+  sozai: { name: '素材', native: '素材', text: '在造型之前先养粗的树。种在大盆或地里,树干长粗的速度是盆景盆里的好几倍,截枝的伤口也会愈合。' },
+  ikuseibachi: { name: '养坯盆', native: '育成鉢', text: '黑色塑料盆或素烧的陶盆,比树将来要进的盆景盆大得多。土够多,树长得壮;摔裂了也无所谓。' },
+  kibako: { name: '养坯木箱', native: '木箱', text: '用粗木板钉成、装着粗颗粒土的箱子。箱里的树几乎和地栽长得一样快,而且根浅而四散,日后容易移进浅盆。' },
+  sashiki: { name: '扦插', native: '挿し木', text: '初夏剪下的当年生枝条,叶子剪去一半,插在细赤玉土的苗盘里,放在阴处保持湿润。真柏、榆和杜鹃容易生根;松几乎插不活。' },
+  toriki: { name: '高压', native: '取り木', text: '在枝条上环剥一圈树皮,用湿水苔包住伤口,外面裹上透明膜。一个夏天后根长进水苔,就在根下截断枝条,作为一棵新树上盆。' },
+  kokedama: { name: '苔玉', native: '苔玉', text: '小植物的根裹在一团泥炭和黏土里,外面包上苔藓,用线缠紧,放在碟子上。浇水时把整个球浸进一盆水里。' },
+  kusamono: { name: '配草', native: '草物', text: '种在小盆里的草、蕨或山野草,陈列盆景时摆在一旁。它点出季节和地方:一丛草就是一片草地,上面的树便是草地上的一棵树。' }
 }
 
 export const THINGS: Record<Lang, Record<string, Thing>> = { en, ja, zh }
@@ -652,7 +707,9 @@ export const READINGS: Record<string, string> = {
   hashira: 'はしら', kamoi: 'かもい', shikii: 'しきい', nageshi: 'なげし', tenjo: 'さおぶちてんじょう', soseki: 'そせき', kawara: 'かわら',
   munagawara: 'むねがわら', onigawara: 'おにがわら', toi: 'のきどい', tatedoi: 'たてどい', kusaritoi: 'くさりどい', doban: 'どうばんぶき',
   shitamiita: 'したみいた', heiyane: 'へいがわら', ryunohige: 'りゅうのひげ', zaru: 'ざる', mado: 'まど', manaita: 'まないた', ikezoko: 'いけぞこ',
-  karikomi: 'かりこみ',
+  karikomi: 'かりこみ', hinadan: 'ひなだん', shohin: 'しょうひん', sarubo: 'さるぼう', meiboku: 'めいぼく', kengaidai: 'けんがいだい', yoseue: 'よせうえ',
+  nesabaki: 'ねさばき', nekiri: 'ね', kaitendai: 'かいてんだい', akadamabukuro: 'あかだまつちのふくろ', naeba: 'なえば', sozai: 'そざい', ikuseibachi: 'いくせいばち',
+  kibako: 'きばこ', sashiki: 'さしき', toriki: 'とりき', kokedama: 'こけだま', kusamono: 'くさもの',
   'species:pine': 'くろまつ', 'species:maple': 'もみじ', 'species:juniper': 'しんぱく', 'species:sakura': 'さくら', 'species:elm': 'にれ',
   'species:willow': 'やなぎ', 'species:ginkgo': 'いちょう', 'species:azalea': 'さつき', 'species:wisteria': 'ふじ', 'species:cedar': 'すぎ',
   'species:ficus': 'がじゅまる'

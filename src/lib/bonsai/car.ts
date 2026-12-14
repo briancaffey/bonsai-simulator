@@ -39,6 +39,16 @@
 //   CROWN; the aerial on the right rear wing; the fuel flap on the left.
 // - Japan drives on the left: the steering wheel is on the right.
 //
+// Measured from the side and rear photographs of the hardtop (scaled by the
+// 2,720 mm wheelbase): the roof from the screen's header to the top of the
+// rear screen about 1.34 m; the C pillar about 0.31 m wide along the roof and
+// 0.62 m along the belt to the boot (the rear door's glass ends over the front
+// of the rear wheel arch), and seen square from behind about 0.25 m of it
+// either side of the rear screen, 0.37 m round its curve; the rear screen
+// about 0.30 m long in plan for a 0.38 m drop, about 52 degrees from level,
+// narrower than the roof (0.94 m at its top, 1.04 m at its foot); the roof rail
+// over the side glass about 55 mm of paint between drip and window chrome.
+//
 // Colour: dark blue metallic (the shade of the period's ダークブルー
 // メタリック). An older owner's Crown was more often a dark, sober colour
 // than the white of the young 'high-society car' buyers; a dark lacquer
@@ -74,8 +84,8 @@ const ARCH_R = 0.395
 /** Paint and trim. */
 const BLUE = new Color('#20335a')
 const SILVER = new Color('#b8bcc0')
-const GREY_VELOUR = new Color('#6e6e72')
-const LINER = new Color('#b9b5ad')
+const GREY_VELOUR = new Color('#4c4c52')
+const LINER = new Color('#55524d')
 const DASH = new Color('#2f3033')
 const CARPET = new Color('#3b3e46')
 const SATIN = new Color('#121314')
@@ -95,14 +105,14 @@ const yG = (x: number) => yBelt(x) + 0.012
 
 const XWS = 0.80 // the windscreen's foot
 const XRF = 0.02 // the roof's front
-const XRR = -1.25 // the roof's back: a long roof, the C pillar broad and upright behind the rear door
-const XBL = -1.68 // the rear screen's foot, over the rear wheel's trailing edge
+const XRR = -1.32 // the roof's back: a long roof, the C pillar broad and upright behind the rear door
+const XBL = -1.62 // the rear screen's foot: a modest screen, set steeply
 const xBonnet = 0.88
 
 /** The glasshouse's centre line: screen, roof, rear screen. */
-const yTop = curve([[XWS, 0.915], [0.55, 1.07], [0.3, 1.215], [0.1, 1.335], [XRF, 1.368], [-0.15, 1.39], [-0.5, 1.398], [-0.9, 1.393], [-1.12, 1.385], [XRR, 1.37], [-1.36, 1.3], [-1.52, 1.16], [XBL, 0.99]])
+const yTop = curve([[XWS, 0.915], [0.55, 1.07], [0.3, 1.215], [0.1, 1.335], [XRF, 1.368], [-0.15, 1.39], [-0.5, 1.398], [-0.9, 1.393], [-1.12, 1.385], [XRR, 1.368], [-1.37, 1.31], [-1.5, 1.135], [XBL, 0.99]])
 /** The top's edge (the roof's drip line, the pillars): half width and height. */
-const zEdge = curve([[XWS, 0.765], [0.5, 0.71], [0.2, 0.655], [XRF, 0.625], [-0.5, 0.605], [-1.0, 0.61], [XRR, 0.625], [-1.5, 0.68], [XBL, 0.765]])
+const zEdge = curve([[XWS, 0.765], [0.5, 0.71], [0.2, 0.655], [XRF, 0.625], [-0.5, 0.605], [-1.0, 0.61], [XRR, 0.628], [-1.48, 0.69], [XBL, 0.765]])
 function yEdge (x: number) {
   if (x >= XRF) { return lerp(1.334, yG(XWS) + 0.018, (x - XRF) / (XWS - XRF)) }
   if (x <= XRR) { return lerp(1.338, yG(XBL), (XRR - x) / (XRR - XBL)) }
@@ -122,8 +132,10 @@ function archY (x: number) {
 function sideOut (x: number, y: number) {
   const yb = yBelt(x)
   const roll = 0.0105 * smooth(0, 0.075, yb - y)
+  // The shoulder crease: a crisp lip along the top, a few millimetres proud, to catch a line of light.
+  const crease = 0.004 * (1 - smooth(0.004, 0.016, yb - y))
   const tuck = 0.085 * (1 - smooth(0.17, 0.43, y)) ** 2
-  return roll - tuck
+  return roll + crease - tuck
 }
 
 // ---------------------------------------------------------------- the build
@@ -173,15 +185,19 @@ function buildCrown (lod: Lod) {
       // The foot: the sill, the arch, and at the ends rising smoothly to sit on the bumper.
       let y0 = a > 0 ? a : lerp(0.18, 0.42, smooth(1.76, 1.84, Math.abs(x)))
       if (a > 0 && Math.abs(x) > 1.76) { y0 = Math.max(a, lerp(0.18, 0.42, smooth(1.76, 1.84, Math.abs(x)))) }
-      const col: Vector3[] = []
+      const ys: number[] = []
       for (let j = 0; j <= q.lv; j++) {
         // Levels closer together at the crease and the tuck.
         const v = j / q.lv
         const vv = v < 0.5 ? 0.5 * (2 * v) ** 1.25 : 1 - 0.5 * (2 - 2 * v) ** 1.6
-        const y = lerp(y0, yb, vv)
-        const z = zC(x) + sideOut(x, y) - s.inset
-        col.push(new Vector3(x, y, z))
+        ys.push(lerp(y0, yb, vv))
       }
+      if (!far) {
+        // Two levels just under the top, for the crease's lip.
+        const below = ys[q.lv - 2] as number
+        ys.splice(q.lv - 1, 1, Math.max(yb - 0.016, lerp(below, yb, 0.33)), Math.max(yb - 0.006, lerp(below, yb, 0.66)))
+      }
+      const col = ys.map(y => new Vector3(x, y, zC(x) + sideOut(x, y) - s.inset))
       cols.push(col)
       meta.push(s)
     }
@@ -204,6 +220,8 @@ function buildCrown (lod: Lod) {
           if (p.x > 2.11 && p.y > 0.605 && p.y < 0.76) { return { ch: CH.lens, col: AMBER_LENS, lamp: side > 0 ? LAMP.indRight : LAMP.indLeft } }
           // The tail lamps wrap round the rear corners.
           if (p.x < -2.27 && p.y > 0.64 && p.y < 0.835) { return { ch: CH.lens, col: p.y > 0.735 ? RED_LENS : AMBER_LENS, lamp: p.y > 0.735 ? LAMP.tail : (side > 0 ? LAMP.indRight : LAMP.indLeft) } }
+          // The sill under the bright strip: a darker tone, stone-chip paint.
+          if (p.y < 0.232 && p.y > 0.15 && archY(p.x) < 0) { return { ch: CH.satin, col: '#16181c', grime: 0.3 } }
           // Dust low down, and more just behind the wheels.
           const behind = Math.max(smooth(0.5, 0.1, Math.abs(p.x - (AX - ARCH_R - 0.1))), smooth(0.5, 0.1, Math.abs(p.x - (-AX - ARCH_R - 0.1))))
           return { grime: (1 - smooth(0.2, 0.5, p.y)) * 0.3 + behind * 0.08 * (1 - smooth(0.25, 0.6, p.y)) }
@@ -242,22 +260,17 @@ function buildCrown (lod: Lod) {
         }
         S.set({ ch: CH.paint, col: BLUE, grime: 0.1 })
         S.patch([rim, inner], { flip: true })
-        S.set({ ch: CH.under, col: '#0c0c0b', grime: 0.1 })
-        // The well: the liner as a half drum.
-        const well: Vector3[][] = []
-        for (const zz of [0, 1]) {
-          const row: Vector3[] = []
-          for (let k = 0; k <= n; k++) {
-            const a = k / n * Math.PI
-            const r = ARCH_R - 0.01
-            row.push(new Vector3(xa + Math.cos(a) * r, CROWN.hub + Math.sin(a) * r, zz === 0 ? zC(xa) - 0.045 : zC(xa) - 0.34))
-          }
-          well.push(row)
+        S.set({ ch: CH.under, col: '#0a0a09', grime: 0.05 })
+        // The well: the liner as a drum from the lip inward, down to the sill at both ends, closed at its inner end,
+        // every face both ways: nothing of the ground beyond shows through it.
+        const deepAll = deep.map(p => new Vector3(p.x, p.y, zC(xa) - 0.34))
+        S.patch([inner, deepAll], { flip: true })
+        S.patch([deepAll, inner], { flip: true })
+        const c = new Vector3(xa, 0.24, zC(xa) - 0.34)
+        for (let k = 0; k < deepAll.length - 1; k++) {
+          const a = deepAll[k] as Vector3; const b = deepAll[k + 1] as Vector3
+          S.face(c, b, a, a); S.face(c, a, b, b)
         }
-        // Both faces: from outside it is seen from within the drum, from under the car from without.
-        S.patch(well, { flip: true })
-        S.patch([well[1] as Vector3[], well[0] as Vector3[]], { flip: true })
-        void deep
       }
     }
 
@@ -298,13 +311,15 @@ function buildCrown (lod: Lod) {
       const ridge = lerp(0.40, 0.355, smooth(xBonnet, XF, x))
       const raise = 0.011 * (1 - smooth(ridge - 0.012, ridge + 0.012, az)) * (1 - 0.5 * smooth(1.9, XF, x))
       const crown = 0.026 * (1 - t * t)
-      const nose = -0.028 * smooth(2.17, XF, x) ** 2
+      // The bonnet falls a little toward the nose, then rolls over it.
+      const nose = -0.028 * smooth(2.17, XF, x) ** 2 - 0.018 * smooth(xBonnet, XF, x)
       const roll = -0.004 * smooth(zc - 0.025, zc, az)
       return yBelt(x) + crown + raise + nose + roll
     }
     const bootY = (x: number, z: number) => {
       const zc = zC(x); const t = Math.abs(z) / zc
-      return yBelt(x) + 0.03 * (1 - t * t) - 0.022 * smooth(-2.29, XR, x) ** 2 - 0.004 * smooth(zc - 0.02, zc, Math.abs(z)) + 0.012 * smooth(-1.75, XBL, x)
+      // Level to the tail, where it turns up in a slight lip before the edge.
+      return yBelt(x) + 0.018 * (1 - t * t) + 0.006 * smooth(-2.24, -2.31, x) - 0.008 * smooth(-2.33, XR, x) - 0.004 * smooth(zc - 0.02, zc, Math.abs(z)) + 0.012 * smooth(-1.75, XBL, x)
     }
     const deck = (x0: number, x1: number, yOf: (x: number, z: number) => number, gapZ: number, gapX: number[], part: number, ridgeKeep: boolean) => {
       S.both((side) => {
@@ -402,7 +417,8 @@ function buildCrown (lod: Lod) {
       const yt = yTop(x); const ye = yEdge(x)
       return new Vector3(x, lerp(yt, ye, f * f), f * ze)
     }
-    const backHalf = (x: number) => lerp(0.555, 0.64, clamp((XRR - x) / (XRR - XBL)))
+    // The rear screen narrower than the roof, so the C pillars stand broad either side of it seen from behind.
+    const backHalf = (x: number) => lerp(0.47, 0.52, clamp((XRR - x) / (XRR - XBL)))
     S.both(() => {
       const g = xs.map(s => topAt(s.t, 0)).map((_, i) => topZ.map(f => topAt((xs[i] as Station).t, f)))
       paint()
@@ -445,14 +461,15 @@ function buildCrown (lod: Lod) {
       const z = lerp(zG(x), zEdge(x), v) + 0.012 * Math.sin(v * Math.PI)
       return new Vector3(x, y, z)
     }
-    const band = (x: number) => x > XRF ? 0.07 : x < XRR ? 0.03 : 0.024
+    // The roof rail over the glass: the padded roof's edge, 5.5 cm of paint between the drip and the window's chrome.
+    const band = (x: number) => x > XRF ? 0.07 : x < XRR ? 0.05 : 0.055
     S.both((side) => {
       // Rows of the side: levels by height, with the band under the edge and the window's foot as their own.
       const g: Vector3[][] = []
       const vsx = (x: number) => {
         const yg = yG(x); const ye = yEdge(x)
         const h = Math.max(ye - yg, 1e-4)
-        const extra = far ? [] : [clamp(0.012 / h), clamp(1 - band(x) / h), clamp(1 - (band(x) - 0.012) / h)]
+        const extra = far ? [] : [clamp(0.012 / h), clamp(1 - band(x) / h), clamp(1 - (band(x) - 0.009) / h), clamp(1 - 0.007 / h)]
         return [...vs, ...extra].sort((a, b) => a - b)
       }
       const count = vsx(0).length
@@ -472,10 +489,12 @@ function buildCrown (lod: Lod) {
           const part = x > DOOR_B ? (side > 0 ? PART_C.doorFR : PART_C.doorFL) : x > DOOR_R ? (side > 0 ? PART_C.doorRR : PART_C.doorRL) : PART.body
           if (far) { return x > XRR - 0.05 ? { ch: CH.satin, col: '#0d1012' } : {} }
           if (y > yEdge(x) - band(x)) {
-            // The A pillar and the drip moulding.
-            return x > XRF + 0.02 ? {} : { ch: CH.chrome, col: '#ffffff' }
+            // The pillar or the roof rail in paint, the window's chrome surround under it and the drip moulding over it.
+            if (y < yEdge(x) - band(x) + 0.009 || y > yEdge(x) - 0.007) { return { ch: CH.chrome, col: '#ffffff' } }
+            return {}
           }
-          if (y < yG(x) + 0.012) { return { ch: CH.trim, col: '#080808' } }
+          // The bright beltline under the glass.
+          if (y < yG(x) + 0.012) { return { ch: CH.chrome, col: '#ffffff' } }
           // The hidden B pillar, black between the frameless glasses.
           if (x < DOOR_B + 0.002 && x > DOOR_B - 0.04) { return { ch: CH.satin, col: '#0b0b0c' } }
           if (x > DOOR_R + 0.015 && x < XWS - 0.01) {
@@ -626,7 +645,7 @@ function buildCrown (lod: Lod) {
         const z = i / n * zC(XR)
         // The corners turn forward to meet the sides' ends.
         const xr = tailX(z)
-        rows.push([...lv.map(y => new Vector3(xr + (y > 0.645 && y < 0.835 && z > 0.19 ? -0.003 : 0), y, z)), new Vector3(XR - 0.002, yTail(XR) - 0.012, z)])
+        rows.push([...lv.map(y => new Vector3(xr + (y > 0.645 && y < 0.835 && z > 0.19 ? 0.012 : 0), y, z)), new Vector3(XR - 0.002, yTail(XR) - 0.012, z)])
       }
       const zl0 = 0.2; const zl1 = 0.83
       paint()
@@ -636,6 +655,10 @@ function buildCrown (lod: Lod) {
           const y = ((lv[j] ?? 0.86) + (lv[j + 1] ?? 0.9)) / 2
           if (far) { return y > 0.6 && y < 0.84 ? { ch: CH.lens, col: RED_LENS, lamp: LAMP.tail } : {} }
           if (y > 0.84 && y < 0.842) { return { ch: CH.trim, col: '#050505' } }
+          // The lamps sit back behind their lenses: a chrome surround round the recess, its walls bright.
+          const z0 = i / n * zC(XR); const z1 = (i + 1) / n * zC(XR)
+          if (((y > 0.64 && y < 0.645) || (y > 0.835 && y < 0.84)) && z1 > zl0) { return { ch: CH.chrome, col: '#ffffff' } }
+          if (y > 0.645 && y < 0.835 && z0 < zl0 + 0.004 && z1 > zl0) { return { ch: CH.chrome, col: '#ffffff' } }
           if (y > 0.645 && y < 0.835) {
             if (z > zl0 && z < zl1) {
               // Red above, the bright line, an amber band, then red and the white reversing lamp inboard.
@@ -1010,14 +1033,15 @@ function cabin (S: Shape, lod: Lod) {
   }
   seat(-0.12, 0.36, 0.25, true)
   seat(-0.12, -0.36, 0.25, true)
-  seat(-0.95, 0, 0.66, false)
+  // The rear bench, its back clear of the rear screen.
+  seat(-0.8, 0, 0.66, false)
   // The rear seat's headrests (the Royal Saloon had them), lace-capped.
   if (near) {
     for (const z of [-0.42, 0.42]) {
       S.set({ ch: CH.velour, col: GREY_VELOUR })
-      S.rbox(-1.47, 1.0, z, 0.05, 0.08, 0.13, 0.035, seg)
+      S.rbox(-1.38, 1.15, z, 0.05, 0.07, 0.13, 0.035, seg)
       S.set({ ch: CH.lace })
-      S.rbox(-1.47, 1.005, z, 0.056, 0.085, 0.136, 0.04, seg)
+      S.rbox(-1.38, 1.155, z, 0.056, 0.075, 0.136, 0.04, seg)
     }
   }
   // The parcel shelf, and on it a box of tissues in a lace cover.

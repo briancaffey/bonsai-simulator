@@ -49,7 +49,7 @@ export const CARRY = {
 const AX = CARRY.wheelbase / 2
 const XB = 0.2 // the back of the cab
 const DECK = 0.66 // the bed's floor
-const BED0 = 0.16; const BED1 = -1.71 // the bed's front (headboard) and tail
+const BED0 = 0.12; const BED1 = -1.71 // the bed's front (headboard) and tail
 const BEDW = 0.685 // the bed's half width
 const GATE = 0.28 // the drop sides' height
 const ARCH_R = 0.305
@@ -63,7 +63,7 @@ const CLEAR_LENS = new Color('#d8dde0')
 const CRATE = new Color('#9b7a52')
 
 /** The cab's face at each height: the lower face nearly plumb, then the screen leaning back. */
-const xFront = curve([[0.42, 1.445], [0.6, 1.447], [1.0, 1.432], [1.075, 1.427], [1.1, 1.405], [1.35, 1.33], [1.58, 1.255], [1.64, 1.225]])
+const xFront = curve([[0.42, 1.445], [0.6, 1.447], [1.0, 1.432], [1.075, 1.427], [1.1, 1.405], [1.35, 1.315], [1.58, 1.228], [1.64, 1.198]])
 /** The cab's half width at each height: tumblehome above the belt. */
 const zHalf = curve([[0.42, 0.688], [0.6, 0.6975], [1.075, 0.6975], [1.1, 0.69], [1.6, 0.645], [1.64, 0.632]])
 const DOOR_F = 1.29; const DOOR_B = 0.47
@@ -94,7 +94,7 @@ function buildCarry (lod: Lod) {
     ? [0.42, 0.44, 0.47, 0.5, 0.53, 0.56, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1.0, 1.04, 1.07, 1.085, 1.1, 1.12, 1.135, 1.2, 1.3, 1.4, 1.5, 1.52, 1.535, 1.58, 1.61, 1.64]
     : [0.42, 0.48, 0.56, 0.7, 0.85, 1.0, 1.075, 1.1, 1.135, 1.3, 1.52, 1.535, 1.6, 1.64]
   const rb = 0.035; const rf = far ? 0.06 : 0.07
-  const sideSt = stations(XB + rb, 1.4, q.side, far ? [] : [DOOR_F, DOOR_B], [AX - ARCH_R, AX + ARCH_R, 0.52, 1.25, 1.27], !far)
+  const sideSt = stations(XB + rb, 1.4, q.side, far ? [] : [DOOR_F, DOOR_B], [AX - ARCH_R, AX + ARCH_R, 0.52, 1.0, 1.03, 1.25, 1.27], !far)
   const nArc = far ? 1 : near ? 6 : 3
   // A half ring at height y: from the back's middle round the right side to the face's middle. Each point keeps what it is.
   interface RP { p: Vector3, seg: 'back' | 'side' | 'front' | 'corner', st?: Station }
@@ -149,6 +149,8 @@ function buildCarry (lod: Lod) {
         if (a.seg === 'corner' && p.x > 1.0 && y > 1.1) { return { ch: CH.paint, col: WHITE, grime: 0.15 } }
         // The door's window in its frame, and the small fixed glass behind it.
         if (a.seg === 'side' && y > 1.135 && y < 1.52) {
+          // The quarter light ahead of the winding glass, behind its black frame.
+          if (p.x > 1.0 && p.x < 1.03) { return { ch: CH.satin, col: '#0c0c0c' } }
           if (p.x > 0.52 && p.x < 1.25) { return { into: G, inset: 0.006 } }
         }
         // The rear window.
@@ -181,6 +183,11 @@ function buildCarry (lod: Lod) {
       S.set({ ch: CH.under, col: '#4a3a28', grime: 1 })
       S.patch([rim, deep], { flip: true })
       S.patch([deep, rim], { flip: true })
+      // The arch's lip: the pressed edge of the panel turned out round the wheel, a line of light on its top.
+      const lip = rim.map(p => { const d = new Vector3(p.x - AX, p.y - CARRY.hub, 0).normalize(); return new Vector3(p.x + d.x * 0.018, p.y + d.y * 0.018, p.z + 0.008) })
+      paint(0.5)
+      S.patch([lip, rim])
+      S.patch([rim, lip])
       // The underside of the cab.
       S.set({ ch: CH.under, col: '#151412', grime: 0.8 })
       S.face(new Vector3(1.44, 0.42, 0), new Vector3(1.44, 0.42, 0.69), new Vector3(XB, 0.42, 0.69), new Vector3(XB, 0.42, 0))

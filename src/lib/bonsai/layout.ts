@@ -553,6 +553,19 @@ export const NURSERY = {
   box: { x: -1.7, z: -20.0, w: 1.9, d: 1.0 }
 }
 
+/**
+ * The court's own (step 12, naka.ts): the bench of trees in training along
+ * the south fence, planks on piers of upright concrete blocks at working
+ * height, its places (spots.ts `naka`) along it; the turntable stand where a
+ * tree is worked outdoors; the standpipe. Clear of the wicket, the gate's
+ * swing and the ground before the workroom's door.
+ */
+export const NAKA_BENCH = { x: -3.95, depth: 1.23, z0: -24.2, z1: -11.8, top: LEVEL.ground + 2.04, slots: [-12.75, -14.85, -16.95, -19.05, -21.15, -23.2] }
+export const NAKA_TURNTABLE = { x: -1.55, z: -23.35, top: LEVEL.ground + 2.0 }
+export const NAKA_TAP = { x: -1.3, z: -11.55 }
+/** The nursery runs' plank tops (naka.ts builds them): run A on upright blocks, run B on blocks laid flat. */
+export const NURSERY_TOPS = { a: LEVEL.ground + 1.065, b: LEVEL.ground + 0.565 }
+
 /** A stone and gravel path along the north strip from the approach to the yard. Step 13 (kado.ts and yard.ts). */
 export const NORTH_PATH = { x0: 20.6, x1: 23.0, z0: -38, z1: -9.3 }
 

@@ -18,9 +18,9 @@ import { BENCH, WEST_BENCHES } from './bench'
 import { POND_STONE } from './pond'
 import { GENKAN_SHELF } from './genkan'
 import type { ZoneId } from './doors'
-import { PLACES as NEW_PLACES, type NewZoneId } from './layout'
+import { PLACES as NEW_PLACES, NAKA_BENCH, NAKA_TURNTABLE, type NewZoneId } from './layout'
 
-export type PlaceId = 'table' | 'shelf' | 'toko' | 'jiita' | 'genkan' | 'south' | 'west' | 'bench' | 'tana' | 'pond'
+export type PlaceId = 'table' | 'shelf' | 'toko' | 'jiita' | 'genkan' | 'south' | 'west' | 'bench' | 'tana' | 'pond' | 'naka'
 /** Under a roof, under the eave of the veranda (sun but no rain), or in the open. */
 export type Sky = 'indoors' | 'eave' | 'open'
 /** What a pot is set down on, for the sound it makes. */
@@ -82,11 +82,15 @@ export const SPOTS: Spot[] = [
   // The two benches along the north wall of the west garden, in the sun, facing south into the garden.
   ...WEST_BENCHES.flatMap((b, j) => b.slots.map((z, i) => spot('tana', j * b.slots.length + i, new Vector3((b.x0 + b.x1) / 2, b.top, z), -Math.PI / 2, 'west', OPEN, 'wood', 0.62))),
   // A flat stone at the pond's edge: one tree shown against the water, facing the house.
-  spot('pond', 0, new Vector3(POND_STONE.x, POND_STONE.top, POND_STONE.z), Math.PI, 'west', OPEN, 'stone', 0.78)
+  spot('pond', 0, new Vector3(POND_STONE.x, POND_STONE.top, POND_STONE.z), Math.PI, 'west', OPEN, 'stone', 0.78),
+  // The grower's court (naka.ts): the bench of trees in training along its south fence, facing the engawa's glass;
+  // last, the turntable stand where one is being worked in the open.
+  ...NAKA_BENCH.slots.map((z, i) => spot('naka', i, new Vector3(NAKA_BENCH.x, NAKA_BENCH.top, z), Math.PI / 2, 'naka', OPEN, 'wood', 0.58)),
+  spot('naka', NAKA_BENCH.slots.length, new Vector3(NAKA_TURNTABLE.x, NAKA_TURNTABLE.top, NAKA_TURNTABLE.z), Math.PI / 2, 'naka', OPEN, 'wood', 0.5)
 ]
 
 /** The places in the order they are offered, nearest the work first. */
-export const PLACES: PlaceId[] = ['table', 'shelf', 'toko', 'jiita', 'genkan', 'south', 'west', 'bench', 'tana', 'pond']
+export const PLACES: PlaceId[] = ['table', 'shelf', 'toko', 'jiita', 'genkan', 'south', 'west', 'bench', 'tana', 'pond', 'naka']
 
 const byId = new Map(SPOTS.map(s => [s.id, s]))
 export const spotById = (id: string): Spot | undefined => byId.get(id)

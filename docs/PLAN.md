@@ -422,6 +422,17 @@ alcove's formal display (it belongs in `room.ts`'s vase draws, or costs
 a call at the table); the cascade falls only 12 cm below its pot; the
 south veranda's crab apple has not been properly looked at.
 
+Step 12 moved the nursery into the grower's court (`naka.ts`): two runs
+of planks on hollow blocks along z and the grow box, with six young
+trees in plastic pots, two in terracotta, two in the box and two trays
+of cuttings, all in the court's own batch (`naka`), cheap only, as the
+BRIEF's "not too many" asks. Along the south fence a bench of weathered
+planks on blocks stood on end has six places (`naka:0..5`), five
+holding trees in training and the last, beside the turntable, left
+free for one of the player's; the turntable stand by the workroom's door is a
+seventh (`naka:6`), with a juniper half wired on it. The court has its own
+place in the Trees list.
+
 ### 12. Things
 
 Every small object redone, a family per agent: kitchen, entrance, living

@@ -10,9 +10,11 @@
 // them). One standing on a spot a working tree could stand on (a bench, the
 // pond stone, a veranda edge, the entrance) can be picked up: it becomes a
 // working tree then, saved and cared for like the others, and its place is
-// remembered as taken (`taken`, in the saved file). The rest (the shohin on
-// their stand, the big pine on its pole, the cascade on its high stand, the
-// work on the potting bench, the nursery) are part of their stands.
+// remembered as taken (`taken`, in the saved file): the benches, the pond
+// stone, a veranda edge, the entrance, and the court's bench and turntable.
+// The rest (the shohin on their stand, the big pine on its pole, the cascade
+// on its high stand, the work on the potting bench, the nursery's young
+// stock) are part of their stands.
 //
 // Levels (treeLod.ts). Every tree is drawn by its group's two merged meshes
 // (wood and pots in one, leaves in the other) until the eye comes within
@@ -41,13 +43,14 @@ import { makeRng } from './rng'
 import { merge, type Part } from './roomParts'
 import type { HouseKit } from './room'
 import { GARDEN_BOUNDS } from './garden'
+import { NURSERY, NURSERY_TOPS, EN } from './layout'
 import { POTTING } from './potting'
 import { weathered } from './precip'
 import {
   Buf, mergeBufs, cheapWood, cheapLeaves, cheapPotFrom, atlasSoil, cheapWoodMaterial, cheapLeafMaterial, leafAtlas, SLOTS, MAX_SLOTS, SHADOW_ONLY, unseen
 } from './treeLod'
 import {
-  shohinStand, monkeyPole, tallStand, plankRun, growBox, trainingPot, potSoil, cuttingsTray, airLayer, newspaper, rootMass, mossBall, accentPlant,
+  shohinStand, monkeyPole, tallStand, trainingPot, potSoil, cuttingsTray, airLayer, newspaper, rootMass, mossBall, accentPlant,
   type Bit
 } from './stands'
 import { at } from './roomParts'
@@ -58,14 +61,14 @@ const GY = GARDEN_BOUNDS.y
 const BOARDS = -0.82
 
 /** The groups the collection is drawn in: each is two draws for its trees, one for their shade, one cast into the shadow. */
-type BatchId = 'dry' | 'west' | 'south' | 'genkan' | 'nursery'
+type BatchId = 'dry' | 'west' | 'south' | 'genkan' | 'naka'
 const BATCHES: Record<BatchId, { zones: ZoneId[], outdoor: boolean }> = {
   dry: { zones: ['south'], outdoor: true },
   west: { zones: ['west'], outdoor: true },
   south: { zones: ['south'], outdoor: true },
   genkan: { zones: ['genkan'], outdoor: false },
-  // Beyond the east wall: seen from the dry garden's side and the gate's, not over the house from the pond garden.
-  nursery: { zones: ['south', 'north', 'naka', 'yard'], outdoor: true }
+  // The grower's court: drawn where the court is (from its own gravel, through the engawa's glass, over its fence from the yard).
+  naka: { zones: ['naka'], outdoor: true }
 }
 
 /** What a tree grows in: a bonsai pot of its own (pot.ts), or a training pot or box in the nursery. */
@@ -138,11 +141,12 @@ const VIEW_W: [number, number] = [9.5, 6.4]
 /** And its south end, from where the old pine is seen across the lawn. */
 const VIEW_P: [number, number] = [2.5, 6.3]
 const TT = { x: (POTTING.x0 + POTTING.x1) / 2 + 0.05, z: POTTING.z0 + 0.75, top: POTTING.top + 0.11 }
-const RUN_A = { x0: -6.3, x1: 1.0, z: -11.0, high: 2 }
-const RUN_B = { x0: -6.3, x1: -2.2, z: -12.5, high: 1 }
-const BOX = { x: 0.5, z: -12.6, w: 1.9, d: 1.0, h: 0.42 }
-/** The nursery is seen from the plot's wall; its trees face the house. */
-const VIEW_N: [number, number] = [-2.5, -4]
+/** The nursery in the court (layout.ts `NURSERY`; naka.ts builds its planks, blocks and box): runs along z. */
+const RUN_A = { x: NURSERY.runA.x, z0: NURSERY.runA.z0, z1: NURSERY.runA.z1, top: NURSERY_TOPS.a }
+const RUN_B = { x: NURSERY.runB.x, z0: NURSERY.runB.z0, z1: NURSERY.runB.z1, top: NURSERY_TOPS.b }
+const BOX = { x: NURSERY.box.x, z: NURSERY.box.z, h: 0.42 }
+/** The nursery's trees face the engawa's glass, from where they are looked at. */
+const facingGlass = (z: number): [number, number] => [EN.x + 6, z + 0.6]
 
 const shohinSeat = (i: number): [number, number, number] => {
   const shelves = [{ y: GY + 1.55, z: -0.5, xs: [-0.85, 0, 0.85] }, { y: GY + 2.0, z: 0, xs: [-0.5, 0.45] }, { y: GY + 2.45, z: 0.5, xs: [-0.62, 0.55] }]
@@ -153,7 +157,8 @@ const shohinSeat = (i: number): [number, number, number] => {
   }
   return [SHOHIN.x, GY + 1.55, SHOHIN.z]
 }
-const runA = (i: number, n: number): [number, number, number] => [RUN_A.x0 + 0.55 + (RUN_A.x1 - RUN_A.x0 - 1.1) * i / (n - 1), GY + 0.475 * RUN_A.high + 0.05, RUN_A.z]
+/** Young stock along run A, in two staggered rows, the larger toward the glass. */
+const runA = (i: number, n: number): [number, number, number] => [RUN_A.x + (i % 2 ? -0.27 : 0.27), RUN_A.top, RUN_A.z0 + 0.5 + (RUN_A.z1 - RUN_A.z0 - 1.0) * i / (n - 1)]
 
 export const COLLECTION: Plan[] = [
   // The dry garden's bench: sun-lovers. Its first place is kept for the player's own.
@@ -179,13 +184,18 @@ export const COLLECTION: Plan[] = [
     .map(([species, style, seed], i): Plan => ({ id: `shohin-${i}`, batch: 'west', at: shohinSeat(i), look: [SHOHIN.x + (i % 3 - 1) * 0.6, SHOHIN.z - 4], species, style, seed, scale: 0.42, info: 'shohin' })),
   // On the potting bench: lifted out, its roots combed out on newspaper.
   { id: 'potting', batch: 'west', at: [TT.x, TT.top, TT.z], look: [15.5, 7.0], species: 'pine', style: 'moyogi', seed: 3907, scale: 0.85, pot: 'bare', info: 'nesabaki' },
-  // The nursery, beyond the east wall.
+  // The grower's court. On the bench along its south fence, in the sun all day, trees in training in their bonsai pots,
+  // wired where they are being set; its last place, beside the turntable stand, kept free for the next to be worked on.
+  // On the stand, a juniper half-way through its wiring, left there when the light went.
+  ...([[0, 'azalea', 'moyogi', 6604, false], [1, 'juniper', 'shakan', 7719, true], [2, 'maple', 'moyogi', 2468, false], [3, 'elm', 'hokidachi', 9031, false], [4, 'pine', 'moyogi', 5203, true], [6, 'juniper', 'moyogi', 1844, true]] as Array<[number, SpeciesId, StyleId, number, boolean]>)
+    .map(([slot, species, style, seed, w]): Plan => ({ id: `naka-${slot}`, batch: 'naka', spot: `naka:${slot}`, species, style, seed, wire: w })),
+  // The nursery: young stock in training pots on the planks and in the box, grown on to thicken before they are styled.
   ...([['pine', 'moyogi', 112, 'plastic'], ['juniper', 'moyogi', 213, 'plastic'], ['maple', 'moyogi', 314, 'plastic'], ['pine', 'shakan', 415, 'plastic'], ['elm', 'moyogi', 516, 'plastic'], ['juniper', 'shakan', 617, 'plastic']] as Array<[SpeciesId, StyleId, number, Pot]>)
-    .map(([species, style, seed, pot], i): Plan => ({ id: `nursery-${i}`, batch: 'nursery', at: runA(i, 6), look: VIEW_N, species, style, seed, scale: 0.62, pot, wire: i % 2 === 0, info: 'sozai', cheapOnly: true })),
+    .map(([species, style, seed, pot], i): Plan => { const a = runA(i, 6); return { id: `nursery-${i}`, batch: 'naka', at: a, look: facingGlass(a[2]), species, style, seed, scale: 0.62, pot, wire: i % 2 === 0, info: 'sozai', cheapOnly: true } }),
   ...([['pine', 'moyogi', 1010], ['maple', 'kabudachi', 1111]] as Array<[SpeciesId, StyleId, number]>)
-    .map(([species, style, seed], i): Plan => ({ id: `terracotta-${i}`, batch: 'nursery', at: [RUN_B.x0 + 0.8 + i * 1.5, GY + 0.475 + 0.05, RUN_B.z], look: VIEW_N, species, style, seed, scale: 0.8, pot: 'terracotta', layer: i === 1, info: 'sozai', cheapOnly: true })),
+    .map(([species, style, seed], i): Plan => ({ id: `terracotta-${i}`, batch: 'naka', at: [RUN_B.x, RUN_B.top, RUN_B.z1 - 0.7 - i * 1.45], look: facingGlass(RUN_B.z1 - 0.7 - i * 1.45), species, style, seed, scale: 0.8, pot: 'terracotta', layer: i === 1, info: 'sozai', cheapOnly: true })),
   ...([['pine', 'moyogi', 1212], ['elm', 'moyogi', 1313]] as Array<[SpeciesId, StyleId, number]>)
-    .map(([species, style, seed], i): Plan => ({ id: `box-${i}`, batch: 'nursery', at: [BOX.x - 0.45 + i * 0.9, GY, BOX.z], look: VIEW_N, species, style, seed, scale: 0.75, pot: 'box', layer: i === 0, info: 'sozai', cheapOnly: true }))
+    .map(([species, style, seed], i): Plan => ({ id: `box-${i}`, batch: 'naka', at: [BOX.x, GY, BOX.z + 0.45 - i * 0.9], look: facingGlass(BOX.z + 0.45 - i * 0.9), species, style, seed, scale: 0.75, pot: 'box', layer: i === 0, info: 'sozai', cheapOnly: true }))
 ]
 
 // ---------------------------------------------------------------- the levels
@@ -587,7 +597,6 @@ export class Collection {
     this.standMats = { wood, stone }
     yield
     const west: { wood: Part[], stone: Part[] } = { wood: [], stone: [] }
-    const yard: { wood: Part[], stone: Part[] } = { wood: [], stone: [] }
     const add = (to: { wood: Part[], stone: Part[] }, s: { wood: Part[], stone?: Part[] }) => { to.wood.push(...s.wood); to.stone.push(...(s.stone ?? [])) }
     const hs = shohinStand(r, at(SHOHIN.x, 0, SHOHIN.z))
     add(west, hs)
@@ -595,14 +604,6 @@ export class Collection {
     add(west, monkeyPole(r, POLE.x, POLE.z, POLE.top))
     yield
     add(west, tallStand(r, CASCADE.x, CASCADE.z, CASCADE.top, 0.3))
-    yield
-    const ra = plankRun(r, RUN_A.x0, RUN_A.x1, RUN_A.z, RUN_A.high)
-    yield
-    const rb = plankRun(r, RUN_B.x0, RUN_B.x1, RUN_B.z, RUN_B.high)
-    add(yard, ra); add(yard, rb)
-    yield
-    const box = growBox(r, BOX.x, BOX.z, BOX.w, BOX.d, BOX.h, 0.04)
-    add(yard, box)
     yield
     const mesh = (parts: Part[], mat: Material, info: string, batch: BatchId) => {
       if (!parts.length) { return }
@@ -622,13 +623,9 @@ export class Collection {
     yield
     mesh(west.stone, stone, 'sarubo', 'west')
     yield
-    mesh(yard.wood, wood, 'naeba', 'nursery')
-    yield
-    mesh(yard.stone, stone, 'naeba', 'nursery')
-    yield
     // The small things go into the cheap meshes of their group, always drawn.
     const west0 = this.batches.get('west') as Batch
-    const nursery = this.batches.get('nursery') as Batch
+    const nursery = this.batches.get('naka') as Batch
     const put = (b: Batch, bits: Bit[], m: Matrix4) => { for (const x of bits) { b.decor.add(x.geo, new Matrix4().multiplyMatrices(m, x.m), x.color, x.info); x.geo.dispose() } }
     // The potting bench: the newspaper on the turntable, the root mass on it.
     const paper = newspaper(r, 1.0, 0.78)
@@ -652,12 +649,10 @@ export class Collection {
       nursery.decor.add(soil, at(t.seat.x, t.seat.y + hh * 0.95, t.seat.z), new Color('#5a4232'), 'ikuseibachi'); soil.dispose()
     }
     yield
-    put(nursery, box.bits, new Matrix4())
+    // A tray of cuttings at the far end of run B, and one more of rooted cuttings on the gravel beyond the box.
+    put(nursery, cuttingsTray(r, 1.2, 0.75), at(RUN_B.x, RUN_B.top, RUN_B.z0 + 0.72, Math.PI / 2 + 0.04))
     yield
-    put(nursery, cuttingsTray(r, 1.2, 0.75), at(RUN_B.x1 - 1.0, GY + 0.475 + 0.05, RUN_B.z, 0.05))
-    yield
-    // Two more trays of rooted cuttings on the ground at the end of the planks.
-    put(nursery, cuttingsTray(r, 1.2, 0.75), at(RUN_B.x1 + 0.3, GY, RUN_B.z - 0.1, 0.3))
+    put(nursery, cuttingsTray(r, 1.2, 0.75), at(BOX.x + 0.12, GY, BOX.z - 1.6, Math.PI / 2 - 0.2))
   }
 
   private disposable<T extends { dispose(): void }> (x: T): T { this.disposables.push(x); return x }

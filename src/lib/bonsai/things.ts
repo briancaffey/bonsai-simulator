@@ -155,7 +155,30 @@ const en: Record<string, Thing> = {
   himekuri: { name: 'Tear-off calendar', native: '日めくり', text: 'A calendar of one leaf a day, torn off each morning. Sundays are printed in red.' },
   suibokuga: { name: 'Ink painting', native: '水墨画', text: 'A pine in ink and wash, framed over the lintel. The pine is the tree of long life, and the shape every bonsai remembers.' },
   denki: { name: 'Hanging lamp', native: '電灯', text: 'One bulb under a paper shade over the table. It is put on at dusk and the family gathers under it.' },
-  goban: { name: 'Go board', native: '碁盤', text: 'A thick block of kaya wood on four legs, with a game left half played. The legs are carved like gardenia fruit, kuchinashi: "no mouth", for the onlooker who must not comment.' }
+  goban: { name: 'Go board', native: '碁盤', text: 'A thick block of kaya wood on four legs, with a game left half played. The legs are carved like gardenia fruit, kuchinashi: "no mouth", for the onlooker who must not comment.' },
+  // The frame and the roofs, piece by piece: what "what is this?" answers on foot.
+  hashira: { name: 'Post', native: '柱', text: 'A square post of planed cypress or cedar, about 10.5 cm a side, standing on a stone. The house hangs on posts like this; the walls between them carry nothing. The word is also how gods are counted: one god is hito-hashira, one post.' },
+  kamoi: { name: 'Lintel', native: '鴨居', text: 'The grooved beam over the screens, at about 1.76 m: the sliding doors run in its grooves above and in the sill\'s below. It is written "duck" and "stay"; one story is that a water bird over the door was a charm against fire.' },
+  shikii: { name: 'Sill', native: '敷居', text: 'The grooved board in the floor that the screens and doors slide in. You step over it, never on it: treading on the sill is the first bad manners a child is taught.' },
+  nageshi: { name: 'Head rail', native: '長押', text: 'A broad board on the faces of the posts above the lintel. Once it tied the frame together; now it is there for the look, the mark of a formal room. The bronze rosettes hide the nails that hold it.' },
+  tenjo: { name: 'Ceiling', native: '竿縁天井', text: 'Thin boards of cedar laid across slender battens about 45 cm apart. The battens run parallel to the alcove: laid pointing at it they would be toko-zashi, "piercing the alcove", which is avoided as unlucky.' },
+  soseki: { name: 'Base stone', native: '礎石', text: 'A field stone under each post, its top dressed level. The post is scribed to fit it and simply stands on it, unfixed: in an earthquake the house can shift on its stones instead of breaking.' },
+  kawara: { name: 'Roof tiles', native: '瓦', text: 'Fired clay, each S-curved tile lapping the next, some two thousand on a roof this size. Smoked in the kiln, they take a silver grey that never fades. The weight is the point: it holds the house down in a typhoon.' },
+  munagawara: { name: 'Ridge', native: '棟瓦', text: 'Courses of flat noshi tiles stacked in mortar along the ridge and capped with round tiles. The more courses, the grander the house: a farmhouse has a few, a temple many more.' },
+  onigawara: { name: 'Ogre tile', native: '鬼瓦', text: 'The tile that closes the end of a ridge against the rain. It was once moulded as a demon\'s face to turn misfortune away; many, like these, keep only a raised border and a boss.' },
+  toi: { name: 'Gutter', native: '軒樋', text: 'A half-round copper gutter hung on iron hooks under the eave tiles. New copper is the colour of a coin; over the years it browns, then turns the green of verdigris, first where the water runs.' },
+  tatedoi: { name: 'Downpipe', native: '竪樋', text: 'A copper pipe that takes the gutter\'s water down the wall to the ground, held off the plaster on iron brackets so the wall stays dry.' },
+  kusaritoi: { name: 'Rain chain', native: '鎖樋', text: 'Instead of a pipe, a chain of copper rings: the rain runs down it in a rope of water you can watch and hear, into a stone basin that keeps it from digging a hole. Temples and tea houses have hung them for centuries.' },
+  doban: { name: 'Copper roof', native: '銅板葺き', text: 'Copper sheet with standing seams over the verandas, light enough for a shallow pent. Out where the rain reaches it has turned green; under the main eave, where it stays dry, it is still brown.' },
+  shitamiita: { name: 'Board cladding', native: '下見板', text: 'Overlapping boards on the outside walls, darkened against the weather by charring or with soot and persimmon tannin. They take the rain where plaster would not last.' },
+  heiyane: { name: 'Wall coping', native: '塀瓦', text: 'A small roof of tiles along the top of the earthen wall. Rammed earth lasts for centuries if it is kept dry from above, and slumps within a few winters if it is not.' },
+  // Keys given by the rooms and gardens without an entry until now.
+  ryunohige: { name: 'Mondo grass', native: '龍の髭', text: 'A low evergreen tuft, like grass, set along stones and paths. The name means "dragon\'s beard". In winter it hides small berries of a deep, clear blue among its leaves.' },
+  zaru: { name: 'Bamboo strainer', native: '笊', text: 'A shallow basket of split bamboo for washing greens and draining noodles. The water runs straight through, and it dries in the air without going musty.' },
+  mado: { name: 'Kitchen window', native: '窓', text: 'A window over the sink, barred outside with bamboo. It lets the steam out and the light of the north side in, which stays even all day: the light to see what you are cutting by.' },
+  manaita: { name: 'Chopping board', native: 'まな板', text: 'A board of soft wood that is kind to the knife\'s edge. It is wetted before use, so that smells and stains do not soak in. Half a daikon and the knife lie on it as they were left.' },
+  ikezoko: { name: 'Pond bed', native: '池底', text: 'Gravel and stones on the bottom of the pond, fallen from the bank or set there. The water is kept clear enough to see them, and the koi nose among them for food.' },
+  karikomi: { name: 'Clipped shrubs', native: '刈り込み', text: 'Evergreen shrubs sheared into low mounds along the approach. Clipped after the spring growth and again in autumn, they stay dense down to the ground.' }
 }
 
 const ja: Record<string, Thing> = {
@@ -306,7 +329,28 @@ const ja: Record<string, Thing> = {
   himekuri: { name: '日めくり', text: '一日一枚の暦。毎朝一枚破ります。日曜は赤。' },
   suibokuga: { name: '水墨画', text: '墨の松を鴨居の上に。松は長寿の木で、どの盆栽も思い出す姿です。' },
   denki: { name: '電灯', text: '卓の上の紙の笠の電灯。夕方に点けると、家族がその下に集まります。' },
-  goban: { name: '碁盤', text: '榧の厚い盤に四つの脚。打ちかけの碁がそのままに。脚は梔子の実の形、口無し:見ている者は口を出すなということ。' }
+  goban: { name: '碁盤', text: '榧の厚い盤に四つの脚。打ちかけの碁がそのままに。脚は梔子の実の形、口無し:見ている者は口を出すなということ。' },
+  hashira: { name: '柱', text: '檜や杉を鉋で仕上げた、一辺三寸五分ほどの角柱。石の上に立ちます。家はこうした柱で建っていて、間の壁は何も支えていません。神様も一柱、二柱と数えます。' },
+  kamoi: { name: '鴨居', text: '障子の上、高さ五尺八寸ほどの溝のある横木。戸は上の鴨居の溝と下の敷居の溝を滑ります。「鴨」の字は、水鳥にあやかって火除けを願ったからだという説があります。' },
+  shikii: { name: '敷居', text: '障子や襖が滑る、床の溝付きの板。踏まずにまたぎます。敷居を踏まないことは、子どもが最初に教わる作法のひとつです。' },
+  nageshi: { name: '長押', text: '鴨居の上で柱の面に打った幅広の横木。昔は骨組みを締める材でしたが、いまは格式ある座敷のしるしです。青銅の釘隠しが釘の頭を隠しています。' },
+  tenjo: { name: '竿縁天井', text: '一尺五寸ほどの間隔の細い竿縁に、薄い杉板を渡した天井。竿縁は床の間と平行に通します。床の間に向けると「床挿し」といって嫌われます。' },
+  soseki: { name: '礎石', text: '柱の下の自然石。上を平らに整え、柱の足を石の形に合わせて削り、据えるだけで留めません。地震のとき、家は折れずに石の上でずれることができます。' },
+  kawara: { name: '瓦', text: '焼いた粘土の瓦。S字の桟瓦が少しずつ重なり、この大きさの屋根で二千枚ほど。窯でいぶした燻し瓦は色褪せない銀色になります。重さこそが肝心で、台風のとき家を押さえます。' },
+  munagawara: { name: '棟瓦', text: '棟に沿って平たい熨斗瓦を漆喰で積み、丸瓦で覆ったもの。段が多いほど格の高い家で、農家は数段、寺はもっと多く積みます。' },
+  onigawara: { name: '鬼瓦', text: '棟の端を雨から塞ぐ瓦。昔は鬼の顔をかたどって災いを払いました。ここの鬼瓦のように、縁取りと丸い飾りだけのものも多くあります。' },
+  toi: { name: '軒樋', text: '軒先の瓦の下に鉄の金具で吊った半円の銅の樋。新しい銅は十円玉の色。年を経て茶色になり、やがて水の流れる所から緑青の緑に変わります。' },
+  tatedoi: { name: '竪樋', text: '軒樋の水を壁伝いに地面まで下ろす銅の管。鉄の金具で漆喰から離して留め、壁を濡らしません。' },
+  kusaritoi: { name: '鎖樋', text: '管の代わりに銅の輪をつないだ鎖。雨は鎖を伝う水の綱になり、見ても聞いても楽しめます。下の石の鉢が、地面が掘れるのを防ぎます。寺や茶室で古くから使われてきました。' },
+  doban: { name: '銅板葺き', text: '縁側の上の、立てはぜの銅板屋根。緩い勾配の庇にも葺ける軽さです。雨の当たる先は緑青で緑に、大屋根の軒下で濡れない所はまだ茶色のままです。' },
+  shitamiita: { name: '下見板', text: '外壁に重ねて張った板。焼いたり、煤と柿渋を塗ったりして黒くし、雨に備えます。漆喰がもたない所を板が守ります。' },
+  heiyane: { name: '塀瓦', text: '土塀の上の小さな瓦屋根。版築の土塀は上から雨を防げば何百年ももち、防がなければ数年の冬で崩れます。' },
+  ryunohige: { name: '龍の髭', text: '石や道の際に植える、草のような常緑の小さな株。名は「龍のひげ」。冬、葉の間に深く澄んだ青い実を隠しています。' },
+  zaru: { name: '笊', text: '割り竹で編んだ浅い籠。青菜を洗い、麺の水を切ります。水はすぐ抜け、風で乾くので蒸れません。' },
+  mado: { name: '台所の窓', text: '流しの上の窓。外に竹の格子。湯気を逃がし、北の庭の光を入れます。北の光は一日中むらがなく、手元を見るのにいちばんです。' },
+  manaita: { name: 'まな板', text: '刃に優しい柔らかい木の板。使う前に水で濡らすと、においや色が染み込みません。半分の大根と包丁が、置いたときのままです。' },
+  ikezoko: { name: '池底', text: '池の底の砂利と石。岸から落ちたものも、据えたものもあります。水はそれが見えるほど澄ませておき、鯉はその間をつついて餌を探します。' },
+  karikomi: { name: '刈り込み', text: '門までの道沿いに、常緑の低木を低い丸に刈り込んだもの。春の伸びのあとと秋に刈ると、根元まで葉が詰まります。' }
 }
 
 const zh: Record<string, Thing> = {
@@ -457,7 +501,92 @@ const zh: Record<string, Thing> = {
   himekuri: { name: '日历', native: '日めくり', text: '一天一页的日历,每天早上撕一页。星期天印成红色。' },
   suibokuga: { name: '水墨画', native: '水墨画', text: '门楣上方镶框的水墨松树。松是长寿之树,也是每一盆盆景心中的样子。' },
   denki: { name: '吊灯', native: '電灯', text: '桌子上方一盏纸罩电灯。傍晚点亮,一家人聚在灯下。' },
-  goban: { name: '棋盘', native: '碁盤', text: '厚厚的榧木棋盘,四只脚,一盘下到一半的棋。脚雕成栀子果的样子,"栀子"谐音"无口":观棋不语。' }
+  goban: { name: '棋盘', native: '碁盤', text: '厚厚的榧木棋盘,四只脚,一盘下到一半的棋。脚雕成栀子果的样子,"栀子"谐音"无口":观棋不语。' },
+  hashira: { name: '柱', native: '柱', text: '刨光的扁柏或柳杉方柱,边长约十厘米半,立在石头上。整座房子靠这样的柱子撑起,柱间的墙什么也不承重。日语里神也用"柱"来数:一位神叫"一柱"。' },
+  kamoi: { name: '门楣', native: '鴨居', text: '拉门上方、高约一米七六的带槽横木:门扇上走它的槽,下走门槛的槽。它写作"鸭"和"居",有一种说法是以水鸟镇火。' },
+  shikii: { name: '门槛', native: '敷居', text: '地上带槽的木板,障子和隔扇在其中滑动。要跨过去,不能踩:不踩门槛是孩子最早学到的规矩之一。' },
+  nageshi: { name: '长押', native: '長押', text: '门楣上方钉在柱面上的宽木条。从前用来拉结木构,如今只为好看,是正式房间的标志。青铜的钉隐遮住了钉头。' },
+  tenjo: { name: '天花板', native: '竿縁天井', text: '薄薄的杉木板搭在间距约四十五厘米的细木条上。木条与床之间平行;若指向床之间,叫"床挿し",被视为不吉而避免。' },
+  soseki: { name: '柱础石', native: '礎石', text: '每根柱子下的一块天然石,顶面修平。柱脚按石形削合,直接立在上面,不加固定:地震时房子可以在石上错动,而不折断。' },
+  kawara: { name: '屋瓦', native: '瓦', text: '烧制的陶瓦,一片S形的瓦压着下一片,这么大的屋顶约两千片。窑中熏过的瓦呈不褪色的银灰。重量正是用意:台风来时把房子压住。' },
+  munagawara: { name: '屋脊', native: '棟瓦', text: '沿屋脊用灰浆层层叠起平的熨斗瓦,再盖上圆瓦。层数越多,房子越气派:农家几层,寺院多得多。' },
+  onigawara: { name: '鬼瓦', native: '鬼瓦', text: '封住屋脊端头、挡雨的瓦。从前塑成鬼面以驱邪;也有很多像这里的,只留一圈凸边和一个圆钮。' },
+  toi: { name: '檐沟', native: '軒樋', text: '半圆形铜檐沟,用铁钩挂在檐瓦下。新铜是硬币的颜色,多年后转褐,再从流水处开始变成铜绿。' },
+  tatedoi: { name: '落水管', native: '竪樋', text: '铜管,把檐沟的水顺墙引到地面,用铁卡子与灰泥墙隔开,墙面不湿。' },
+  kusaritoi: { name: '雨链', native: '鎖樋', text: '不用管子,而用一串铜环:雨水顺着它流成一条看得见、听得到的水绳,落进石钵,地面不被冲出坑来。寺院和茶室挂它已有几百年。' },
+  doban: { name: '铜板屋面', native: '銅板葺き', text: '廊檐上方立缝铜板屋面,轻到可以铺在很缓的披檐上。淋得到雨的外缘已经发绿;大屋檐下淋不到的地方仍是褐色。' },
+  shitamiita: { name: '外墙护板', native: '下見板', text: '外墙上搭接的木板,用火烤或涂烟灰和柿漆而变黑,以抵风雨。灰泥撑不住的地方,由木板来挡。' },
+  heiyane: { name: '墙头瓦', native: '塀瓦', text: '土墙顶上的一道小瓦顶。夯土墙只要上面挡住雨,可以立几百年;挡不住,几个冬天就塌了。' },
+  ryunohige: { name: '沿阶草', native: '龍の髭', text: '种在石边和路边的低矮常绿草丛。日文名意为"龙须"。冬天,叶间藏着深而清澈的蓝色小果。' },
+  zaru: { name: '竹笊', native: '笊', text: '劈竹编的浅筐,洗青菜、捞面条。水一下就漏走,风一吹就干,不会发霉。' },
+  mado: { name: '厨房窗', native: '窓', text: '水槽上方的窗,外面装着竹栅。散出蒸汽,引进北面庭院的光;北光整天均匀,最适合看清手里切的东西。' },
+  manaita: { name: '砧板', native: 'まな板', text: '软木做的板,不伤刀刃。用前先打湿,气味和颜色就不会渗进去。半根萝卜和菜刀还照原样放着。' },
+  ikezoko: { name: '池底', native: '池底', text: '池底的砾石和石头,有的从岸上落下,有的是特意放的。池水保持清澈到看得见它们,锦鲤在其间翻找食物。' },
+  karikomi: { name: '修剪灌木', native: '刈り込み', text: '门前小路两旁,常绿灌木修剪成低矮的圆丘。春梢长出后和秋天各剪一次,枝叶便一直密到根部。' }
 }
 
 export const THINGS: Record<Lang, Record<string, Thing>> = { en, ja, zh }
+
+/**
+ * How each thing's Japanese name is read, in kana: the card shows it under
+ * the name always, and outside Japanese the romaji beside it. Trees in pots
+ * are read by species (`species:<id>`).
+ */
+export const READINGS: Record<string, string> = {
+  tatami: 'たたみ', shoji: 'しょうじ', fusuma: 'ふすま', tokonoma: 'とこのま', scroll: 'かけじく', vase: 'いけばな', andon: 'あんどん', table: 'ざたく',
+  zabuton: 'ざぶとん', teaset: 'きゅうすとゆのみ', shelf: 'ぼんさいだな', marumado: 'まるまど', basket: 'たけかご', toolroll: 'どうぐいれ', wateringcan: 'じょうろ',
+  book: 'てびき', photo: 'しゃしん', engawa: 'えんがわ', furin: 'ふうりん', beams: 'はしらとはり', plaster: 'つちかべ', bamboo: 'たけ', toro: 'いしどうろう',
+  tsukubai: 'つくばい', shishiodoshi: 'ししおどし', tobiishi: 'とびいし', karesansui: 'かれさんすい', moss: 'こけ', gardenwall: 'ついじべい', fence: 'たけがき',
+  azalea: 'かりこみ', amaochi: 'あまおち', rock: 'にわいし', shears: 'せんていばさみ', cutter: 'またえだきり', saw: 'のこぎり', tweezers: 'ぴんせっと',
+  wire: 'はりがね', knife: 'じんとう', pot: 'ぼんき', stand: 'しょく', akadama: 'あかだまつち', potmoss: 'こけ', stone: 'いし', ishizuki: 'いしつき',
+  weed: 'ざっそう', cakes: 'たまごえ', chanoma: 'ちゃのま', hibachi: 'ながひばち', tetsubin: 'てつびん', chadansu: 'ちゃだんす', chabudai: 'ちゃぶだい',
+  yunomi: 'ゆのみ', shinbun: 'しんぶん', megane: 'ろうがんきょう', jiita: 'じいた', oshiire: 'おしいれ', hikido: 'ひきど', kutsunugi: 'くつぬぎいし',
+  geta: 'にわげた', niwa: 'ちせんかいゆうしきていえん', ike: 'いけ', koi: 'にしきごい', esa: 'えさやり', yukimi: 'ゆきみどうろう', ishigumi: 'いしぐみ',
+  gogan: 'ごがんいしぐみ', suhama: 'すはま', ishibashi: 'いしばし', kakei: 'かけい', shida: 'しだ', suge: 'すげ', shobu: 'はなしょうぶ', sasa: 'ささ',
+  ochiba: 'おちば', momiji: 'もみじ', matsu: 'くろまつ', akamatsu: 'あかまつ', ume: 'うめ', kaki: 'かき', keyaki: 'けやき', yamazakura: 'やまざくら',
+  konara: 'こなら', sugi: 'すぎ', satoyama: 'さとやま', sky: 'そら', tanbo: 'たんぼ', ogawa: 'おがわ', michi: 'みち', sokko: 'そっこう・ようへき',
+  denchu: 'でんちゅう・がーどれーる', zokibayashi: 'ぞうきばやし', kuzu: 'くず', nogusa: 'のぐさ', hinoki: 'ひのき', shiorido: 'しおりど', potting: 'うえかえだい',
+  kazari: 'とこかざり', tana: 'ぼんさいだな', hakobu: 'はこぶ', tebukuro: 'ぐんて', hoki: 'てぼうき', hisashi: 'ひさし', yukimochi: 'ゆきもち',
+  uguisu: 'うぐいす', tsuyu: 'つゆ', genkan: 'げんかん', agarikamachi: 'あがりかまち', getabako: 'げたばこ', bangasa: 'ばんがさ', hyosatsu: 'ひょうさつ',
+  koshido: 'こうしど', genkanShelf: 'げんかんのかざりだい', kakebana: 'かけばな', sugegasa: 'すげがさ', itado: 'いたど', daidokoro: 'だいどころ', doma: 'どま',
+  kamado: 'かまど', hagama: 'はがま', yakan: 'やかん', kojin: 'こうじんだな', mizugame: 'みずがめ', hishaku: 'ひしゃく', nagashi: 'ながし',
+  tsukemono: 'つけものだる', maki: 'まき', sumidawara: 'すみだわら', mizuya: 'みずや', suribachi: 'すりばち', todana: 'たな', ohitsu: 'おひつ',
+  tsurushi: 'つるし', katteguchi: 'かってぐち', zori: 'ぞうり', kemuridashi: 'けむりだし', mon: 'もん', chozubachi: 'ちょうずばち', jitensha: 'じてんしゃ',
+  hashiradokei: 'はしらどけい', himekuri: 'ひめくり', suibokuga: 'すいぼくが', denki: 'でんとう', goban: 'ごばん',
+  hashira: 'はしら', kamoi: 'かもい', shikii: 'しきい', nageshi: 'なげし', tenjo: 'さおぶちてんじょう', soseki: 'そせき', kawara: 'かわら',
+  munagawara: 'むねがわら', onigawara: 'おにがわら', toi: 'のきどい', tatedoi: 'たてどい', kusaritoi: 'くさりどい', doban: 'どうばんぶき',
+  shitamiita: 'したみいた', heiyane: 'へいがわら', ryunohige: 'りゅうのひげ', zaru: 'ざる', mado: 'まど', manaita: 'まないた', ikezoko: 'いけぞこ',
+  karikomi: 'かりこみ',
+  'species:pine': 'くろまつ', 'species:maple': 'もみじ', 'species:juniper': 'しんぱく', 'species:sakura': 'さくら', 'species:elm': 'にれ',
+  'species:willow': 'やなぎ', 'species:ginkgo': 'いちょう', 'species:azalea': 'さつき', 'species:wisteria': 'ふじ', 'species:cedar': 'すぎ',
+  'species:ficus': 'がじゅまる'
+}
+
+// Hepburn, as the signs on stations write it: long o and u with a macron, small tsu doubling what follows, n before b, m, p kept as n.
+const KANA: Record<string, string> = {
+  あ: 'a', い: 'i', う: 'u', え: 'e', お: 'o', か: 'ka', き: 'ki', く: 'ku', け: 'ke', こ: 'ko', さ: 'sa', し: 'shi', す: 'su', せ: 'se', そ: 'so',
+  た: 'ta', ち: 'chi', つ: 'tsu', て: 'te', と: 'to', な: 'na', に: 'ni', ぬ: 'nu', ね: 'ne', の: 'no', は: 'ha', ひ: 'hi', ふ: 'fu', へ: 'he', ほ: 'ho',
+  ま: 'ma', み: 'mi', む: 'mu', め: 'me', も: 'mo', や: 'ya', ゆ: 'yu', よ: 'yo', ら: 'ra', り: 'ri', る: 'ru', れ: 're', ろ: 'ro', わ: 'wa', を: 'o', ん: 'n',
+  が: 'ga', ぎ: 'gi', ぐ: 'gu', げ: 'ge', ご: 'go', ざ: 'za', じ: 'ji', ず: 'zu', ぜ: 'ze', ぞ: 'zo', だ: 'da', ぢ: 'ji', づ: 'zu', で: 'de', ど: 'do',
+  ば: 'ba', び: 'bi', ぶ: 'bu', べ: 'be', ぼ: 'bo', ぱ: 'pa', ぴ: 'pi', ぷ: 'pu', ぺ: 'pe', ぽ: 'po', '・': ' · ', 'ー': '-'
+}
+const SMALL: Record<string, string> = { ゃ: 'a', ゅ: 'u', ょ: 'o' }
+
+/** Kana in Hepburn romaji. */
+export function romaji (kana: string): string {
+  let out = ''
+  for (let i = 0; i < kana.length; i++) {
+    const c = kana[i] as string; const next = kana[i + 1]
+    if (c === 'っ') { const n = next ? (KANA[next] ?? '') : ''; out += n.startsWith('ch') ? 't' : n.charAt(0); continue }
+    let syl = KANA[c] ?? c
+    if (next && SMALL[next]) {
+      // きゃ kya, しゃ sha, ちゃ cha, じゃ ja
+      syl = syl.endsWith('hi') || syl === 'ji' ? syl.slice(0, -1) + SMALL[next] : syl.slice(0, -1) + 'y' + SMALL[next]
+      i++
+    }
+    if (syl === '-') { out += out.slice(-1); continue }
+    out += syl
+  }
+  // Long vowels: ou and oo to ō, uu to ū (not across a word's join, which a reading here never has).
+  return out.replace(/ou|oo/g, 'ō').replace(/uu/g, 'ū').replace(/\s+/g, ' ').trim()
+}

@@ -16,7 +16,7 @@
 // borders 3 cm wide, the plaster (聚楽壁) a centimetre behind the face of
 // the timber.
 
-import { BufferAttribute, BufferGeometry, Matrix3, Matrix4, PlaneGeometry, Vector3 } from 'three'
+import { Box3, BufferAttribute, BufferGeometry, Matrix3, Matrix4, PlaneGeometry, Vector3 } from 'three'
 import { unit } from './variation'
 import { easedBox, deform, type EasedOpts } from './variationShapes'
 import { WEATHER } from './variationWeather'
@@ -32,9 +32,11 @@ export interface PieceOpts {
   /** A colour multiplied in, as a grey level or rgb. */
   color?: number | RGB
   shade?: Shade
+  /** What the piece is, by its key in things.ts: "what is this?" answers for it alone (ask.ts). */
+  info?: string
 }
 
-interface Piece { geo: BufferGeometry, m?: Matrix4, sv: [number, number, number, number], color: RGB, shade?: Shade }
+interface Piece { geo: BufferGeometry, m?: Matrix4, sv: [number, number, number, number], color: RGB, shade?: Shade, info?: string }
 
 const _p = new Vector3(); const _n = new Vector3(); const _nm = new Matrix3()
 const W4: [number, number, number, number] = [0, 0, 0, 1]
@@ -65,7 +67,8 @@ export class Fabric {
       m,
       sv: [o.tone ?? unit(this.seed, k, 1), o.warm ?? unit(this.seed, k, 2), unit(this.seed, k, 3), unit(this.seed, k, 4)],
       color: typeof c === 'number' ? [c, c, c] : c,
-      shade: o.shade
+      shade: o.shade,
+      info: o.info
     })
   }
 
@@ -84,7 +87,12 @@ export class Fabric {
     const col = new Float32Array(nv * 3); const sv = new Float32Array(nv * 4)
     const idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni)
     let o = 0; let oi = 0
-    for (const { geo, m, sv: v4, color, shade } of this.parts) {
+    /** The runs of the index that named pieces occupy: a piece and the next are one thing if they share a name and touch (the boards of a lintel). */
+    const runs: Array<{ start: number, count: number, info: string }> = []
+    const box = new Box3(); const runBox = new Box3()
+    for (const { geo, m, sv: v4, color, shade, info } of this.parts) {
+      const from = oi
+      box.makeEmpty()
       const P = geo.getAttribute('position'); const N = geo.getAttribute('normal'); const T = geo.getAttribute('uv')
       const C = geo.getAttribute('color'); const WA = geo.getAttribute(WEATHER)
       if (m) { _nm.getNormalMatrix(m) }
@@ -93,6 +101,7 @@ export class Fabric {
         _p.fromBufferAttribute(P, i); if (m) { _p.applyMatrix4(m) }
         _n.fromBufferAttribute(N, i); if (m) { _n.applyMatrix3(_nm).normalize() }
         pos[j * 3] = _p.x; pos[j * 3 + 1] = _p.y; pos[j * 3 + 2] = _p.z
+        if (info) { box.expandByPoint(_p) }
         nor[j * 3] = _n.x; nor[j * 3 + 1] = _n.y; nor[j * 3 + 2] = _n.z
         if (T) { uv[j * 2] = T.getX(i); uv[j * 2 + 1] = T.getY(i) }
         let r = color[0]; let g = color[1]; let b = color[2]
@@ -114,6 +123,14 @@ export class Fabric {
       }
       o += P.count
       geo.dispose()
+      if (info) {
+        const last = runs[runs.length - 1]
+        if (last && last.info === info && last.start + last.count === from && runBox.intersectsBox(box.expandByScalar(0.02))) {
+          last.count = oi - last.start; runBox.union(box)
+        } else {
+          runs.push({ start: from, count: oi - from, info }); runBox.copy(box)
+        }
+      }
     }
     this.parts = []
     const g = new BufferGeometry()
@@ -125,6 +142,7 @@ export class Fabric {
     g.setIndex(new BufferAttribute(idx, 1))
     g.computeBoundingSphere()
     g.computeBoundingBox()
+    if (runs.length) { g.userData.infoRanges = runs }
     return g
   }
 }

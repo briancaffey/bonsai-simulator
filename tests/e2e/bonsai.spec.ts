@@ -405,7 +405,7 @@ test('a tree is picked up on foot, set down in the alcove, sent to the garden be
     await expect.poll(() => where(id)).toBe('toko')
     await expect.poll(() => where(shelved)).toBe('bench')
     const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('bonsai-garden-v2') ?? '{}') as { v?: number })
-    expect(saved.v).toBe(4)
+    expect(saved.v).toBe(5)
   })
   expect(errors).toEqual([])
 })
@@ -797,6 +797,118 @@ test('the table draws the same after a trip into the air and back', async ({ pag
   const after = await calls()
   // Nothing shown for the air is left drawn: the same calls, give or take the mirror's flicker.
   expect(Math.abs(after - before)).toBeLessThanOrEqual(6)
+})
+
+// The garden's own trees (collection.ts): drawn cheaply from afar and in full
+// close to, one can be picked up and carried in to the table, where it is a
+// working tree and is saved; a garden saved before they existed still loads.
+type Collected = {
+  state: { trees: Array<{ id: number, where: string, slot: number }> }
+  removeTree(id: number): void
+  save(): Promise<boolean>
+  debug: {
+    stand(x: number, z: number, yaw: number, pitch?: number, kneel?: boolean): void
+    aim(): { kind: string, id?: number | string, spot?: string } | null
+    carrying(): number
+    settled(): boolean
+    collection(): Array<{ id: string, full: boolean, cheap: boolean, hidden: boolean, taken: boolean }>
+  }
+}
+
+test('a collection tree is cheap from afar and full close to, is carried to the table and kept, and an old save still loads', async ({ page, context }) => {
+  test.skip(!!process.env.CI, 'needs a real graphics card')
+  test.setTimeout(180_000)
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.goto('./?notour')
+  const webgl = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl2'))
+  test.skip(!webgl, 'no WebGL here')
+  await expect(page.getByTestId('bonsai-water')).toBeVisible({ timeout: 90_000 })
+  const g = (p: Page) => ({
+    settled: () => p.evaluate(() => (window as unknown as { __bonsai: Collected }).__bonsai.debug.settled()),
+    tree: (id: string) => p.evaluate(i => (window as unknown as { __bonsai: Collected }).__bonsai.debug.collection().find(c => c.id === i), id),
+    trees: () => p.evaluate(() => (window as unknown as { __bonsai: Collected }).__bonsai.state.trees.map(t => ({ id: t.id, where: t.where, slot: t.slot })))
+  })
+  const here = g(page)
+  const stand = (x: number, z: number, yaw: number, pitch: number) =>
+    page.evaluate(([x, z, yaw, pitch]) => (window as unknown as { __bonsai: Collected }).__bonsai.debug.stand(x, z, yaw, pitch), [x, z, yaw, pitch] as const)
+  const aim = () => page.evaluate(() => (window as unknown as { __bonsai: Collected }).__bonsai.debug.aim())
+  const carrying = () => page.evaluate(() => (window as unknown as { __bonsai: Collected }).__bonsai.debug.carrying())
+  await expect.poll(here.settled, { timeout: 60_000 }).toBe(true)
+
+  // The garden as it is before anything is taken, saved as the version before the collection was.
+  const old = await page.evaluate(async () => {
+    const b = (window as unknown as { __bonsai: Collected }).__bonsai
+    await b.save()
+    return localStorage.getItem('bonsai-garden-v2') ?? ''
+  })
+  const v4 = JSON.parse(old) as { v: number, at: number, taken?: string[], trees: Array<{ id: number, spot: string }> }
+  expect(v4.v).toBe(5)
+  delete v4.taken
+  v4.v = 4
+
+  await test.step('from the veranda the bench trees are cheap; at the bench the nearest is drawn in full', async () => {
+    await stand(2.5, 6.3, Math.PI, -0.38)
+    await expect.poll(async () => (await here.tree('tana-1'))?.full).toBe(false)
+    expect((await here.tree('tana-1'))?.cheap).toBe(true)
+    await stand(16.4, 10.8, -Math.PI / 2, -0.55)
+    await expect.poll(async () => (await here.tree('tana-1'))?.full, { timeout: 20_000 }).toBe(true)
+  })
+
+  let id = -1
+  await test.step('E picks it up: it is a working tree now, and its place on the bench is empty', async () => {
+    // Room on the table for it.
+    const first = (await here.trees()).find(t => t.where === 'table')?.id ?? -1
+    await page.evaluate(i => (window as unknown as { __bonsai: Collected }).__bonsai.removeTree(i), first)
+    await page.mouse.move(640, 360)
+    await expect.poll(async () => { const a = await aim(); return a?.kind === 'take' ? a.id : '' }, { timeout: 10_000 }).toBe('tana-1')
+    await page.keyboard.press('e')
+    await expect.poll(carrying).toBeGreaterThan(0)
+    id = await carrying()
+    expect((await here.tree('tana-1'))?.taken).toBe(true)
+    expect((await here.tree('tana-1'))?.hidden).toBe(true)
+  })
+
+  await test.step('carried in to the table and set down there', async () => {
+    await stand(0, 2.3, 0, -0.7)
+    await expect.poll(async () => { const a = await aim(); return a?.kind === 'set' ? a.spot ?? '' : '' }, { timeout: 10_000 }).toMatch(/^table/)
+    await page.keyboard.press('e')
+    await expect.poll(carrying).toBe(-1)
+    await expect.poll(async () => (await here.trees()).find(t => t.id === id)?.where).toBe('table')
+  })
+
+  await test.step('after a reload it is still on the table, and the bench place still empty', async () => {
+    await page.evaluate(() => (window as unknown as { __bonsai: Collected }).__bonsai.save())
+    await page.reload()
+    await expect(page.getByTestId('bonsai-water')).toBeVisible({ timeout: 90_000 })
+    await expect.poll(async () => (await here.trees()).find(t => t.id === id)?.where).toBe('table')
+    await expect.poll(async () => (await here.tree('tana-1'))?.taken).toBe(true)
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('bonsai-garden-v2') ?? '{}') as { v?: number, taken?: string[] })
+    expect(saved.v).toBe(5)
+    expect(saved.taken).toContain('tana-1')
+  })
+  expect(errors).toEqual([])
+
+  await test.step('a garden saved before the collection loads with its trees where they were, and the collection whole', async () => {
+    await page.close()
+    const older = await context.newPage()
+    const errs: string[] = []
+    older.on('pageerror', error => errs.push(error.message))
+    // Put the old save in place before the page reads it, and newer than the copy in IndexedDB.
+    await older.addInitScript((d) => {
+      if (sessionStorage.getItem('planted')) { return }
+      sessionStorage.setItem('planted', '1')
+      localStorage.setItem('bonsai-garden-v2', JSON.stringify({ ...JSON.parse(d), at: Date.now() + 1e9 }))
+    }, JSON.stringify(v4))
+    await older.goto('./?notour')
+    await expect(older.getByTestId('bonsai-water')).toBeVisible({ timeout: 90_000 })
+    const there = g(older)
+    const trees = await there.trees()
+    expect(trees.map(t => t.id).sort()).toEqual(v4.trees.map(t => t.id).sort())
+    for (const t of v4.trees) { expect(trees.find(o => o.id === t.id)?.where).toBe(t.spot.split(':')[0]) }
+    await expect.poll(async () => (await there.tree('tana-1'))?.taken).toBe(false)
+    expect(errs).toEqual([])
+  })
 })
 
 type Outside = {

@@ -10,6 +10,9 @@
 // had `where` ('table' or 'shelf') and `slot`; those are read as the spot
 // of the same name and number. Version 4 keeps the hour of the day and the
 // weather chosen (sky.ts) where version 3 kept a brightness, `sun`.
+// Version 5 remembers which of the garden's own trees (collection.ts) have
+// been picked up and made working trees, `taken`; a garden saved before has
+// taken none.
 
 import type { SpecimenData } from './specimen'
 import type { Schedule } from './care'
@@ -37,7 +40,7 @@ export interface Settings {
 export const defaultSettings = (): Settings => ({ waterAnim: true, waterSound: true, showCan: true, guide: false, tableWood: 'walnut', tool: 'shears', keys: true, snap: 1 })
 
 export interface SaveData {
-  v: 4
+  v: 5
   /** When this copy was written, in milliseconds. */
   at: number
   day: number
@@ -53,6 +56,8 @@ export interface SaveData {
   /** The photograph hung in the alcove, if any. */
   wallPhoto: number
   trees: SpecimenData[]
+  /** The collection's trees (collection.ts) taken into the player's hands, by id: their places stay empty. */
+  taken: string[]
 }
 
 export interface Photo { id: number, at: number, day: number, title: string, blob: Blob }
@@ -114,14 +119,20 @@ const valid = (d: SaveData | null | undefined): d is SaveData => !!d && Array.is
 
 /** Bring a garden saved by an earlier version up to this one. */
 function upgrade (d: SaveData): SaveData {
-  if ((d.v as number) === 3) { return fromV3(d) }
-  if ((d.v as number) >= 4) { return d }
+  if ((d.v as number) === 4) { return fromV4(d) }
+  if ((d.v as number) === 3) { return fromV4(fromV3(d)) }
+  if ((d.v as number) >= 5) { return { ...d, taken: Array.isArray(d.taken) ? d.taken : [] } }
   const trees = d.trees.map((t) => {
     const old = t as SpecimenData & { where?: string, slot?: number }
     const { where, slot, ...rest } = old
     return { ...rest, spot: old.spot ?? `${where === 'table' ? 'table' : 'shelf'}:${slot ?? 0}` }
   })
-  return fromV3({ ...d, v: 3 as unknown as 4, trees })
+  return fromV4(fromV3({ ...d, v: 3 as unknown as 5, trees }))
+}
+
+/** Version 4 knew nothing of the garden's own trees: none has been taken. */
+function fromV4 (d: SaveData): SaveData {
+  return { ...d, v: 5, taken: [] }
 }
 
 /** Version 3 kept a brightness from night (0) to full day (1); it becomes an hour of the morning, and the weather comes by itself. */
@@ -129,7 +140,7 @@ function fromV3 (d: SaveData): SaveData {
   const old = d as SaveData & { sun?: number }
   const { sun, ...rest } = old
   const v = typeof sun === 'number' ? Math.min(1, Math.max(0, sun)) : 0.75
-  return { ...rest, v: 4, hour: 5.5 + v * 6.5, weather: 'auto' }
+  return { ...rest, v: 5, hour: 5.5 + v * 6.5, weather: 'auto', taken: [] }
 }
 
 export async function loadGame (): Promise<SaveData | null> {

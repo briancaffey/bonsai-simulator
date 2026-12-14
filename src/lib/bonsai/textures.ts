@@ -525,10 +525,23 @@ export function scrollTexture (seed: number): CanvasTexture {
   return tex(c, { repeat: false })
 }
 
-/** Sliding door painting: mountains in mist on dull gold. */
+/** How much of the fusuma texture's height, at the bottom, is plain paper for the backs. */
+export const FUSUMA_PLAIN = 64 / 576
+
+/** Sliding door painting: mountains in mist on dull gold; under it a strip of plain paper. */
 export function fusumaTexture (seed: number): CanvasTexture {
   const W = 1024; const H = 512
-  const { c, ctx } = canvas(W, H)
+  // Below the painting, a strip of plain paper for the doors' backs (FUSUMA_PLAIN of the height).
+  const { c, ctx } = canvas(W, H + 64)
+  {
+    ctx.fillStyle = '#e8dfca'; ctx.fillRect(0, H, W, 64)
+    const rp = makeRng(seed + 9)
+    // Kozo fibre and the faint mica of a printed paper, nothing that the stretch along the door would show.
+    for (let i = 0; i < 1400; i++) {
+      ctx.fillStyle = `rgba(${rand(rp, 0, 1) < 0.5 ? '255,250,236' : '170,150,120'},${rand(rp, 0.03, 0.1)})`
+      ctx.fillRect(rand(rp, 0, W), H + rand(rp, 0, 64), rand(rp, 1, 3), rand(rp, 1, 2))
+    }
+  }
   const r = makeRng(seed)
   const g = ctx.createLinearGradient(0, 0, 0, H)
   g.addColorStop(0, '#d9c48c'); g.addColorStop(0.6, '#e6d8ae'); g.addColorStop(1, '#cdb67c')

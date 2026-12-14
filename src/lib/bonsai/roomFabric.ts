@@ -39,31 +39,10 @@ interface Piece { geo: BufferGeometry, m?: Matrix4, sv: [number, number, number,
 const _p = new Vector3(); const _n = new Vector3(); const _nm = new Matrix3()
 const W4: [number, number, number, number] = [0, 0, 0, 1]
 
-/**
- * An eased box whose texture runs on round its arrises (see below); pieces
- * under 2 cm are left square, the rest eased by at least 4 mm.
- */
+/** An eased box: pieces under 2 cm are left square, the rest eased by at least 4 mm. */
 export function eased (w: number, h: number, d: number, o: EasedOpts = {}): BufferGeometry {
-  const r = o.r ?? 0.015
   if (Math.min(w, h, d) < 0.05) { return easedBox(w, h, d, { ...o, lod: 'far' }) }
-  const geo = easedBox(w, h, d, { lod: 'mid', ...o, r: Math.max(r, 0.01) })
-  // The helper gives each vertex of an arris the texture coordinates of the
-  // face it starts from, so across the arris they jump, and the jump flashes
-  // white. Lay them again, continuous round the section: along the grain, v;
-  // round it, u.
-  const H = [w, h, d]
-  const grain = o.grain ?? H.indexOf(Math.max(w, h, d))
-  const [b, c] = [0, 1, 2].filter(a => a !== grain) as [number, number]
-  const [uo, vo] = o.uv ?? [0, 0]
-  const p = geo.getAttribute('position'); const uv = geo.getAttribute('uv'); const nr = geo.getAttribute('normal')
-  for (let i = 0; i < p.count; i++) {
-    const q = [p.getX(i), p.getY(i), p.getZ(i)]
-    // On the end grain v would not change at all, and a face whose texture
-    // coordinates do not change in one direction is as bad as a jump: skew it.
-    const end = Math.abs([nr.getX(i), nr.getY(i), nr.getZ(i)][grain] as number)
-    uv.setXY(i, (q[b] as number) + (q[c] as number) + uo, (q[grain] as number) + 0.5 * end * ((q[b] as number) - (q[c] as number)) + vo)
-  }
-  return geo
+  return easedBox(w, h, d, { lod: 'mid', ...o, r: Math.max(o.r ?? 0.015, 0.01) })
 }
 
 /**

@@ -108,13 +108,15 @@ export function buildEngawa (kit: HouseKit): Engawa {
   // Cut along the hip (world z = -x), where the south eave ends (roofs.ts); boards laid in world units.
   const eh = (EX1 - EX0) / 2
   add(eaveGroup, uvMap(hipCutQuad(3.2, EX1 - EX0, [[-1.6, -eh], [1.6, -eh + 3.2], [1.6, eh], [-1.6, eh]]), p => [p.x, p.y + EC]), V.soffit, 0, 0, 0, { cast: true, receive: false })
-  const rafters = new Fabric(kit.seed + 310)
-  // Rafters from the corner of the house on; within the corner the hip takes them.
-  let i = 0
-  for (let x = -4.75; x < EX1 - 0.2; x += 0.5) { rafters.box(2.95, 0.085, 0.11, -0.125, x - EC + vary(kit.seed, i++, 0.008, 2), 0.056, { grain: 0, r: 0.008 }) }
-  add(eaveGroup, rafters.build(), V.timber, 0, 0, 0, { receive: false })
-  // The hip rafter, where the two eaves meet at the corner; the beam the rafters rest on, its posts, the edge of the boards.
+  // The hip rafter, where the two eaves meet at the corner; the rafters; the beam they rest on, its posts, the edge of the boards: one mesh.
   const porch = new Fabric(kit.seed + 311)
+  // Rafters from the corner of the house on; within the corner the hip takes them. Laid in the eave's frame.
+  turn.updateMatrix(); eaveGroup.updateMatrix()
+  const eaveM = turn.matrix.clone().multiply(eaveGroup.matrix)
+  let i = 0
+  for (let x = -4.75; x < EX1 - 0.2; x += 0.5) {
+    porch.put(eased(2.95, 0.085, 0.11, { grain: 0, r: 0.008, seed: kit.seed * 31 + i }), eaveM.clone().multiply(at(-0.125, x - EC + vary(kit.seed, i++, 0.008, 2), 0.056)))
+  }
   const stones = new Fabric(kit.seed + 312)
   {
     const a = new Vector3(-4.95, BEAM + 0.42 + 0.2, 4.95); const b = new Vector3(-8.05, BEAM + 0.42 - 0.27, 8.05)
@@ -127,7 +129,7 @@ export function buildEngawa (kit: HouseKit): Engawa {
   for (const x of POSTS) {
     const foot = GY + 0.1
     porch.put(woodPost(FLOOR + 4.46 - foot, 0.2, 0.2, kit.seed + 320 + Math.round(x * 10), { r: 0.014, wear: 0.6 }), at(x, foot, 6.75), { shade: outdoors })
-    stones.put(eased(0.38, 0.16, 0.38, { r: 0.03, seed: Math.round(x * 10) }), at(x, GY + 0.02, 6.75, vary(kit.seed, Math.round(x), 0.2, 1)))
+    stones.put(V.base(kit.seed + 330 + Math.round(x * 10)), at(x, GY, 6.75, vary(kit.seed, Math.round(x), 1.5, 1)))
   }
   porch.box(VX1 + 6.95, 0.14, 0.13, (VX1 - 6.95) / 2, BOARDS - 0.075 - 0.07, VZ1 - 0.07, { grain: 0, r: 0.008, shade: outdoors })
   porch.box(0.13, 0.14, VZ1 - VZ0, VX1 - 0.07, BOARDS - 0.075 - 0.07, (VZ0 + VZ1) / 2, { grain: 2, r: 0.008, shade: outdoors })

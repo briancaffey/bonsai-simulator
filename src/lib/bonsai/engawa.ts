@@ -17,14 +17,15 @@ import {
 import { makeRng, rand } from './rng'
 import { gritSurface, skyTexture } from './textures'
 import { lump } from './pot'
-import { woodBox, merge, at, tube, type Part } from './roomParts'
-import { Fabric, eased, panel, type Shade } from './roomFabric'
+import { woodBox, merge, at, tube, uvMap, type Part } from './roomParts'
+import { Fabric, eased, type Shade } from './roomFabric'
 import { post as woodPost } from './variationShapes'
 import { stone } from './variationStones'
 import { vary } from './variation'
 import { FLOOR, BEAM, type HouseKit } from './room'
 import { GARDEN_BOUNDS, WEST_WALL } from './garden'
 import type { Floor } from './plan'
+import { hipCutQuad } from './roofs'
 
 const GY = GARDEN_BOUNDS.y
 const BOARDS = FLOOR - 0.02
@@ -104,7 +105,9 @@ export function buildEngawa (kit: HouseKit): Engawa {
   eaveGroup.position.set(-6.5, BEAM + 0.42, EC)
   eaveGroup.rotation.set(Math.PI / 2, 0.16, 0)
   turn.add(eaveGroup)
-  add(eaveGroup, panel(3.2, EX1 - EX0, 20, 0, EC), V.soffit, 0, 0, 0, { cast: true, receive: false })
+  // Cut along the hip (world z = -x), where the south eave ends (roofs.ts); boards laid in world units.
+  const eh = (EX1 - EX0) / 2
+  add(eaveGroup, uvMap(hipCutQuad(3.2, EX1 - EX0, [[-1.6, -eh], [1.6, -eh + 3.2], [1.6, eh], [-1.6, eh]]), p => [p.x, p.y + EC]), V.soffit, 0, 0, 0, { cast: true, receive: false })
   const rafters = new Fabric(kit.seed + 310)
   // Rafters from the corner of the house on; within the corner the hip takes them.
   let i = 0

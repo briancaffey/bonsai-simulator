@@ -898,7 +898,6 @@ export function buildLand (seed: number, assets: TreeAssets): Land {
       groundU.uLie.value = s.snow
       forest.setSnow(s.snow)
       garden.setSnow(s.snow)
-      house.setSnow(s.snow)
       ridgeU.uRidge.value.set(season === 'autumn' ? '#4a4a3c' : '#36453c').lerp(new Color('#5a6464'), season === 'winter' ? 0.4 + 0.6 * s.snow : s.snow)
     }
   }
@@ -923,7 +922,7 @@ export function buildLand (seed: number, assets: TreeAssets): Land {
     treeStats: () => garden.stats(),
     update (time: number, dt: number, camera: Camera) {
       garden.update(camera)
-      house.update(time, dt)
+      house.update(time, dt, camera)
     },
     dispose () {
       forest.dispose(); garden.dispose(); house.dispose()

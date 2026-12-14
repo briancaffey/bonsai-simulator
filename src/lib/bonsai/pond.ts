@@ -569,7 +569,7 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
     const d = pondDepth(x, z)
     if (d < 0.2 || pondSdf(x, z) > -0.3) { continue }
     const sz = rand(r, 0.1, 0.3) * (r() < 0.2 ? 1.6 : 1)
-    bedStones.at(x, WATER_Y - d + sz * 0.15, z, sz, sz * rand(r, 0.45, 0.7), sz * rand(r, 0.7, 1.0), rand(r, 0, TAU), tone(0.6, 0.9))
+    bedStones.at(x, WATER_Y - d + sz * 0.15, z, sz, sz * rand(r, 0.45, 0.7), sz * rand(r, 0.7, 1.0), rand(r, 0, TAU), tone(0.85, 1.05))
     n++
   }
   bedStones.build(stones)
@@ -639,7 +639,7 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
   lp.push({ geo: prism([[0, 1.22], [0.32, 1.22], [0.98, 1.33], [1.02, 1.36], [0.99, 1.41], [0.55, 1.53], [0.25, 1.63], [0.12, 1.68], [0, 1.69]], 6, 0.3, 8, 0.07) })
   lp.push({ geo: lathe([[0, 1.66], [0.09, 1.66], [0.1, 1.7], [0.065, 1.74], [0.09, 1.79], [0.115, 1.86], [0.085, 1.94], [0.03, 1.99], [0, 2.0]], 14) })
   const lanternMat = out.mat({ ...tiled(stone, 1.2), color: '#bdbcb1', roughness: 0.9, normalScale: new Vector2(1.4, 1.4) }, 0.14, 'lantern', { snow: true })
-  const lanternMesh = mesh(merge(lp), lanternMat, lantern)
+  mesh(merge(lp), lanternMat, lantern)
   // Its windows: dark by day, the fire box open on three sides; at dusk a candle in it, and a little of its light in the air.
   const holeMat = keep(new MeshBasicMaterial({ color: '#100f0c' }))
   const flameLit = new Color('#ffa850').multiplyScalar(2.4); const holeDark = new Color('#100f0c')
@@ -999,7 +999,7 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
   pond.add(koi.mesh, koi.food, koi.shadows, floatMesh, pollenPts)
 
   // What the water mirrors, of the garden's own: the bank, the stones that stand at it, the bridge, the lantern, and what grows at the edge.
-  water.reflect(slabMesh, lanternMesh, halo, shrubMesh)
+  water.reflect(slabMesh, lantern, shrubMesh)
 
   g.traverse((o) => { o.castShadow = false; o.receiveShadow = false })
   gateGroup.traverse((o) => { o.castShadow = false; o.receiveShadow = false })
@@ -1040,6 +1040,7 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
       haloMat.opacity = 0.25 * lit; halo.visible = lit > 0.01
       sunAmt = v
       water.setSun(v)
+      water.setNight(lit > 0.3)
       bloomMat.color.setScalar(lerp(0.12, 1, v))
       pollenMat.color.set('#cfc27a').multiplyScalar(lerp(0.08, 1, v))
     },

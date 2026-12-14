@@ -96,6 +96,8 @@ export interface PondWater {
   setSun (v: number): void
   /** Winter: the water is cold and still; nothing changes in the material but the wind's hold on it. */
   setCold (cold: boolean): void
+  /** After dark: the lit screens of the house are worth seeing in the water. */
+  setNight (night: boolean): void
   update (time: number, dt: number, sunDir: Vector3): void
   /** The wind's direction over the water, a unit vector in x, z. */
   wind (): [number, number]
@@ -400,15 +402,21 @@ export function buildPondWater (shape: WaterShape, geo: BufferGeometry, keep: <T
   let found = false
   const own: Object3D[] = []
   /** Garden trees, by stand-ins drawn only in the mirror. */
+  const screens: Mesh[] = []
+  let night = false
   const trees: Array<{ group: Object3D, wood: Mesh, src: InstancedMesh | null, crown: InstancedMesh | null, version: number }> = []
   const woodMat = keep(new MeshLambertMaterial({ color: '#5a4a3c' }))
   const leafMat = keep(new MeshLambertMaterial({ alphaTest: 0.42, side: DoubleSide }))
   // Each card stands for six: larger.
   leafMat.onBeforeCompile = (sh) => { sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed *= 2.0;') }
   leafMat.customProgramCacheKey = () => 'pondMirrorLeaf'
+  /** A tree's leaves as the eye sees them (not the copy drawn only for the sun's shadow). */
+  const leavesOf = (g: Object3D) => (g.children.find(c => (c as InstancedMesh).isInstancedMesh && c.layers.isEnabled(0) && !c.userData.mirrorOnly && !!(c as InstancedMesh).geometry.getAttribute('aLoS')) ?? null) as InstancedMesh | null
   /** Keep the stand-ins in step with their trees: the season's leaves, their colours, whether they show. */
   const syncTrees = () => {
     for (const t of trees) {
+      const now = leavesOf(t.group)
+      if (now !== t.src) { t.src = now; t.version = -1 }
       const src = t.src; const crown = t.crown
       t.wood.visible = t.group.visible
       if (!src || !crown) { continue }
@@ -437,6 +445,11 @@ export function buildPondWater (shape: WaterShape, geo: BufferGeometry, keep: <T
       const info = o.userData.info as string | undefined
       if (!info) { return }
       if (info === 'sky' && (o as Mesh).isMesh) { o.layers.enable(REFLECT_LAYER); return }
+      // The house's west screens, facing the garden: in the water only after dark, when they glow and the house round them does not show.
+      if (info === 'shoji' && o.getWorldPosition(new Vector3()).z > 4) {
+        o.traverse((c) => { if ((c as Mesh).isMesh && !screens.includes(c as Mesh)) { screens.push(c as Mesh) } })
+        return
+      }
       if (info === 'gardenwall') {
         // Of the plot walls only the far west run, across the water from the house, and its posts.
         o.traverse((c) => {
@@ -460,7 +473,7 @@ export function buildPondWater (shape: WaterShape, geo: BufferGeometry, keep: <T
       // mirror (the coarse wood, a sixth of the leaf clusters larger, plain matte materials), so its own materials are left alone.
       if (info === 'momiji' && !(o as Mesh).isMesh && o.children.length && Math.abs(o.position.x - 10.75) < 2 && Math.abs(o.position.z - 10.45) < 2 && !trees.some(t => t.group === o)) {
         const meshes = o.children.filter((c): c is Mesh => (c as Mesh).isMesh && !(c as InstancedMesh).isInstancedMesh && !c.userData.mirrorOnly)
-        const leaves = (o.children.find(c => (c as InstancedMesh).isInstancedMesh && !!(c as InstancedMesh).geometry.getAttribute('aLoS')) ?? null) as InstancedMesh | null
+        const leaves = leavesOf(o)
         if (meshes.length !== 2) { return }
         const tri = (m: Mesh) => m.geometry.index?.count ?? 0
         const lo = meshes.sort((a, b) => tri(a) - tri(b))[0] as Mesh
@@ -522,6 +535,7 @@ export function buildPondWater (shape: WaterShape, geo: BufferGeometry, keep: <T
     const bg = scene.background
     const auto = renderer.shadowMap.autoUpdate; const need = renderer.shadowMap.needsUpdate
     syncTrees()
+    for (const m of screens) { if (night) { m.layers.enable(REFLECT_LAYER) } else { m.layers.disable(REFLECT_LAYER) } }
     renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = false
     scene.background = null
     renderer.setClearColor(0x000000, 0)
@@ -587,6 +601,7 @@ export function buildPondWater (shape: WaterShape, geo: BufferGeometry, keep: <T
     setWeather (rn, wn) { rain = rn; windAmt = wn },
     setSun (v) { sun = v },
     setCold (c) { cold = c },
+    setNight (n) { night = n },
     wind () { const a = windHeading(uTime.value); return [Math.sin(a), Math.cos(a)] },
     get reflections () { return reflections },
     set reflections (on: boolean) { reflections = on; if (!on) { reflOn.value = 0 } },

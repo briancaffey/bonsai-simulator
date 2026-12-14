@@ -128,9 +128,15 @@ try {
     await step(1)
     const at = await garden('const p = [a[0] - Math.sin(a[2]) * 2.2, a[1] - Math.cos(a[2]) * 2.2]; g.feed(p[0], p[1]); return p', [-0.4, 10.2, PI - 0.5])
     console.log('food at', at)
-    await step(1); await frame('food-1s.png')
-    await step(4); await frame('food-5s.png')
-    await step(7); await frame('food-12s.png')
+    // Pictures at 1, 5 and 12 s; and when the first fish reaches the food.
+    let first = null
+    for (let k = 1; k <= 48; k++) {
+      await step(0.25)
+      const t = k * 0.25
+      if (first === null && await garden('return g.koi.where().some(f => Math.hypot(f.x - a[0], f.z - a[1]) < 0.9)', at)) { first = t }
+      if (t === 1 || t === 5 || t === 12) { await frame(`food-${t}s.png`) }
+    }
+    console.log(`first fish at the food after ${first ?? '>12'} s`)
     await page.evaluate(() => window.__bonsai.film.stop())
   }
 

@@ -8,6 +8,9 @@
 //   node scripts/paper-look.mjs --tag after --only down,masthead --hours 12
 //   node scripts/paper-look.mjs --flat               only the canvases, into look-out/paper/flat/
 //
+// The flat pass also checks the layout: if any headline on the front page or the
+// four rack fronts meets body type or another headline, it says where and exits 1.
+//
 // Options: --port (4203), --url <running app>, --hours 12,21. look-out/ is not committed.
 
 import { spawn } from 'node:child_process'
@@ -118,12 +121,21 @@ try {
     for (let i = 0; i < data.length; i++) { img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = data[i]; img.data[i * 4 + 3] = 255 }
     x.putImageData(img, 0, 0)
     const n = mesh.material.normalMap.image
-    return { atlas: c.toDataURL('image/png'), normal: n.toDataURL('image/png'), tris: mesh.geometry.getAttribute('position').count / 3 }
+    return { atlas: c.toDataURL('image/png'), normal: n.toDataURL('image/png'), tris: mesh.geometry.getAttribute('position').count / 3, paper: mesh.userData.paper }
   })
   if (!flat) { console.warn('the paper was not found in the scene (is the living room built?)') } else {
     writeFileSync(join(out, 'atlas.png'), Buffer.from(flat.atlas.split(',')[1], 'base64'))
     writeFileSync(join(out, 'normal.png'), Buffer.from(flat.normal.split(',')[1], 'base64'))
-    console.log(`${join(out, 'atlas.png')} (the paper's mesh: ${flat.tris} triangles)`)
+    console.log(`${join(out, 'atlas.png')} (the paper's mesh: ${flat.tris} triangles${flat.paper?.greek ? '; no Japanese font here, the paper is greeked' : ''})`)
+    // The layout's check: on the front page and the four in the rack, no headline (with its decks) may meet body type or another headline.
+    let clashes = 0
+    for (const pg of flat.paper?.check ?? []) {
+      console.log(`  ${pg.page}: ${pg.heads} headlines, ${pg.lines} lines of type, ${pg.clashes.length ? pg.clashes.length + ' clashes' : 'clear'}`)
+      for (const c of pg.clashes) { console.log(`    ${c}`) }
+      clashes += pg.clashes.length
+    }
+    if (!flat.paper?.check?.length) { console.error('  the layout check did not run'); process.exitCode = 1 }
+    if (clashes) { console.error(`  ${clashes} headline clashes`); process.exitCode = 1 }
   }
 
   if (!flag('flat')) {

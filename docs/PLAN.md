@@ -147,8 +147,10 @@ The living room (with a sunken hearth), kitchen and entrance have had a
 first round (`chanoma.ts`, `irori.ts`, `daidokoro.ts`, `genkan.ts`,
 `roomsFrame.ts`, `chanomaLife.ts`), two rounds. Left: the sink reads as
 enamel, the kitchen is amber at night, the television is a plain box,
-the entrance glass was blown out (toned down, not re-shot); the kitchen
-and entrance are still drawn from the gate when the door is shut. Still
+a third round gave the kitchen its ring lamp, a steel sink, a real
+television, frosted glass that glows, and the alcove a display for each
+season. Left: the kitchen's corners are dim, not dark; the camellia's
+petals are pointed; the entrance glass shows one picture in all weather. Still
 to do: the outside walls and posts, the gap above the
 entrance hall, shutters in their box.
 
@@ -351,6 +353,14 @@ three-quarter view; lit tail lamps are flat pink; the truck's cab is
 plain. The far level bakes its ground patch into the body: drop it when
 driving starts.
 The aerial is inside the budget (307) after the land's third round.
+
+Driving, landed (`drive.ts`, saved format v6): E at a driver's door, then
+W A S D, Space, H, `,` `.`, I J K L, C or V for the chase view; the
+vehicle stays where it is left. The road, its downhill verge and the yard
+can be walked. In a second round: the view from each seat, weather in
+the cabin, a passing place at each end so the Crown can turn, the road's
+ends closed to the eye, brighter dipped beams, the hitch when the house
+first comes into view. Nobody has heard the engine or felt the steering.
 
 ### 11. Bonsai everywhere they belong
 

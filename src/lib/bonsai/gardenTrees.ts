@@ -36,7 +36,7 @@ import {
 } from 'three'
 import { makeRng, rand, clamp, lerp, smooth, type Rng } from './rng'
 import { TNode, subtree } from './tree'
-import { buildWood } from './treeMesh'
+import { buildWood, foliageGeometry } from './treeMesh'
 import { barkShader, type TreeAssets } from './assets'
 import type { BarkId, Season } from './species'
 import type { FoliageTexture } from './textures'
@@ -516,8 +516,8 @@ const DRESS: Record<Exclude<GardenKind, 'kaede'>, Record<Season, Dress>> = {
   // the fine zigzag shoots red-brown at their tips.
   momiji: {
     spring: { spray: 'maple', hold: 'flat', colors: ['#9cc24e', '#b4c85a', '#a8c050', '#c07a44'], alt: '#b8563a', altK: 0.3, hue: 0.08, twig: '#7a3a2a', size: 0.15, per: 1, fill: 0.95 },
-    summer: { spray: 'maple', hold: 'flat', colors: ['#3e7428', '#4a8030', '#386a26', '#548a34'], alt: '#5a8a2c', altK: 0.25, hue: 0.04, twig: '#5a5a30', size: 0.16, per: 1, fill: 1 },
-    autumn: { spray: 'maple', hold: 'flat', colors: ['#c8241a', '#d8401a', '#b01c18', '#e06a1c', '#e89428'], alt: '#e8a830', altK: 0.35, hue: 0.12, twig: '#6a3428', size: 0.16, per: 1, fill: 0.8, litter: { tex: 'maple', colors: ['#c02814', '#d84a18', '#a82014', '#e07a20'], n: 900 } },
+    summer: { spray: 'maple', hold: 'flat', colors: ['#467e2a', '#548a32', '#40742a', '#5e9436'], alt: '#6a9a30', altK: 0.25, hue: 0.04, twig: '#5a5a30', size: 0.16, per: 1, fill: 1 },
+    autumn: { spray: 'maple', hold: 'flat', colors: ['#d8261a', '#e4441a', '#c41e18', '#ec701c', '#f09a28'], alt: '#f0b030', altK: 0.35, hue: 0.12, twig: '#6a3428', size: 0.16, per: 1, fill: 0.8, litter: { tex: 'maple', colors: ['#c02814', '#d84a18', '#a82014', '#e07a20'], n: 900 } },
     winter: twigs('#5a4038', '#4a2a24', 0.15, { tex: 'maple', colors: ['#6a3a24', '#7a4a2c', '#5a3020'], n: 260 })
   },
   // Kuromatsu, the black pine: needles in pairs, stiff, dark green, the
@@ -530,10 +530,10 @@ const DRESS: Record<Exclude<GardenKind, 'kaede'>, Record<Season, Dress>> = {
   },
   // Akamatsu, the red pine: finer, softer, brighter needles than the black pine's.
   akamatsu: {
-    spring: { spray: 'pine', hold: 'tuft', colors: ['#447036', '#547c3c', '#3c6430'], hue: 0.03, twig: '#7a4a32', accent: '#d0c49a', size: 0.075, per: 5, fill: 1, evergreen: true },
-    summer: { spray: 'pine', hold: 'tuft', colors: ['#3a6430', '#467034', '#345a2c'], hue: 0.03, twig: '#6a4030', accent: '#6a7a4a', size: 0.075, per: 5, fill: 1, evergreen: true, fruit: { n: 30, color: '#7a5a3a', size: 0.008, long: 1.3, cone: true } },
-    autumn: { spray: 'pine', hold: 'tuft', colors: ['#3a602e', '#467034', '#5a6a34'], alt: '#9a9040', altK: 0.08, hue: 0.03, twig: '#6a4030', accent: '#6a7a4a', size: 0.075, per: 5, fill: 1, evergreen: true, fruit: { n: 30, color: '#6a4a30', size: 0.008, long: 1.3, cone: true } },
-    winter: { spray: 'pine', hold: 'tuft', colors: ['#3a5a2e', '#466432'], hue: 0.03, twig: '#6a4030', accent: '#5a6a40', size: 0.075, per: 5, fill: 1, evergreen: true, fruit: { n: 24, color: '#6a4a30', size: 0.008, long: 1.3, cone: true } }
+    spring: { spray: 'pine', hold: 'tuft', colors: ['#447036', '#547c3c', '#3c6430'], hue: 0.03, twig: '#7a4a32', accent: '#d0c49a', size: 0.1, per: 3, fill: 1, evergreen: true },
+    summer: { spray: 'pine', hold: 'tuft', colors: ['#3a6430', '#467034', '#345a2c'], hue: 0.03, twig: '#6a4030', accent: '#6a7a4a', size: 0.1, per: 3, fill: 1, evergreen: true, fruit: { n: 30, color: '#7a5a3a', size: 0.008, long: 1.3, cone: true } },
+    autumn: { spray: 'pine', hold: 'tuft', colors: ['#3a602e', '#467034', '#5a6a34'], alt: '#9a9040', altK: 0.08, hue: 0.03, twig: '#6a4030', accent: '#6a7a4a', size: 0.1, per: 3, fill: 1, evergreen: true, fruit: { n: 30, color: '#6a4a30', size: 0.008, long: 1.3, cone: true } },
+    winter: { spray: 'pine', hold: 'tuft', colors: ['#3a5a2e', '#466432'], hue: 0.03, twig: '#6a4030', accent: '#5a6a40', size: 0.1, per: 3, fill: 1, evergreen: true, fruit: { n: 24, color: '#6a4a30', size: 0.008, long: 1.3, cone: true } }
   },
   // Ume. Late winter: white or pale pink five-petalled flowers sitting on
   // the bare wood, their long stamens in a ring; then small round leaves
@@ -929,7 +929,8 @@ export function buildGardenTrees (assets: TreeAssets, plantings: GardenPlanting[
     let g = geoCache.get(key)
     if (!g) {
       const a = sprayTexture(spray).aspect
-      g = keep(hold === 'tuft' ? sprayGeometry(a, 0.06, 0.04, true) : hold === 'bloom' ? sprayGeometry(a, 0.05, 0.02, true) : hold === 'hang' ? sprayGeometry(a, 0.12, 0.18) : sprayGeometry(a, 0.16, 0.1))
+      // A pine's brush is the bonsai's tuft (an upright ring of cards and a ring leaning out round it) wearing the painted needles.
+      g = keep(hold === 'tuft' ? foliageGeometry('needle') : hold === 'bloom' ? sprayGeometry(a, 0.05, 0.02, true) : hold === 'hang' ? sprayGeometry(a, 0.12, 0.18) : sprayGeometry(a, 0.16, 0.1))
       geoCache.set(key, g)
     }
     return g
@@ -1032,11 +1033,9 @@ export function buildGardenTrees (assets: TreeAssets, plantings: GardenPlanting[
     if (d.spray) {
       const show = b.leafy.filter(() => r() < d.fill)
       const count = show.length * d.per
-      // The card is shared; each tree's instanced attributes ride on a light copy of it.
-      const card = cardOf(d.spray, d.hold)
-      const geo = new BufferGeometry()
-      for (const [name, attr] of Object.entries(card.attributes)) { geo.setAttribute(name, attr) }
-      geo.setIndex(card.index)
+      // Each tree's instanced attributes ride on its own copy of the card (a few dozen vertices): copies, not shared
+      // buffers, so that letting one go at a change of season leaves the others' bindings whole.
+      const geo = cardOf(d.spray, d.hold).clone()
       const aPad = new Float32Array(count * 4); const aLoS = new Float32Array(count)
       const mesh = new InstancedMesh(geo, undefined, count)
       // In a random order, so that any first share of them is spread through the crown: the far levels draw only that.
@@ -1093,11 +1092,11 @@ export function buildGardenTrees (assets: TreeAssets, plantings: GardenPlanting[
           if (season === 'autumn' && (maple || b.p.kind === 'kaki')) {
             // The outside of the crown, in the sun, turns first and reddest; the inside is still yellow-green.
             C.lerp(pal[0] as Color, clamp(lit * 1.2 - 0.2) * 0.6)
-            if (lit < 0.4) { C.lerp(new Color('#9a9a34'), 0.45 * (1 - lit / 0.4)) }
+            if (lit < 0.3) { C.lerp(new Color('#b0a030'), 0.35 * (1 - lit / 0.3)) }
           }
           if (season === 'spring' && maple && lit > 0.5 && nr() < 0.35) { C.lerp(new Color('#b8603c'), 0.5) }
           C.offsetHSL(rand(nr, -0.012, 0.012), 0, 0)
-          C.multiplyScalar(lerp(0.34, 1.08, lit) * rand(nr, 0.88, 1.08))
+          C.multiplyScalar(lerp(0.45, 1.12, lit) * rand(nr, 0.88, 1.08))
           mesh.setColorAt(k, C)
           k++
         }
@@ -1199,7 +1198,12 @@ export function buildGardenTrees (assets: TreeAssets, plantings: GardenPlanting[
     b.hi.geometry = level === 0 ? b.full : b.mid
     b.lo.layers.set(level === 2 ? 0 : SHADOW_ONLY)
     b.u.uLodScale.value = LOD_GROW[level] as number
-    if (b.leaves) { b.leaves.count = Math.ceil(b.leaves.instanceMatrix.count * (LOD_SHARE[level] as number)) }
+    if (b.leaves) {
+      b.leaves.count = Math.ceil(b.leaves.instanceMatrix.count * (LOD_SHARE[level] as number))
+      // A winter crown's fine shoots are lost to the eye far off: not worth a draw.
+      const bare = b.dress?.spray === 'twigs' || b.dress?.spray === 'plumTwigs'
+      b.leaves.visible = !(bare && level === 2)
+    }
   }
 
   const setSeason = (s: Season) => {

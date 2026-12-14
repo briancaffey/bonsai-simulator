@@ -243,9 +243,13 @@ under neutral light; released when the card closes).
 
 ### 14. Walking
 
-A somewhat quicker pace, easing in and out, no catching on door frames.
-I, J, K, L look up, left, down, right at an even rate beside W, A, S, D.
-Navigation changes go one at a time (Brian's standing wish).
+Landed as four commits, each revertible alone, none yet felt by Brian:
+a quicker eased pace (1.30 m/s indoors, 1.46 outdoors, was 1.04);
+sliding past door frames and posts; bare leaves moved from L to N;
+I, J, K, L look at an even rate. Left: the look and walk keys still
+work while a card is open; the road cannot be walked (the floor stops
+2.2 units past the gate, and floors are level rectangles while the road
+slopes and curves), which goes with driving in branch 10.
 
 ### 15. Films
 

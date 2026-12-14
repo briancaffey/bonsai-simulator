@@ -375,7 +375,7 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
 
   // The stones, from the shelf: river stone for the set stones, granite for the stepping stones and the kerb.
   const setMat = keep(stoneMaterial('riverStone', 'set', GY, seed + 15, '#d2d0c8', 0.62))
-  const stepMat = keep(stoneMaterial('granite', 'slab', GY, seed + 16, '#b2b0a8', 0.6, 0.55))
+  const stepMat = keep(stoneMaterial('granite', 'slab', GY, seed + 16, '#8c8a83', 0.6, 0.55))
   for (const m of [setMat, stepMat]) { lit.push(m) }
   const stonesGroup = group('rock')
   const at = (x: number, z: number) => dryGround(x, z) - 0.015

@@ -131,15 +131,33 @@ const VIEWS = {
   'annex-rain': { cam: [[23.0, 1.6, -26.0], [20.0, 1.8, -31.5], 44], doors: {}, weather: 'rain', wet: 1, hours: [12, 18] },
   'annex-snow': { cam: [[23.0, 1.6, -26.0], [20.0, 1.8, -31.5], 44], doors: {}, weather: 'snow', snow: 0.8, day: 100, hours: [12] },
   'window-rain': { cam: [[17.2, 2.3, -31.2], [20, 1.9, -32.8], 40], doors: {}, weather: 'rain', wet: 1, hours: [12, 21] },
-  'window-snow': { cam: [[17.4, 2.6, -27.6], [20, 2.2, -27.3], 40], doors: {}, weather: 'snow', snow: 0.8, day: 100, hours: [12] }
+  'window-snow': { cam: [[17.4, 2.6, -27.6], [20, 2.2, -27.3], 40], doors: {}, weather: 'snow', snow: 0.8, day: 100, hours: [12] },
+  // Step 12: the grower's court (naka.ts): from the wicket, corridor A's door, the gate and the workroom's door; toward the bench and the glass;
+  // close on the tap, the bench, the stand, the nursery and the fence; rain and snow; from the engawa through the glass.  --set naka
+  'naka-wicket': { stand: [-4.0, -8.4, -0.35, -0.12], doors: { shiori2: 1 } },
+  'naka-door': { stand: [0.0, -7.7, 0.05, -0.15], doors: {} },
+  'naka-gate': { stand: [-3.4, -26.6, PI - 0.2, -0.1], doors: { nakaYard: 1 } },
+  'naka-workroom': { stand: [1.6, -26.7, PI + 0.35, -0.12], doors: {} },
+  'naka-s': { stand: [1.0, -17.5, PI / 2, -0.16], doors: {} },
+  'naka-n': { stand: [-2.75, -17.0, -PI / 2, -0.04], doors: {} },
+  'naka-tap': { cam: [[0.5, 0.55, -9.4], [-1.3, -0.75, -11.4], 36], doors: {} },
+  'naka-bench': { cam: [[-1.7, 0.95, -15.0], [-3.95, 0.35, -18.0], 36], doors: {} },
+  'naka-stand': { cam: [[0.4, 0.95, -21.3], [-1.25, -0.1, -24.0], 36], doors: {} },
+  'naka-nursery': { cam: [[2.3, 1.2, -13.6], [0.0, -0.6, -18.6], 38], doors: {} },
+  'naka-fence': { cam: [[-3.1, 0.35, -9.6], [-5.0, -0.3, -11.2], 34], doors: {} },
+  'naka-rain': { stand: [-2.75, -10.4, 0.1, -0.2], doors: {}, weather: 'rain', wet: 1, hours: [12] },
+  'naka-summer': { stand: [-2.75, -10.4, 0.1, -0.2], doors: {}, day: 40, hours: [12] },
+  'naka-snow': { stand: [-2.75, -10.4, 0.1, -0.2], doors: {}, weather: 'snow', snow: 0.8, day: 100, hours: [12] },
+  'naka-above': { cam: [[3.0, 3.6, -7.6], [-2.2, -1.0, -19.0], 40], doors: {} }
 }
-const FURO = Object.keys(VIEWS).slice(Object.keys(VIEWS).indexOf('furo-door'))
+const FURO = Object.keys(VIEWS).slice(Object.keys(VIEWS).indexOf('furo-door'), Object.keys(VIEWS).indexOf('naka-wicket'))
 const THIRD = ['table-view', 'kitchen-door', 'kitchen-n', 'kitchen-kneel', 'kitchen-s', 'counter-close', 'stove-close', 'sink-close', 'sink-near', 'lamp-up',
   'living-door', 'living-w', 'living-s', 'tv-close', 'tv-side', 'entrance-out', 'entrance-in', 'entrance-hall', 'glass-in', 'glass-out',
   'alcove-spring', 'alcove-summer', 'alcove-autumn', 'alcove-winter', 'alcove-close', 'alcove-kneel']
 const TORITSUGI = ['table-view', 'hall-landing', 'hall-n', 'hall-w', 'hall-kneel', 'hall-passage', 'hall-flower', 'hall-phone', 'hall-shikidai', 'hall-getabako']
 const only = opt('only', '')
-const SETS = { third: THIRD, toritsugi: TORITSUGI, furo: FURO }
+const NAKA = Object.keys(VIEWS).slice(Object.keys(VIEWS).indexOf('naka-wicket'))
+const SETS = { third: THIRD, toritsugi: TORITSUGI, furo: FURO, naka: NAKA }
 const views = only ? only.split(',') : SETS[opt('set', '')] ?? Object.keys(VIEWS)
 for (const v of views) { if (!VIEWS[v]) { console.error(`no view ${v}: ${Object.keys(VIEWS).join(' ')}`); process.exit(1) } }
 const tag = opt('tag', 'now')

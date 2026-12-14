@@ -337,7 +337,19 @@ const en: Record<string, Thing> = {
   kotatsu: { name: 'Kotatsu', native: '炬燵', text: 'A low table with a heater under it and a quilt between the frame and the top. In winter you sit with your legs under the quilt; the rest of the room can stay cold.' },
   mikan: { name: 'Mandarins', native: '蜜柑', text: 'Small, sweet winter mandarins, bought by the box and kept in a basket on the kotatsu. They peel by hand, and many are eaten in an evening.' },
   konsento: { name: 'Socket', native: 'コンセント', text: 'A wall socket, low by the floor. Houses of this age have few, so one long cord often runs across the mats to it.' },
-  torinoko: { name: 'Torinoko paper', native: '鳥の子紙', text: 'A smooth cream paper of gampi and paper-mulberry fibre, named for the colour of an egg. The painted doors are backed with it plain, on the altar room\'s side.' }
+  torinoko: { name: 'Torinoko paper', native: '鳥の子紙', text: 'A smooth cream paper of gampi and paper-mulberry fibre, named for the colour of an egg. The painted doors are backed with it plain, on the altar room\'s side.' },
+  // The grower's court (naka.ts).
+  yotsumegaki: { name: 'Four-eyed fence', native: '四つ目垣', text: 'The plainest of bamboo fences: log posts, a few rails of bamboo, and canes upright between them, in front of the rails and behind in turn, so the gaps make square eyes. It marks a boundary and keeps out a dog without hiding what is beyond it.' },
+  shuronawa: { name: 'Palm rope', native: '棕櫚縄', text: 'Rope twisted from the fibre of the hemp palm, dyed black for fences. It does not rot in the rain, and every crossing of a fence is tied with it in a cross, by a knot each gardener ties his own way.' },
+  burokku: { name: 'Concrete blocks', native: 'コンクリートブロック', text: 'Hollow blocks of 39 by 19 cm, sold at every builder\'s yard. Stood on end two high they lift the bench to working height, and the holes let the water run away.' },
+  rissuisen: { name: 'Standpipe', native: '立水栓', text: 'A concrete post with the water pipe cast inside it and a brass tap at the top for the can, another low down for the hose. The pan under it catches the drips; it is green because it never dries.' },
+  hoosuriiru: { name: 'Hose reel', native: 'ホースリール', text: 'Twenty metres of green hose on a plastic drum, wound back by the crank after watering. In summer the benches are watered every morning and again in the evening.' },
+  hasuguchi: { name: 'Rose', native: '蓮口', text: 'A brass head pierced with fine holes, on the spout of a can or the end of a hose, named for the seed head of the lotus. It breaks the water into rain, so it does not wash the soil out of a pot.' },
+  jouro: { name: 'Watering can', native: 'ブリキの如雨露', text: 'A can of galvanised steel, about eight litres, with a long spout and a brass rose. Heavy when full, it is used where a hose would be too rough: seedlings, cuttings, a tree just repotted.' },
+  sagyodai: { name: 'Work stand', native: '作業台', text: 'A stand of square timber at the height of a man\'s chest, so that a tree can be worked at eye level without stooping. Outside in good weather the light is better than in the workroom.' },
+  akadamaBaketsu: { name: 'Bucket of akadama', native: '赤玉土のバケツ', text: 'Akadama is sieved before it is used: the dust that clogs a pot falls through, and only the grains are kept. A bucket of it stands ready for the next repotting.' },
+  furui: { name: 'Soil sieve', native: '篩', text: 'A band of bent cypress with a mesh of iron wire across it. Growers keep several, of finer and coarser mesh, to sort the soil by the size of its grains.' },
+  kanreisha: { name: 'Shade cloth', native: '寒冷紗', text: 'Black knitted mesh stretched on bamboo over the young stock and the cuttings, from early summer to the first cool days of autumn. It takes half the sun away, so that leaves do not scorch and pots dry more slowly.' }
 }
 
 const ja: Record<string, Thing> = {
@@ -667,7 +679,18 @@ const ja: Record<string, Thing> = {
   kotatsu: { name: '炬燵', text: '下にヒーターを付け、やぐらと天板の間に布団をはさんだ低い机。冬は布団に足を入れて座り、部屋の他の所は寒いままでも構いません。' },
   mikan: { name: '蜜柑', text: '小さくて甘い冬のみかん。箱で買い、こたつの上のかごに盛っておきます。手でむけるので、一晩にいくつも食べます。' },
   konsento: { name: 'コンセント', text: '床近くの低い所にある壁のコンセント。この年代の家には数が少なく、長いコードが畳を横切ってつながれることがよくあります。' },
-  torinoko: { name: '鳥の子紙', text: '雁皮と楮で漉いた、卵の殻の色をしたなめらかな紙。絵襖の裏、仏間の側には、この紙を無地のまま張ります。' }
+  torinoko: { name: '鳥の子紙', text: '雁皮と楮で漉いた、卵の殻の色をしたなめらかな紙。絵襖の裏、仏間の側には、この紙を無地のまま張ります。' },
+  yotsumegaki: { name: '四つ目垣', text: 'いちばん素朴な竹垣。丸太の柱に竹の胴縁を数段渡し、立子を胴縁の表と裏に交互に立てるので、すき間が四角い目になります。境を示し、犬を入れず、向こうは隠しません。' },
+  shuronawa: { name: '棕櫚縄', text: '棕櫚の繊維をよった縄で、垣には黒く染めたものを使います。雨にも腐りにくく、竹の交わるところを一つずつ十文字に結びます。結び方は職人ごとに少しずつ違います。' },
+  burokku: { name: 'コンクリートブロック', text: '39×19センチの空洞ブロック。どこの資材屋にもあります。立てて二段に積めば棚が作業の高さになり、穴から水が抜けます。' },
+  rissuisen: { name: '立水栓', text: '水道管を中に通したコンクリートの柱。上には如雨露用の真鍮の蛇口、下にはホース用の蛇口。足もとの水受けは乾くことがなく、緑色になっています。' },
+  hoosuriiru: { name: 'ホースリール', text: '二十メートルの緑のホースをプラスチックのドラムに巻いたもの。水やりのあとはハンドルで巻き戻します。夏は朝と夕方の二回、棚に水をやります。' },
+  hasuguchi: { name: '蓮口', text: '細かい穴をあけた真鍮の口で、如雨露の先やホースの先に付けます。蓮の実の形から付いた名前です。水を雨のようにほぐし、鉢の土を流しません。' },
+  jouro: { name: 'ブリキの如雨露', text: 'トタン製で八リットルほど、長い首に真鍮の蓮口。水を満たすと重いのですが、ホースでは強すぎる実生や挿し木、植え替えたばかりの木にはこれを使います。' },
+  sagyodai: { name: '作業台', text: '角材で組んだ、胸ほどの高さの台。木を目の高さで、かがまずに手入れできます。天気のよい日は、作業場の中より外のほうが手元がよく見えます。' },
+  akadamaBaketsu: { name: '赤玉土のバケツ', text: '赤玉土は使う前にふるいます。鉢を詰まらせる微塵を落として、粒だけを残すのです。次の植え替えのために、バケツに用意してあります。' },
+  furui: { name: '篩', text: '曲げた檜の枠に鉄の金網を張ったふるい。目の細かいものと粗いものをいくつかそろえ、用土を粒の大きさで分けます。' },
+  kanreisha: { name: '寒冷紗', text: '素材や挿し木の上に竹で張った黒い網。初夏から秋の涼しくなるころまで掛けておきます。日差しを半分ほどさえぎり、葉焼けを防ぎ、鉢の乾きをゆるやかにします。' }
 }
 
 const zh: Record<string, Thing> = {
@@ -997,7 +1020,18 @@ const zh: Record<string, Thing> = {
   kotatsu: { name: '被炉', native: '炬燵', text: '下面装着取暖器、架子和桌板之间夹一床被子的矮桌。冬天把腿伸进被子里坐着,屋里其他地方冷着也无妨。' },
   mikan: { name: '蜜柑', native: '蜜柑', text: '小而甜的冬季橘子,整箱买来,盛在被炉上的篮子里。用手就能剥,一晚上能吃好几个。' },
   konsento: { name: '插座', native: 'コンセント', text: '靠近地面的墙上插座。这个年代的房子插座很少,常有一根长电线横过榻榻米接过去。' },
-  torinoko: { name: '鸟之子纸', native: '鳥の子紙', text: '用雁皮和楮皮抄成的光滑乳白色纸,因颜色像蛋壳而得名。画拉门的背面,朝佛间的一侧,就素糊这种纸。' }
+  torinoko: { name: '鸟之子纸', native: '鳥の子紙', text: '用雁皮和楮皮抄成的光滑乳白色纸,因颜色像蛋壳而得名。画拉门的背面,朝佛间的一侧,就素糊这种纸。' },
+  yotsumegaki: { name: '四目篱', native: '四つ目垣', text: '最朴素的竹篱:圆木柱子上横架几道竹子,竖竹在横竹前后交替插立,空隙便成方形的"眼"。它标出界限,挡住狗,却不遮挡对面的景色。' },
+  shuronawa: { name: '棕榈绳', native: '棕櫚縄', text: '用棕榈纤维搓成的绳,扎篱笆用的染成黑色。淋雨也不易烂,竹子每一处交叉都用它绑成十字,结法每个匠人各有不同。' },
+  burokku: { name: '水泥空心砖', native: 'コンクリートブロック', text: '39×19厘米的空心砖,哪家建材店都有。竖着叠两层,架子就到了干活的高度,水也能从孔里流走。' },
+  rissuisen: { name: '立式水栓', native: '立水栓', text: '水管浇在里面的水泥柱,上面一个黄铜龙头接喷壶,下面一个接水管。底下的接水槽从来不干,所以长了一层绿。' },
+  hoosuriiru: { name: '水管卷盘', native: 'ホースリール', text: '二十米绿色水管绕在塑料卷筒上,浇完水用摇柄收回。夏天早晚各浇一次架上的树。' },
+  hasuguchi: { name: '莲蓬头', native: '蓮口', text: '钻满细孔的黄铜喷头,装在喷壶嘴或水管头上,因形似莲蓬而得名。它把水打散成雨,不会冲走盆里的土。' },
+  jouro: { name: '镀锌喷壶', native: 'ブリキの如雨露', text: '镀锌铁皮做的喷壶,约八升,长嘴配黄铜莲蓬头。装满了很沉,但浇幼苗、扦插和刚换盆的树,用水管太猛,就用它。' },
+  sagyodai: { name: '作业台', native: '作業台', text: '方木搭成、齐胸高的台子,修剪时树在眼前,不必弯腰。天气好的日子,在外面比在作业间里看得更清楚。' },
+  akadamaBaketsu: { name: '一桶赤玉土', native: '赤玉土のバケツ', text: '赤玉土用前要过筛:会堵盆的粉末筛掉,只留颗粒。一桶备好的土,等着下一次换盆。' },
+  furui: { name: '土筛', native: '篩', text: '弯曲的柏木圈上绷着铁丝网。养盆景的人备着粗细几种,把土按颗粒大小分开。' },
+  kanreisha: { name: '遮阳网', native: '寒冷紗', text: '用竹竿撑在素材和扦插上方的黑色织网,从初夏一直挂到秋凉。它挡掉一半日光,叶子不被晒焦,盆土也干得慢些。' }
 }
 
 export const THINGS: Record<Lang, Record<string, Thing>> = { en, ja, zh }
@@ -1046,6 +1080,8 @@ export const READINGS: Record<string, string> = {
   kamimaki: 'かみまきき', karenda: 'かれんだー', ichirinzashi: 'いちりんざし', furogama: 'せきゆふろがま', toyutanku: 'とうゆたんく', kemuri: 'けむり', mengoshi: 'めんごうし',
   ranma: 'らんま', sansui: 'さんすいがのふすま', karakami: 'からかみ', hikite: 'ひきて', yukimiShoji: 'ゆきみしょうじ', tatamiYake: 'ひやけしたたたみ',
   oritatami: 'おりたたみざたく', kyakuZabuton: 'きゃくようざぶとん', washiLamp: 'わふうしょうめい', bonsaiShojo: 'しょうじょう', kotatsu: 'こたつ', mikan: 'みかん', konsento: 'こんせんと', torinoko: 'とりのこがみ',
+  yotsumegaki: 'よつめがき', shuronawa: 'しゅろなわ', burokku: 'こんくりーとぶろっく', rissuisen: 'りっすいせん', hoosuriiru: 'ほーすりーる', hasuguchi: 'はすぐち',
+  jouro: 'ぶりきのじょうろ', sagyodai: 'さぎょうだい', akadamaBaketsu: 'あかだまつちのばけつ', furui: 'ふるい', kanreisha: 'かんれいしゃ',
   'species:pine': 'くろまつ', 'species:maple': 'もみじ', 'species:juniper': 'しんぱく', 'species:sakura': 'さくら', 'species:elm': 'にれ',
   'species:willow': 'やなぎ', 'species:ginkgo': 'いちょう', 'species:azalea': 'さつき', 'species:wisteria': 'ふじ', 'species:cedar': 'すぎ',
   'species:ficus': 'がじゅまる'

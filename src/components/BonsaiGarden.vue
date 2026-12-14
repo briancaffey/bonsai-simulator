@@ -588,7 +588,7 @@ const toolGlyph: Record<ToolId, string> = {
 const L = computed(() => STRINGS[lang.value])
 const focus = computed<TreeInfo | null>(() => s.value?.trees.find(t => t.id === s.value?.focus) ?? null)
 /** Spots: the places in the order of PLACES in spots.ts (kept here so the page does not load the scene's code). */
-const PLACE_ORDER: PlaceId[] = ['table', 'shelf', 'toko', 'jiita', 'genkan', 'south', 'west', 'bench', 'tana', 'pond']
+const PLACE_ORDER: PlaceId[] = ['table', 'shelf', 'toko', 'jiita', 'genkan', 'south', 'west', 'bench', 'tana', 'pond', 'naka']
 /** The table from left to right, then the shelf, then the rest of the house: the order the number keys use. */
 const ordered = computed(() => {
   const all = s.value?.trees ?? []

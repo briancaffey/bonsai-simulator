@@ -149,8 +149,8 @@ function unique (list: Wall[]): Wall[] {
   })
 }
 
-/** The nursery row outside the plot's east wall, with a hand's room round it: a walker and a car keep off it. */
-export const NURSERY = { x0: -6.6, x1: 1.8, z0: -13.4, z1: -10.4 }
+/** The nursery in the court (layout.ts `NURSERY`: two runs of planks, the grow box, a tray beyond it): a walker and a car keep off it. */
+export const NURSERY = { x0: -2.2, x1: 0.78, z0: -22.25, z1: -14.25 }
 
 export const SOLIDS: Solid[] = [
   { x0: -TABLE.hx, x1: TABLE.hx, z0: -TABLE.hz, z1: TABLE.hz },

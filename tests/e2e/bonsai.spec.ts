@@ -672,6 +672,10 @@ test('I, J, K and L turn the head at an even rate, beside W, A, S and D', async 
   const eye = () => page.evaluate(() => (window as unknown as { __bonsai: Looking }).__bonsai.debug.eye())
   const deg = (r: number) => r * 180 / Math.PI
 
+  // The land and the rest of the house are still being built for a while after the water shows, and a held
+  // key turns less while frames are long: wait until everything stands.
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __bonsai: { debug: { settled(): boolean } } }).__bonsai.debug.settled()), { timeout: 60_000 }).toBe(true)
+
   // On open tatami in the bonsai room, facing across it.
   await stand(-3.6, 3.6, -Math.PI / 2, 0)
   await page.mouse.move(view.width / 2, view.height / 2)

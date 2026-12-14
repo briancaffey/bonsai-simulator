@@ -347,11 +347,14 @@ house, with the `Vehicle` interface driving needs (lamps, steering,
 wheels, doors, the driver's eye; `debug.vehicles()`). Two more rounds
 closed the truck's roof, made the paint read dark blue, gave the Crown a
 hardtop's roof, pillars and rear screen, and set both on worn ground.
-Left: glass is a pale panel from the side at a distance and shows the
-grey seats from behind; the Crown's front half goes black in the rear
-three-quarter view; lit tail lamps are flat pink; the truck's cab is
-plain. The far level bakes its ground patch into the body: drop it when
-driving starts.
+A fourth round darkened the glass (seats dim behind it), gave the
+tail lamps ribbed red lenses, the truck's cab its seams, hinges, hooks
+and flaps, each seat a roof edge, pillars and a formed dash, and faded
+the far level's ground patch. Left: the Crown's body is boxy and its
+headlamps and grille read as flat mesh panels; no roof header shows
+across the top from its seat; the front half going black in the rear
+three-quarter view did not reproduce; the cabin is nearly black at
+night; the soil in the truck's bed reads as flakes.
 The aerial is inside the budget (307) after the land's third round.
 
 Driving, landed (`drive.ts`, saved format v6): E at a driver's door, then
@@ -362,8 +365,7 @@ seat, a shelter over each cabin with wipers and drops on the glass,
 dipped beams drawn in the ground's own shading (`carLamp.ts`), a passing
 place at each road end (`BAYS`, `BROWS` in `landform.ts`; the Crown
 turns in five moves or fewer) and a rise that closes each end. Left: the
-Crown's seat shows no pillars or roof edge; the truck's dash is a plain
-slab; the windscreen is pale from the front by day; sky shows to the
+sky shows to the
 right at the west end; a stall of about 200 ms when the garden's trees
 are first built (`collection.ts` builds them all in one frame: build
 them a few at a time); bonsai riding on the truck's bed. The driving

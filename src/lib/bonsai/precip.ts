@@ -26,13 +26,20 @@
 // lies on what faces up. The uniforms are shared, set once a frame.
 
 import {
-  Group, BufferGeometry, Float32BufferAttribute, LineSegments, ShaderMaterial, InstancedMesh, RingGeometry, InstancedBufferAttribute,
-  InstancedBufferGeometry, Mesh, MeshStandardMaterial, MeshBasicMaterial, Vector2, Vector3, Vector4, Color, type Camera, type Material,
+  Group, Float32BufferAttribute, InstancedMesh, RingGeometry, InstancedBufferAttribute,
+  InstancedBufferGeometry, Mesh, MeshStandardMaterial, DynamicDrawUsage, DoubleSide, MeshBasicMaterial, Vector2, Vector3, Vector4, Color, type Camera, type Material,
   type WebGLProgramParametersWithUniforms
 } from 'three'
 import { makeRng, clamp } from './rng'
+
+/** The ground under a point (plan.ts), fetched once everything is loaded: plan.ts reaches back here through the pond. */
+let floorAt: (x: number, z: number) => Floor | null = () => null
+void import('./plan').then(m => { floorAt = m.floorAt })
+
+const smoothstep = (a: number, b: number, x: number) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t) }
 import { flakeAtlas, releaseFlakeAtlas, FLAKE_GLSL, FLAKE_CELLS } from './flakes'
 import { LENS } from './post'
+import type { Floor } from './plan'
 
 /** The air outside as the falling has it this frame: which way it moves (world x, z) and how fast (units a second). */
 export const AIR = { dir: new Vector2(0.86, 0.5), speed: 0.3 }
@@ -61,7 +68,7 @@ export function weathered (mat: Material, o: { snow?: number, wet?: number } = {
       .replace('#include <common>', '#include <common>\nvarying vec3 vWxW;\nvarying vec3 vWxN;')
       .replace('#include <fog_vertex>', '#include <fog_vertex>\nvWxW = (inverse(viewMatrix) * mvPosition).xyz;\nvWxN = (vec4(transformedNormal, 0.0) * viewMatrix).xyz;')
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWxW;\nvarying vec3 vWxN;\nuniform float uWet; uniform float uSnow; uniform vec3 uSnowSky;\nfloat wxH (vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\nfloat wxN (vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(wxH(i), wxH(i + vec2(1.0, 0.0)), f.x), mix(wxH(i + vec2(0.0, 1.0)), wxH(i + vec2(1.0, 1.0)), f.x), f.y); }')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWxW;\nvarying vec3 vWxN;\nuniform float uWet; uniform float uSnow; uniform vec3 uSnowSky;\nfloat wxH (vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\nfloat wxN (vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(wxH(i), wxH(i + vec2(1.0, 0.0)), f.x), mix(wxH(i + vec2(0.0, 1.0)), wxH(i + vec2(1.0, 1.0)), f.x), f.y); }\n' + EAVE_GLSL)
       .replace('#include <emissivemap_fragment>', [
         '#include <emissivemap_fragment>',
         '{',
@@ -73,8 +80,13 @@ export function weathered (mat: Material, o: { snow?: number, wet?: number } = {
         standard ? '  roughnessFactor = mix(roughnessFactor, max(roughnessFactor * 0.55, 0.3), wetK * smoothstep(0.3, 0.9, wxN_.y));' : '',
         // Snow: on what faces up. It comes as patches that spread and join, each one white where it is,
         // never a white wash over everything; on a slope it holds only where it can, and its edge is broken.
-        `  float lie = smoothstep(0.3, 0.75, wxN_.y) * ${snowK};`,
         '  float pn = wxN(vWxW.xz * 3.1) * 0.55 + wxN(vWxW.xz * 11.0) * 0.3 + wxN(vWxW.xz * 37.0) * 0.15;',
+        // Where the ground meets a face it turns up gently, and the edge of what it holds wanders with the patches.
+        `  float lie = smoothstep(0.18 + 0.2 * pn, 0.72, wxN_.y) * ${snowK};`,
+        // Under the eaves the ground stays bare, but the line is soft: snow blown in under the edge, thinning inward,
+        // and a little more just outside it, where what slides off the roof lands.
+        '  float eave = wxEave(vWxW);',
+        '  lie *= (1.0 - eave) * (1.0 + 0.35 * smoothstep(0.0, 0.25, wxOut) * (1.0 - smoothstep(0.25, 0.9, wxOut)) * step(vWxW.y, 0.5));',
         '  float cover = smoothstep(0.0, 0.07, uSnow * lie * 1.25 - (1.0 - uSnow) * 0.62 * pn - 0.06 * (1.0 - pn));',
         // Fresh snow is not a white paint: a little grain in its brightness.
         '  float grain = 0.94 + 0.06 * wxH(floor(vWxW.xz * 160.0));',
@@ -97,6 +109,32 @@ const ROOFS: Array<[number, number, number, number, number]> = [
   // The west veranda under its pent roof.
   [-5, 6.8, 12.8, 8.5, 4.4]
 ]
+
+/** The lit house, for the glow of its screens at night on what falls before them: x0, z0, x1, z1 (inside the eaves). */
+const GLOW_BOX = new Vector4(-5.6, -6.6, 17, 6.6)
+/** How bright and warm the screens' glow is now (set each frame). */
+const GLOW = new Color(0, 0, 0)
+
+/**
+ * For lying snow at ground level (below 0.5): how far under a roof a point is
+ * (0 outside, 1 well under), softly, with the line broken by noise; and in
+ * `wxOut` how far outside the nearest eave it is, in units.
+ */
+const EAVE_GLSL = `
+float wxOut;
+float wxEave (vec3 p) {
+  float under = 0.0; wxOut = 9.0;
+  if (p.y > 0.5) { return 0.0; }
+  ${ROOFS.map(r => `{
+    vec2 d = min(p.xz - vec2(${r[0].toFixed(2)}, ${r[1].toFixed(2)}), vec2(${r[2].toFixed(2)}, ${r[3].toFixed(2)}) - p.xz);
+    float inside = min(d.x, d.y);
+    float n = wxN(p.xz * 4.0) * 0.25 + wxN(p.xz * 13.0) * 0.1;
+    under = max(under, smoothstep(-0.05, 0.55, inside - n + 0.1));
+    if (inside < 0.0) { wxOut = min(wxOut, -inside); } else { wxOut = 0.0; }
+  }`).join('\n  ')}
+  return under;
+}
+`
 
 // ---------------------------------------------------------------- water
 
@@ -139,10 +177,13 @@ const SNOW_LAYERS: Layer[] = [
   { n: 14000, box: [34, 16, 34], ahead: 14, fade: [7, 8.5, 21, 25], size: 3.4, alpha: 0.9 },
   { n: 10000, box: [100, 36, 100], ahead: 42, fade: [21, 25, 65, 80], size: 7, alpha: 0.7 }
 ]
+// Rain at its heaviest: a near layer of long blurred streaks, the drops the eye
+// follows, and two far layers that only grey the distance into a veil.
 const RAIN_LAYERS: Layer[] = [
-  { n: 260, box: [3.4, 5, 3.4], ahead: 1.2, fade: [0.2, 0.45, 2.2, 2.8], size: 1, alpha: 0.8 },
-  { n: 3200, box: [12, 10, 12], ahead: 4.5, fade: [2.2, 2.8, 8, 10], size: 1.2, alpha: 1 },
-  { n: 3000, box: [36, 22, 36], ahead: 15, fade: [8, 10, 26, 32], size: 2.2, alpha: 0.8 }
+  { n: 900, box: [3.4, 5, 3.4], ahead: 1.2, fade: [0.25, 0.5, 2.2, 2.8], size: 1, alpha: 1 },
+  { n: 16000, box: [12, 10, 12], ahead: 4.5, fade: [2.2, 2.8, 8, 10], size: 1.2, alpha: 1 },
+  { n: 9000, box: [36, 22, 36], ahead: 15, fade: [8, 10, 26, 32], size: 2.2, alpha: 0.9 },
+  { n: 9000, box: [100, 40, 100], ahead: 45, fade: [26, 32, 70, 90], size: 4.5, alpha: 0.75 }
 ]
 const NL = 4
 /** Speed classes: each flake falls at one of these, so its offset can be kept exactly on the processor. */
@@ -200,7 +241,9 @@ function layerUniforms () {
     uShutter: { value: 1 / 60 },
     uSpeed: { value: new Array<number>(NC).fill(1) },
     uRoofA: { value: ROOFS.map(r => new Vector4(r[0], r[1], r[2], r[3])) },
-    uRoofY: { value: ROOFS.map(r => r[4]) }
+    uRoofY: { value: ROOFS.map(r => r[4]) },
+    uGlowBox: { value: GLOW_BOX },
+    uGlow: { value: GLOW }
   }
 }
 type LayerU = ReturnType<typeof layerUniforms> & { uTime: { value: number }, uFlakes: { value: unknown } }
@@ -215,6 +258,12 @@ uniform float uScale; uniform vec2 uPx; uniform float uCocA; uniform float uFocu
 uniform float uSpeed[${NC}];
 attribute vec4 aSeed; attribute vec4 aFlake;
 varying vec2 vFlakeUv; varying float vCell; varying float vA; varying float vBias; varying float vBokeh;
+uniform vec4 uGlowBox; varying vec3 vGlowL;
+// At night the house's paper screens glow: toward the nearest of it, in view space, with its distance in w.
+vec3 glowL (vec3 p) {
+  vec3 q = vec3(clamp(p.x, uGlowBox.x, uGlowBox.z), clamp(p.y, -0.8, 2.2), clamp(p.z, uGlowBox.y, uGlowBox.w));
+  return (viewMatrix * vec4(q - p, 0.0)).xyz;
+}
 ${SHELTER_GLSL}
 float pxH (vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float pxN (vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(pxH(i), pxH(i + vec2(1.0, 0.0)), f.x), mix(pxH(i + vec2(0.0, 1.0)), pxH(i + vec2(1.0, 1.0)), f.x), f.y); }
@@ -242,7 +291,8 @@ const PLACE_MAIN = /* glsl */`
 `
 
 export function snowFlakeMaterial (u: Record<string, { value: unknown }>, rain: boolean) {
-  const m = new MeshStandardMaterial({ color: rain ? 0x4a4f55 : 0xe8ebef, roughness: rain ? 0.12 : 1, metalness: 0, transparent: true, depthWrite: false })
+  // Water refracts the bright world round it toward the eye: a drop is about as bright as a pale grey thing in the same light.
+  const m = new MeshStandardMaterial({ color: rain ? 0xa9b1ba : 0xe8ebef, roughness: 1, metalness: 0, transparent: true, depthWrite: false })
   m.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, u)
     const vert = rain
@@ -257,19 +307,24 @@ export function snowFlakeMaterial (u: Record<string, { value: unknown }>, rain: 
   vec2 s0 = c0.xy / max(c0.w, 1e-4) * 0.5 * uPx; vec2 s1 = c1.xy / max(c1.w, 1e-4) * 0.5 * uPx;
   vec2 dl = s1 - s0;
   float len = length(dl);
-  vec2 ax = len > 1e-3 ? dl / len : vec2(0.0, -1.0);
+  vec2 ax = len > 1e-3 ? dl / len : vec2(0.0, 1.0);
   // About 2 mm across; never thinner than a pixel, fainter instead.
   float w = 0.0045 * (0.6 + 0.8 * aFlake.y) * uLayer[L].x * uScale / max(d, 0.05);
   float coc = min(uCocA * abs(1.0 - uFocus / max(d, 0.05)), uCocMax);
   float wq = max(w + coc, 1.0);
-  show *= uLayer[L].y * min(1.0, w / wq) * clamp(1.0 - coc / (uCocMax + 1.0), 0.2, 1.0);
-  vec2 off = ax * (position.y + 0.5) * (len + wq) + vec2(-ax.y, ax.x) * position.x * wq;
+  // The drop's light is spread along its streak and across its blur: a near streak is long, wide and faint,
+  // a far one a thin bright line (the eye sees more of a streak than its share of light, hence the root).
+  float spread = sqrt(clamp(w * min(w, 2.0) / (wq * (len + wq)) * 10.0, 0.0, 1.0));
+  show *= uLayer[L].y * spread;
+  // (Across it, turned so the quad still faces the eye: mirrored, it would be culled.)
+  vec2 off = ax * (position.y + 0.5) * (len + wq) + vec2(ax.y, -ax.x) * position.x * wq;
   vec4 mvPosition = mv + vec4(off * d / uScale, 0.0, 0.0);
   if (show < 0.004 || d < 0.05) { mvPosition = vec4(0.0, 0.0, 2.0, 1.0); }
   vFlakeUv = vec2(position.x + 0.5, position.y + 0.5);
   vCell = 0.0; vBias = 0.0; vBokeh = 0.0;
-  vA = show * 0.32;
-  vec3 fN = normalize(-mv.xyz);
+  vA = show;
+  // A drop shows what is round it, more of the sky above than of the ground: lit as facing the eye and partly up.
+  vec3 fN = normalize(normalize(-mv.xyz) + (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
 `
       : /* glsl */`
   // Each flake flutters from side to side as it falls, and turns.
@@ -315,9 +370,9 @@ export function snowFlakeMaterial (u: Record<string, { value: unknown }>, rain: 
       .replace('#include <common>', `#include <common>\n${PLACE_GLSL}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n${PLACE_MAIN}\n${vert}`)
       .replace('#include <normal_vertex>', '')
-      .replace('#include <project_vertex>', 'gl_Position = projectionMatrix * mvPosition;\nvNormal = fN;')
+      .replace('#include <project_vertex>', 'gl_Position = projectionMatrix * mvPosition;\nvNormal = fN;\nvGlowL = glowL(p);')
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${FLAKE_GLSL}\nvarying vec2 vFlakeUv; varying float vCell; varying float vA; varying float vBias; varying float vBokeh;`)
+      .replace('#include <common>', `#include <common>\n${FLAKE_GLSL}\nvarying vec2 vFlakeUv; varying float vCell; varying float vA; varying float vBias; varying float vBokeh;\nvarying vec3 vGlowL; uniform vec3 uGlow;`)
       .replace('vec4 diffuseColor = vec4( diffuse, opacity );', rain
         ? 'float fa = vA * smoothstep(0.5, 0.2, abs(vFlakeUv.x - 0.5)) * smoothstep(0.0, 0.15, vFlakeUv.y) * smoothstep(1.0, 0.8, vFlakeUv.y);\nif (fa < 0.004) discard;\nvec4 diffuseColor = vec4( diffuse, opacity * fa );'
         : `float fa = mix(flakeAt(vFlakeUv, vCell, vBias), flakeAt(vFlakeUv, ${FLAKE_CELLS.disc}.0, 0.0), vBokeh) * vA;\nif (fa < 0.004) discard;\nvec4 diffuseColor = vec4( diffuse, opacity * fa );`)
@@ -343,9 +398,17 @@ export function snowFlakeMaterial (u: Record<string, { value: unknown }>, rain: 
     reflectedLight.directDiffuse += pointLights[i].color * getDistanceAttenuation(ld, pointLights[i].distance, pointLights[i].decay) * diffuseColor.rgb * (0.3 + hg * ${rain ? '0.08' : '0.15'});
   }
   #endif
+  {
+    // The glowing screens light what falls before them: a little on the side that faces them,
+    // and through it toward the eye when the eye looks at the screens past it.
+    float ld = length(vGlowL);
+    float c = dot(V, -vGlowL / max(ld, 1e-3));
+    float hg = (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * c, 1.5);
+    reflectedLight.directDiffuse += uGlow * diffuseColor.rgb * (0.25 + hg * ${rain ? '0.12' : '0.2'}) / (1.0 + ld * ld * 0.25);
+  }
 }`)
   }
-  m.customProgramCacheKey = () => rain ? 'precipRain2' : 'precipSnow2'
+  m.customProgramCacheKey = () => rain ? 'precipRain3' : 'precipSnow3'
   return m
 }
 
@@ -438,61 +501,164 @@ export function buildPrecip (seed: number): Precip {
   g.userData.fall = [snow, rain]
   // The lens is read as the frame is drawn, after the film has set it.
   let filming = false
+  const live = { a: 0 }
   for (const f of [snow, rain]) {
     f.mesh.onBeforeRender = () => {
-      f.u.uCocA.value = filming ? LENS.a : 0
-      f.u.uFocus.value = LENS.focus
+      // In play there is no lens, but a drop at arm's length is never sharp: a little blur, focused a few metres off.
+      f.u.uCocA.value = Math.max(filming && Number.isFinite(LENS.a) ? LENS.a : 0, f === rain ? live.a : 0)
+      f.u.uFocus.value = filming && Number.isFinite(LENS.focus) ? LENS.focus : 6
       f.u.uCocMax.value = filming ? Math.max(4, LENS.max * 2.5) : 4
     }
   }
 
-  // ------------------------------------------------------------ drips from the eave
-  // The south veranda's eave edge, its tiles' lips every 0.34 or so; the drops fall to the pebbles.
+  // ------------------------------------------------------------ drips from the eave, and splashes
+  // The south veranda's eave edge. Each tile channel lets a drop go at its own
+  // irregular beat; at the ends, where the roof's valleys gather the water, it
+  // runs nearly as a stream. A drop falls under gravity, a streak as long as the
+  // shutter sees it, and splashes where it lands.
   const EAVE = { x: -8.02, y: 3.74, z0: -6.9, z1: 6.8, ground: -1.33 }
-  const ND = 44
-  const dp = new Float32Array(ND * 2 * 3); const ds = new Float32Array(ND * 2 * 2)
-  for (let i = 0; i < ND; i++) {
-    const z = EAVE.z0 + (i + 0.5) * (EAVE.z1 - EAVE.z0) / ND
-    for (let e = 0; e < 2; e++) {
-      dp.set([EAVE.x + (r() - 0.5) * 0.04, e, z], (i * 2 + e) * 3)
-      ds.set([r(), 0.7 + r() * 0.6], (i * 2 + e) * 2)
-    }
+  const LIPS = Array.from({ length: 64 }, (_, i) => {
+    const z = EAVE.z0 + (i + 0.3 + 0.4 * r()) * (EAVE.z1 - EAVE.z0) / 64
+    const end = Math.min(z - EAVE.z0, EAVE.z1 - z)
+    return { x: EAVE.x + (r() - 0.5) * 0.05, z, rate: (0.35 + 1.3 * r() * r()) * (end < 0.5 ? 5 : end < 1.2 ? 2 : 1), ph: r() * 10 }
+  })
+  const H = EAVE.y - EAVE.ground
+  const G = 24.5
+  const T_FALL = Math.sqrt(2 * H / G)
+  const SPLASH_LIFE = 0.12
+  // Splashes of the rain itself near the eye, on whatever it lands on that is not water (the pond rings its own).
+  const NSPL = 700
+  const spl = Array.from({ length: NSPL }, (_, i) => ({ n: -1, x: 0, y: 0, z: 0, on: false, life: SPLASH_LIFE * (0.8 + 0.5 * r()), ph: r(), s: 0.6 + 0.8 * r(), i }))
+  const NBIT = LIPS.length * 3 + LIPS.length + NSPL
+  const bitGeo = keep(new InstancedBufferGeometry())
+  bitGeo.setAttribute('position', new Float32BufferAttribute([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], 3))
+  bitGeo.setAttribute('normal', new Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], 3))
+  bitGeo.setIndex([0, 1, 2, 0, 2, 3])
+  const bP = new InstancedBufferAttribute(new Float32Array(NBIT * 4), 4).setUsage(DynamicDrawUsage)
+  const bQ = new InstancedBufferAttribute(new Float32Array(NBIT * 4), 4).setUsage(DynamicDrawUsage)
+  bitGeo.setAttribute('aP', bP); bitGeo.setAttribute('aQ', bQ)
+  bitGeo.instanceCount = 0
+  const bitU = { uScale: { value: 600 }, uGlow: { value: GLOW }, uGlowBox: { value: GLOW_BOX } }
+  const bitMat = keep(new MeshStandardMaterial({ color: 0xa9b1ba, roughness: 1, metalness: 0, transparent: true, depthWrite: false, side: DoubleSide }))
+  bitMat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, bitU)
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>
+uniform float uScale;
+// aP: where (world), and the kind (0 a falling drop, 1 a splash). aQ: a drop's length, width and alpha; a splash's size, age (0..1), seed and alpha.
+attribute vec4 aP; attribute vec4 aQ;
+varying vec2 vUv; varying float vKind; varying vec2 vQ;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+  vec4 mvPosition;
+  vec3 fN;
+  vec4 mv0 = viewMatrix * vec4(aP.xyz, 1.0);
+  float d = max(-mv0.z, 0.05);
+  vKind = aP.w; vUv = position.xy + 0.5;
+  if (aP.w < 0.5) {
+    // A drop: a vertical streak from where it is up its length, never thinner than a pixel.
+    float wpx = aQ.y * uScale / d;
+    float wq = max(wpx, 1.0);
+    vec3 side = normalize(cross(vec3(0.0, 1.0, 0.0), normalize(cameraPosition - aP.xyz)));
+    vec3 w = aP.xyz + side * position.x * wq * d / uScale + vec3(0.0, (position.y + 0.5) * aQ.x, 0.0);
+    mvPosition = viewMatrix * vec4(w, 1.0);
+    vQ = vec2(aQ.z * wpx / wq, 0.0);
+  } else {
+    // A splash: a crown of droplets thrown up and out, drawn on a square facing the eye, standing on the ground.
+    float sz = max(aQ.x, 1.5 * d / uScale);
+    mvPosition = mv0 + vec4(position.x * sz, (position.y + 0.5) * sz * 0.6, 0.0, 0.0);
+    vQ = vec2(aQ.w * min(1.0, aQ.x * uScale / d / 3.0), aQ.y);
+    vUv.y = vUv.y + aQ.z * 0.0;
   }
-  const dripGeo = keep(new BufferGeometry())
-  dripGeo.setAttribute('position', new Float32BufferAttribute(dp, 3))
-  dripGeo.setAttribute('aSeed', new Float32BufferAttribute(ds, 2))
-  const dripU = { uTime: time, uRate: { value: 0 }, uCol: { value: new Color() } }
-  const dripMat = keep(new ShaderMaterial({
-    uniforms: dripU,
-    transparent: true,
-    depthWrite: false,
-    vertexShader: `
-      uniform float uTime; uniform float uRate;
-      attribute vec2 aSeed;
-      varying float vA;
-      void main () {
-        // Each lip lets a drop go every so often; it falls under gravity and is gone at the ground.
-        float period = 1.0 / max(uRate * aSeed.y, 0.05);
-        float t = mod(uTime + aSeed.x * period, period);
-        float h = ${(EAVE.y - EAVE.ground).toFixed(2)};
-        float fall = 0.5 * 24.0 * t * t;
-        float y = ${EAVE.y.toFixed(2)} - min(fall, h) + position.y * min(0.07 + t * 0.6, 0.35);
-        vA = step(fall, h) * step(0.06, uRate) * (0.7 - 0.4 * position.y);
-        gl_Position = projectionMatrix * viewMatrix * vec4(position.x, y, position.z, 1.0);
-      }`,
-    fragmentShader: `
-      uniform vec3 uCol; varying float vA;
-      void main () {
-        if (vA < 0.01) discard;
-        gl_FragColor = vec4(uCol, vA * 0.6);
-        #include <colorspace_fragment>
-      }`
-  }))
-  const drips = new LineSegments(dripGeo, dripMat)
-  drips.frustumCulled = false
-  drips.renderOrder = 6
-  drips.raycast = () => {}
-  g.add(drips)
+  if (aQ.w <= 0.0 && aP.w > 0.5 || aQ.z <= 0.0 && aP.w < 0.5) { mvPosition = vec4(0.0, 0.0, 2.0, 1.0); }
+  fN = normalize(normalize(-mvPosition.xyz) + (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);`)
+      .replace('#include <normal_vertex>', '')
+      .replace('#include <project_vertex>', 'gl_Position = projectionMatrix * mvPosition;\nvNormal = fN;')
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vUv; varying float vKind; varying vec2 vQ;')
+      .replace('vec4 diffuseColor = vec4( diffuse, opacity );', `float fa;
+  if (vKind < 0.5) {
+    fa = vQ.x * smoothstep(0.5, 0.15, abs(vUv.x - 0.5)) * smoothstep(0.0, 0.1, vUv.y);
+  } else {
+    // Droplets on arcs: out and up, then down, as the splash ages.
+    float k = vQ.y;
+    fa = 0.0;
+    for (int j = 0; j < 7; j++) {
+      float a = (float(j) - 3.0) / 3.0;
+      float ox = a * (0.12 + 0.34 * k);
+      float up = (1.0 - a * a * 0.6) * (0.9 * k - 0.85 * k * k) * 1.3;
+      vec2 c = vec2(0.5 + ox, 0.06 + up);
+      fa += 1.0 - smoothstep(0.02, 0.055, distance(vUv * vec2(1.0, 0.6), c * vec2(1.0, 0.6)));
+    }
+    // The flash where it struck, first.
+    fa += (1.0 - smoothstep(0.0, 0.25, k)) * (1.0 - smoothstep(0.05, 0.2, length((vUv - vec2(0.5, 0.05)) * vec2(1.0, 2.5))));
+    fa = min(fa, 1.0) * vQ.x * (1.0 - k);
+  }
+  if (fa < 0.004) discard;
+  vec4 diffuseColor = vec4( diffuse, opacity * fa );`)
+  }
+  bitMat.customProgramCacheKey = () => 'rainBits1'
+  const bits = new Mesh(bitGeo, bitMat)
+  bits.frustumCulled = false
+  bits.renderOrder = 6
+  bits.raycast = () => {}
+  bits.visible = false
+  g.add(bits)
+  const hash = (a: number, b: number) => { const x = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return x - Math.floor(x) }
+  const roofOver = (x: number, y: number, z: number) => ROOFS.some(b => x > b[0] && x < b[2] && z > b[1] && z < b[3] && y < b[4])
+  /** The drops and splashes now: `rate` scales the eave's beat, `rain` how many splash. */
+  const stepBits = (t: number, rate: number, rain: number, shutter: number) => {
+    const P = bP.array as Float32Array; const Q = bQ.array as Float32Array
+    let n = 0
+    const put = (x: number, y: number, z: number, kind: number, a: number, b: number, c: number, d: number) => {
+      P[n * 4] = x; P[n * 4 + 1] = y; P[n * 4 + 2] = z; P[n * 4 + 3] = kind
+      Q[n * 4] = a; Q[n * 4 + 1] = b; Q[n * 4 + 2] = c; Q[n * 4 + 3] = d
+      n++
+    }
+    if (rate > 0.06) {
+      LIPS.forEach((lip, i) => {
+        const period = 1 / (lip.rate * rate)
+        const u = t + lip.ph
+        const beat = Math.floor(u / period)
+        let landed = -Infinity
+        for (let k = 0; k < 3; k++) {
+          const nb = beat - k
+          // Each beat a little early or late.
+          const start = (nb + 0.45 * (hash(i, nb) - 0.5)) * period - lip.ph
+          const age = t - start
+          if (age < 0) { continue }
+          if (age >= T_FALL) { landed = Math.max(landed, start + T_FALL); continue }
+          const v = G * age
+          const y = EAVE.y - 0.5 * G * age * age
+          // Hanging, it swells; falling, it is a streak.
+          put(lip.x, y, lip.z, 0, Math.max(0.014, v * shutter), 0.009, 1, 0)
+        }
+        const since = t - landed
+        if (since >= 0 && since < SPLASH_LIFE) { put(lip.x, EAVE.ground + 0.004, lip.z, 1, 0.07, since / SPLASH_LIFE, 1, 0.9) }
+      })
+    }
+    if (rain > 0.02) {
+      for (const sp of spl) {
+        const u = t / sp.life + sp.ph
+        const cyc = Math.floor(u)
+        if (cyc !== sp.n) {
+          sp.n = cyc
+          sp.on = false
+          if (hash(sp.i, cyc) < rain) {
+            // Somewhere on the ground ahead of the eye, nearer more often.
+            const dist = 0.4 + 7 * Math.pow(hash(cyc, sp.i + 0.5), 1.3)
+            const ang = Math.atan2(fwd.x, fwd.z) + (hash(sp.i + 0.25, cyc) - 0.5) * 1.5
+            const x = eye.x + Math.sin(ang) * dist; const z = eye.z + Math.cos(ang) * dist
+            const f = floorAt(x, z)
+            if (f && f.surface !== 'water' && !roofOver(x, f.y + 0.05, z)) { sp.on = true; sp.x = x; sp.y = f.y + 0.003; sp.z = z }
+          }
+        }
+        if (sp.on) { put(sp.x, sp.y, sp.z, 1, 0.07 * sp.s, u - cyc, 1, 1) }
+      }
+    }
+    bitGeo.instanceCount = n
+    bP.needsUpdate = true; bQ.needsUpdate = true
+    bits.visible = n > 0
+  }
   // Where they land, the strip takes their rings, and so do the basin and any pond.
   for (let i = 0; i < 6; i++) { addRainWater(EAVE.x + 0.05, EAVE.ground + 0.02, EAVE.z0 + (i + 0.5) * (EAVE.z1 - EAVE.z0) / 6, 0.06) }
 
@@ -566,12 +732,16 @@ export function buildPrecip (seed: number): Precip {
       }
       // Light snow is a few flakes, slower; heavy snow the whole field.
       snow.step(now.time, Math.pow(now.snow, 0.8), wind, ws, eye, fwd, up, 0.85 + 0.15 * now.snow)
-      rain.step(now.time, Math.pow(now.rain, 0.7), wind, ws * 1.2, eye, fwd, up)
-      // The eave drips while it rains and for a while after.
+      // Light rain is a few fine streaks; heavy, the whole field.
+      live.a = px * 0.0035
+      rain.step(now.time, Math.pow(now.rain, 1.25), wind, ws * 1.2, eye, fwd, up)
+      // After dark the screens glow, warm.
+      const night = 1 - smoothstep(0.06, 0.4, now.light)
+      GLOW.setRGB(1.0, 0.66, 0.36).multiplyScalar(night * 1.8)
+      // The eave drips while it rains and for a while after; the rain splashes round the eye.
       const l = 0.12 + 0.88 * now.light
-      dripU.uCol.value.setRGB(0.72 * l, 0.76 * l, 0.82 * l)
-      dripU.uRate.value = now.rain > 0.02 ? 1.2 + now.rain * 3 : clamp(wet - 0.25) * 1.2
-      drips.visible = dripU.uRate.value > 0.06
+      bitU.uScale.value = h * 0.5 * px
+      stepBits(now.time, now.rain > 0.02 ? 0.8 + now.rain * 2.5 : clamp(wet - 0.25) * 0.8, now.rain * now.rain, 1 / 60)
       if (watersDirty) {
         watersDirty = false
         nWater = waters.length

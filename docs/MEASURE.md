@@ -17,7 +17,9 @@ Options: `--hold s` (6, how long each is measured), `--settle s` (4, the
 least time each is given before), `--strict` (exit 1 if any viewpoint is over
 budget; without it the table only reports), `--capped` (keep Chrome's 60 fps
 cap), `--url <running app>` (otherwise `dist/` is served, built first if it
-is missing or with `--build`), `--port n` (4197).
+is missing or with `--build`), `--port n` (4291). The measure refuses to
+start if anything already answers on its port: it would otherwise measure
+whatever is serving there, not this build.
 
 It needs the graphics card: it refuses to go on, and says what it found,
 if Chrome is drawing in software. Run it on the desktop (`docs/A2.md`).

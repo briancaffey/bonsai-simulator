@@ -9,7 +9,7 @@
 // Options: --hold s (6), --settle s (4), --strict (exit 1 if any viewpoint is
 // over budget), --capped (keep the 60 fps cap), --url <running app>
 // (otherwise dist/ is served here, built first if missing or with --build),
-// --port n (4197), --out dir (measure-out).
+// --port n (4291; refused if anything already answers there), --out dir (measure-out).
 //
 // For each viewpoint: a fresh page (the starting garden), the world set and
 // the eye placed, a settle until the house is built and no thumbnail is
@@ -22,6 +22,7 @@
 // medians are in the JSON (`callsMedian`, `trianglesMedian`).
 
 import { spawn, spawnSync } from 'node:child_process'
+import { connect } from 'node:net'
 import { existsSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs'
 import { resolve, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -67,7 +68,7 @@ const only = opt('only', '').split(',').filter(Boolean)
 const hold = Number(opt('hold', 6))
 const settle = Number(opt('settle', 4))
 const out = resolve(root, opt('out', 'measure-out'))
-const port = Number(opt('port', 4197))
+const port = Number(opt('port', 4291))
 const capped = flag('capped')
 const compare = opt('compare', '')
 
@@ -93,6 +94,14 @@ if (!url) {
     const r = spawnSync('npx', ['vite', 'build'], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] })
     if (r.status !== 0) { console.error(r.stderr.toString().slice(-2000)); process.exit(1) }
   }
+  // Something already on the port would be measured instead of this build (vite's --strictPort fails quietly).
+  const answers = host => new Promise(res => {
+    const c = connect({ port, host })
+    c.once('connect', () => { c.destroy(); res(true) })
+    c.once('error', () => res(false))
+  })
+  const taken = (await Promise.all(['127.0.0.1', '::1'].map(answers))).some(Boolean)
+  if (taken) { console.error(`port ${port} already answers: something else is serving there, and it would be measured instead of this build. Choose a free one with --port n.`); process.exit(1) }
   url = `http://localhost:${port}/`
   server = spawn('npx', ['vite', 'preview', '--port', String(port), '--strictPort'], { cwd: root, stdio: 'ignore', detached: true })
   if (!(await waitFor(url, 30_000))) { console.error(`the preview did not start on port ${port}`); stopServer(); process.exit(1) }

@@ -149,13 +149,14 @@ Rings from a rising fish and from rain that spread, cross and fade. Koi
 that glide, turn slowly, idle under the bridge, and come up only now and
 then.
 
-### 7. Snow
+### 7. Snow and rain, second round
 
-Study first (how snow falls, drifts and rests; how films and games draw
-it). Then: flakes with size, tumble, drift and depth instead of circles;
-on a tree in close-up, flakes that land on needles and twigs and build
-from where they land, bridging between needles, sagging, and sliding off
-when heavy. The general snow on roofs and ground stays and is refined.
+The snow has landed (`precip.ts`, `flakes.ts`, `treeSnow.ts`, `snowNets.ts`):
+flakes in layers of depth, and on a tree snow that lands, builds, bridges
+and lets go. Still to do: rain cannot be seen; snow in the pot piles into
+a pillow over the rim; heavy masses are too round; flakes against lit
+screens are dark; the general snow's edge at walls and eaves. Snow on the
+Pine wants re-shooting when this is right.
 
 ### 8. Trees and plants
 

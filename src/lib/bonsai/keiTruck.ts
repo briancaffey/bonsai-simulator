@@ -461,14 +461,15 @@ function buildCarry (lod: Lod) {
         const x = edge ? (r() < 0.5 ? lerp(BED1 + 0.05, BED1 + 0.4, r()) : lerp(-1.2, 0.05, r())) : lerp(BED1 + 0.1, BED0 - 0.1, r())
         const z = edge ? (r() < 0.5 ? -1 : 1) * lerp(BEDW - 0.12, BEDW - 0.02, r()) : lerp(-BEDW + 0.1, BEDW - 0.1, r())
         const rad = lerp(0.03, edge ? 0.12 : 0.07, r())
-        const tone = 0.75 + 0.4 * r()
-        S.set({ col: new Color('#7a6448').multiplyScalar(tone) })
-        const n = near ? 9 : 5
+        // Dry soil is pale, a little darker than the dusty white it lies on: low contrast, never a hole.
+        const tone = 0.85 + 0.2 * r()
+        S.set({ col: new Color('#a8957a').multiplyScalar(tone) })
+        const n = near ? 14 : 6
         const ph = r() * 6
         const pts: Vector3[] = []
         for (let i = 0; i < n; i++) {
           const a = i / n * Math.PI * 2
-          const rr = rad * (0.7 + 0.3 * Math.sin(a * 3 + ph) + 0.15 * Math.sin(a * 5 + ph * 2))
+          const rr = rad * (0.78 + 0.16 * Math.sin(a * 2 + ph) + 0.08 * Math.sin(a * 5 + ph * 2))
           // Long along the bed: the troughs between the ribs run fore and aft.
           pts.push(new Vector3(x + Math.cos(a) * rr * 1.8, DECK + 0.0015, Math.max(-BEDW + 0.005, Math.min(BEDW - 0.005, z + Math.sin(a) * rr * 0.6))))
         }
@@ -502,15 +503,15 @@ function buildCarry (lod: Lod) {
         // The mud flaps: black rubber hung from a steel strip, the rear ones behind the wheels under the bed, the
         // front ones behind the front wheels under the cab; their lower edges curl back a little and carry dried mud.
         for (const [xf, z0, z1, y0, y1] of [[-AX - 0.27, 0.47, 0.66, 0.13, 0.43], [AX - 0.31, 0.52, 0.66, 0.2, 0.42]] as Array<[number, number, number, number, number]>) {
-          S.set({ ch: CH.trim, col: '#0b0b0b', grime: 0.7 })
+          S.set({ ch: CH.trim, col: '#0b0b0b', grime: 0.3 })
           const rows: Vector3[][] = []
           for (const f of [0, 0.5, 0.85, 1]) {
             const y = lerp(y1, y0, f)
             const back = 0.03 * Math.max(0, f - 0.5) ** 2 * 4
             rows.push([new Vector3(xf - back, y, z0), new Vector3(xf - back, y, z1)])
           }
-          S.patch(rows, { pick: (i) => ({ grime: i >= 2 ? 1 : 0.6 }) })
-          S.patch(rows, { flip: true, pick: (i) => ({ grime: i >= 2 ? 1 : 0.6 }) })
+          S.patch(rows, { pick: (i) => ({ grime: i >= 2 ? 0.6 : 0.25 }) })
+          S.patch(rows, { flip: true, pick: (i) => ({ grime: i >= 2 ? 0.6 : 0.25 }) })
           S.set({ ch: CH.steel, col: '#2a2826', grime: 0.9 })
           S.box(xf + 0.004, y1 - 0.015, (z0 + z1) / 2, 0.004, 0.015, (z1 - z0) / 2 + 0.005)
           S.set({ ch: CH.under, col: '#5a4630', grime: 1 })

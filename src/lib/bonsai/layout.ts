@@ -298,8 +298,8 @@ export const DOORS: DoorSpec[] = [
   { id: 'butsumaNando', kind: 'fusuma', axis: 'x', line: -27.5, span: [10.1, 12.4], zones: ['nando', 'butsuma'], open: false, shut: false, owner: 'nando.ts', what: 'from the butsuma into the store' },
   { id: 'nandoSagyo', kind: 'itado', axis: 'z', line: 10, span: [-34.6, -31.4], zones: ['sagyoba', 'nando'], open: false, shut: false, owner: 'nando.ts', what: 'from the workroom into the store' },
   { id: 'enSagyo', kind: 'itado', axis: 'x', line: -27.5, span: [3.2, 4.85], zones: ['sagyoba', 'higashi'], open: false, shut: false, owner: 'sagyoba.ts', what: 'from the engawa\'s end down into the workroom' },
-  { id: 'sagyoNaka', kind: 'garasu', axis: 'x', line: -27.5, span: [0.3, 2.9], zones: ['sagyoba', 'naka'], open: false, shut: true, owner: 'sagyoba.ts', what: 'from the workroom\'s earth floor into the court' },
-  { id: 'sagyoYard', kind: 'itado', axis: 'z', line: SAGYO_GEYA.x, span: [-34.5, -28.5], zones: ['yard', 'sagyoba'], open: false, shut: true, owner: 'sagyoba.ts', what: 'the big board doors to the yard, where the truck stands' },
+  { id: 'sagyoNaka', kind: 'garasu', axis: 'x', line: -27.5, span: [0.3, 2.9], zones: ['sagyoba', 'naka'], open: false, shut: false, owner: 'sagyoba.ts', what: 'from the workroom\'s earth floor into the court' },
+  { id: 'sagyoYard', kind: 'itado', axis: 'z', line: SAGYO_GEYA.x, span: [-34.5, -28.5], zones: ['yard', 'sagyoba'], open: false, shut: false, owner: 'sagyoba.ts', what: 'the big board doors to the yard, where the truck stands' },
   { id: 'datsui', kind: 'itado', axis: 'x', line: -25, span: [15.2, 17.4], zones: ['furo', 'roka'], open: false, shut: false, owner: 'furo.ts', what: 'from the corridor\'s end into the washroom' },
   { id: 'yudono', kind: 'garasu', axis: 'x', line: -30, span: [16.0, 18.0], zones: ['furo', 'furo'], open: false, shut: false, owner: 'furo.ts', what: 'frosted glass into the bath' },
   { id: 'benjo', kind: 'itado', axis: 'x', line: -25, span: [17.9, 19.6], zones: ['furo', 'furo'], open: false, shut: false, owner: 'furo.ts', what: 'from the washroom into the toilet' },
@@ -336,7 +336,10 @@ export const WINDOWS: WindowSpec[] = [
   { id: 'yudonoW', axis: 'z', line: GEYA.annexX, span: [-34, -31], sill: 1.2, head: 3.0, zones: ['furo', 'north'], shut: false, owner: 'furo.ts', what: 'the bath\'s frosted window to the back' },
   { id: 'nandoW', axis: 'x', line: -35.06, span: [12, 13.5], sill: 2.0, head: 3.0, zones: ['yard', 'nando'], shut: false, owner: 'nando.ts', what: 'the store\'s one small barred window' },
   { id: 'sagyoW1', axis: 'x', line: -35.06, span: [5.5, 9.5], sill: 1.0, head: 3.6, zones: ['yard', 'sagyoba'], shut: true, owner: 'sagyoba.ts', what: 'the workroom\'s window over the bench' },
-  { id: 'sagyoW2', axis: 'x', line: -35.06, span: [1, 4], sill: 0.6, head: 3.0, zones: ['yard', 'sagyoba'], shut: true, owner: 'sagyoba.ts', what: 'the earth floor\'s window' }
+  { id: 'sagyoW2', axis: 'x', line: -35.06, span: [1, 4], sill: 0.6, head: 3.0, zones: ['yard', 'sagyoba'], shut: true, owner: 'sagyoba.ts', what: 'the earth floor\'s window' },
+  { id: 'nandoW', axis: 'x', line: -35.06, span: [12, 13.5], sill: 2.0, head: 3.0, zones: ['yard', 'nando'], shut: true, owner: 'nando.ts', what: 'the store\'s one small barred window' },
+  { id: 'sagyoW1', axis: 'x', line: -35.06, span: [5.5, 9.5], sill: 1.0, head: 3.6, zones: ['yard', 'sagyoba'], shut: false, owner: 'sagyoba.ts', what: 'the workroom\'s window over the bench' },
+  { id: 'sagyoW2', axis: 'x', line: -35.06, span: [1, 4], sill: 0.6, head: 3.0, zones: ['yard', 'sagyoba'], shut: false, owner: 'sagyoba.ts', what: 'the earth floor\'s window' }
 ]
 
 /**
@@ -376,7 +379,11 @@ export const LINK_BOXES: Array<{ a: AnyZoneId, b: AnyZoneId, box: readonly [numb
   // Step 10 (roka.ts): the corridor's three windows, onto the north strip (the first) and the yard's part of it past z -12.
   { a: 'roka', b: 'north', box: [GEYA.x - 0.12, GEYA.x + 0.02, 0.9, 3.6, -11.5, -8.5], what: 'the corridor\'s first window' },
   { a: 'roka', b: 'yard', box: [GEYA.x - 0.12, GEYA.x + 0.02, 0.9, 3.6, -16.5, -13.5], what: 'the corridor\'s middle window, the basin and the nandina' },
-  { a: 'roka', b: 'yard', box: [GEYA.x - 0.12, GEYA.x + 0.02, 0.9, 3.6, -21.5, -18.5], what: 'the corridor\'s far window' }
+  { a: 'roka', b: 'yard', box: [GEYA.x - 0.12, GEYA.x + 0.02, 0.9, 3.6, -21.5, -18.5], what: 'the corridor\'s far window' },
+  // Step 9 (sagyoba.ts): the workroom's two windows on the yard, and the glazed door to the court, seen through shut.
+  { a: 'sagyoba', b: 'yard', box: [5.5, 9.5, 1.0, 3.6, -35.11, -35.01], what: 'the window over the bench' },
+  { a: 'sagyoba', b: 'yard', box: [1, 4, 0.6, 3.0, -35.11, -35.01], what: 'the earth floor\'s window' },
+  { a: 'sagyoba', b: 'naka', box: [0.3, 2.9, -1.3, 3.6, -27.55, -27.45], what: 'the glazed door to the court' }
 ]
 
 // ---------------------------------------------------------------- the roofs
@@ -588,5 +595,6 @@ export const MEASURE_VIEWS = [
   { name: 'butsuma', stand: [6.3, -26.6, -1.98, -0.05, false], doors: { ranmaA: 1, ranmaB: 1 }, what: 'in the altar room\'s far corner, across the mats to the butsudan, the transom doors open' },
   { name: 'furo', stand: [16.4, -26.0, -0.25, -0.15, false], doors: { datsui: 1, yudono: 1 }, what: 'in the washroom at dusk, through the open glass door to the bath and its steam' },
   { name: 'nando', stand: [11.8, -28.1, 0, -0.08, false], doors: { butsumaNando: 1 }, what: 'just inside the store from the altar room, along the narrow way to the barred window' },
-  { name: 'roka', stand: [16.3, -6.3, 0, -0.06, false], doors: {}, what: 'on the landing, down the north corridor\'s boards past its three windows to the washroom\'s door' }
+  { name: 'roka', stand: [16.3, -6.3, 0, -0.06, false], doors: {}, what: 'on the landing, down the north corridor\'s boards past its three windows to the washroom\'s door' },
+  { name: 'sagyoba', stand: [9.2, -28.3, 0.65, -0.12, false], doors: { sagyoYard: 1 }, what: 'in the workroom\'s far corner, over the bench and down the step to the earth floor, the big doors open on the yard' }
 ] as const

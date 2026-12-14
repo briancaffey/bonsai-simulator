@@ -17,10 +17,12 @@ import { BOARD } from './chanoma'
 import { BENCH, WEST_BENCHES } from './bench'
 import { POND_STONE } from './pond'
 import { GENKAN_SHELF } from './genkan'
+import { SAGYO_SPOT } from './sagyoba'
 import type { ZoneId } from './doors'
 import { PLACES as NEW_PLACES, NAKA_BENCH, NAKA_TURNTABLE, type NewZoneId } from './layout'
 
-export type PlaceId = 'table' | 'shelf' | 'toko' | 'jiita' | 'genkan' | 'south' | 'west' | 'bench' | 'tana' | 'pond' | 'naka'
+export type PlaceId = 'table' | 'shelf' | 'toko' | 'jiita' | 'genkan' | 'south' | 'west' | 'bench' | 'tana' | 'pond' | 'naka',
+export type PlaceId = 'table' | 'shelf' | 'toko' | 'jiita' | 'genkan' | 'south' | 'west' | 'bench' | 'tana' | 'pond' | 'sagyo'
 /** Under a roof, under the eave of the veranda (sun but no rain), or in the open. */
 export type Sky = 'indoors' | 'eave' | 'open'
 /** What a pot is set down on, for the sound it makes. */
@@ -90,7 +92,13 @@ export const SPOTS: Spot[] = [
 ]
 
 /** The places in the order they are offered, nearest the work first. */
-export const PLACES: PlaceId[] = ['table', 'shelf', 'toko', 'jiita', 'genkan', 'south', 'west', 'bench', 'tana', 'pond', 'naka']
+export const PLACES: PlaceId[] = ['table', 'shelf', 'toko', 'jiita', 'genkan', 'south', 'west', 'bench', 'tana', 'pond', 'naka'],
+  // The turntable on the workroom's bench, under the window on the yard: where a tree is wired, facing the stool.
+  spot('sagyo', 0, new Vector3(SAGYO_SPOT.x, SAGYO_SPOT.y, SAGYO_SPOT.z), 0, 'sagyoba', { sky: 'indoors', light: 0.8, drying: 0.95 }, 'wood', 0.62)
+]
+
+/** The places in the order they are offered, nearest the work first. */
+export const PLACES: PlaceId[] = ['table', 'shelf', 'toko', 'jiita', 'genkan', 'south', 'west', 'bench', 'tana', 'pond', 'sagyo']
 
 const byId = new Map(SPOTS.map(s => [s.id, s]))
 export const spotById = (id: string): Spot | undefined => byId.get(id)

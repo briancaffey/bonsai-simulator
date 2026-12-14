@@ -16,7 +16,7 @@
 // Nothing here imports Vue.
 
 import type { BufferGeometry, Intersection, Material, Mesh, Object3D, Scene } from 'three'
-import { Sphere, Vector3 } from 'three'
+import { Matrix4, Sphere, Vector3 } from 'three'
 import { zoneAt } from './plan'
 import { CEIL } from './room'
 
@@ -160,7 +160,11 @@ export function whereIs (p: Vector3, key?: string): Where {
 // ---------------------------------------------------------------- the audit
 
 /** One mesh, or one run of a merged mesh, and what it answers to. */
-export interface AuditRow { id: number, hint: string, name: string, path: string, where: Where, key: string | null, tris: number, kind: 'mesh' | 'instanced' | 'batched' | 'range' }
+export interface AuditRow {
+  id: number, hint: string, name: string, path: string, where: Where, key: string | null, tris: number, kind: 'mesh' | 'instanced' | 'batched' | 'range'
+  /** The places its triangles (or instances) answer to, with how many of those sampled answer each: a piece that says two places is worth a look. */
+  places?: Partial<Record<Where, number>>
+}
 
 const pathOf = (o: Object3D): string => {
   const names: string[] = []
@@ -168,7 +172,38 @@ const pathOf = (o: Object3D): string => {
   return names.join('/')
 }
 
-const _s = new Sphere(); const _c = new Vector3()
+const _s = new Sphere(); const _c = new Vector3(); const _v = new Vector3(); const _m = new Matrix4()
+
+/** The places a run of triangles answers to, from up to `most` of them evenly spread, each at its middle in the world. */
+function placesOf (m: Mesh, key: string | null, start: number, count: number, most = 240): Partial<Record<Where, number>> {
+  const out: Partial<Record<Where, number>> = {}
+  const geo = m.geometry
+  const pos = geo.getAttribute('position'); const idx = geo.index
+  const tris = Math.floor(count / 3)
+  if (!pos || !tris) { return out }
+  const step = Math.max(1, Math.floor(tris / most))
+  const inst = m as Mesh & { isInstancedMesh?: boolean, count?: number, getMatrixAt?: (i: number, m: Matrix4) => void }
+  if (inst.isInstancedMesh && inst.getMatrixAt) {
+    // One place for each instance: where it stands.
+    const n = Math.min(inst.count ?? 0, 4000)
+    for (let i = 0; i < n; i += Math.max(1, Math.floor(n / most))) {
+      inst.getMatrixAt(i, _m)
+      const w = whereIs(_v.setFromMatrixPosition(_m).applyMatrix4(m.matrixWorld), key ?? undefined)
+      out[w] = (out[w] ?? 0) + 1
+    }
+    return out
+  }
+  for (let t = 0; t < tris; t += step) {
+    _c.set(0, 0, 0)
+    for (let k = 0; k < 3; k++) {
+      const i = start + t * 3 + k
+      _c.add(_v.fromBufferAttribute(pos, idx ? idx.getX(i) : i))
+    }
+    const w = whereIs(_c.multiplyScalar(1 / 3).applyMatrix4(m.matrixWorld), key ?? undefined)
+    out[w] = (out[w] ?? 0) + 1
+  }
+  return out
+}
 
 /**
  * Every visible mesh in the scene and what asking about it would say. A
@@ -214,14 +249,14 @@ export function audit (scene: Scene, skip: ReadonlySet<Object3D>): AuditRow[] {
       let at = 0
       const n = geo.index.count
       for (const r of ranges) {
-        if (r.start > at) { rows.push({ id: m.id, hint, name: m.name, path: pathOf(m) + ` [${at}..${r.start})`, where, key, tris: (r.start - at) / 3, kind: 'range' }) }
-        rows.push({ id: m.id, hint, name: m.name, path: pathOf(m) + ` [${r.start}..${r.start + r.count})`, where, key: r.info, tris: r.count / 3, kind: 'range' })
+        if (r.start > at) { rows.push({ id: m.id, hint, name: m.name, path: pathOf(m) + ` [${at}..${r.start})`, where, key, tris: (r.start - at) / 3, kind: 'range', places: placesOf(m, key, at, r.start - at) }) }
+        rows.push({ id: m.id, hint, name: m.name, path: pathOf(m) + ` [${r.start}..${r.start + r.count})`, where, key: r.info, tris: r.count / 3, kind: 'range', places: placesOf(m, r.info, r.start, r.count) })
         at = r.start + r.count
       }
-      if (at < n) { rows.push({ id: m.id, hint, name: m.name, path: pathOf(m) + ` [${at}..${n})`, where, key, tris: (n - at) / 3, kind: 'range' }) }
+      if (at < n) { rows.push({ id: m.id, hint, name: m.name, path: pathOf(m) + ` [${at}..${n})`, where, key, tris: (n - at) / 3, kind: 'range', places: placesOf(m, key, at, n - at) }) }
       return
     }
-    rows.push({ id: m.id, hint, name: m.name, path: pathOf(m), where, key, tris, kind })
+    rows.push({ id: m.id, hint, name: m.name, path: pathOf(m), where, key, tris, kind, places: placesOf(m, key, 0, geo.index ? geo.index.count : pos.count) })
   })
   return rows
 }

@@ -8,13 +8,19 @@
 //   node scripts/ask-audit.mjs --json out.json also write every row
 //   node scripts/ask-audit.mjs --all           list the meshes that answer too
 //
+// A piece whose triangles say more than one place on the card's second line
+// (a gutter half over the garden) is listed too.
+//
+//   node scripts/ask-audit.mjs --look look-out  open the card on a few things
+//                                              and save a picture of each
+//
 // Options: --port (4202), --url <running app>. Uses the graphics card
 // (scripts/chrome.mjs); CHROME_PATH or the installed Chrome.
 // A merged mesh (roomFabric.ts) is listed by the runs of it that each named
 // piece occupies; instanced and batched meshes once, by kind.
 
 import { spawn } from 'node:child_process'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from '@playwright/test'
@@ -77,8 +83,81 @@ if (!url) {
 const stopServer = () => { if (server) { try { process.kill(-server.pid) } catch { /* gone */ } server = null } }
 process.on('SIGINT', () => { stopServer(); process.exit(130) })
 
+/**
+ * Things to open the card on, for --look: where to stand, and the key to
+ * point at (a prefix ending in ':' takes the first key that begins so).
+ */
+const LOOKS = [
+  { file: 'tatami', key: 'tatami', stand: [-1.5, 1.5, 0.6, -0.75] },
+  { file: 'bonsai', key: 'species:', table: true },
+  { file: 'tool', key: 'shears', table: true },
+  { file: 'teacup', key: 'yunomi', stand: [8.95, 1.4, PI, -0.7, true] },
+  { file: 'gutter', key: 'toi', stand: [-6.5, 0, 1.57, 0.4] },
+  { file: 'pine', key: 'matsu', stand: [-6.5, 2, 3.14, 0.2] },
+  { file: 'forest', key: 'hinoki', stand: [-6.5, -2, 0, 0.1] }
+]
+
 const browser = await chromium.launch(launchOptions([]))
 const rows = new Map()
+const lookDir = opt('look', '')
+if (lookDir) {
+  try {
+    mkdirSync(lookDir, { recursive: true })
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 })
+    await context.addInitScript(() => { try { localStorage.setItem('bonsai-tour', '1') } catch { /* fine */ } })
+    const page = await context.newPage()
+    await page.goto(url + '?notour')
+    await page.waitForFunction(() => window.__bonsai?.debug?.settled(), null, { timeout: 120_000, polling: 500 })
+    await page.evaluate(() => window.__bonsai.debug.sky({ hour: 11, weather: 'clear' }))
+    for (const l of LOOKS) {
+      await page.evaluate((l) => {
+        const d = window.__bonsai.debug
+        window.__bonsai.closeAbout()
+        for (const [id, open] of Object.entries(l.doors ?? {})) { d.door(id, open) }
+        if (l.stand) { d.stand(...l.stand) } else if (window.__bonsai.state.walk) { window.__bonsai.setWalk(false) }
+      }, l)
+      await page.waitForTimeout(2500)
+      // Ask about it where it is on the screen (as a right-click there would): a prefix is looked for over a grid, as find() does for a whole key.
+      const got = await page.evaluate((key) => {
+        const g = window.__bonsai; const d = g.debug
+        const c = g.renderer.domElement.getBoundingClientRect()
+        if (!key.endsWith(':')) {
+          const at = d.find(key)
+          return at ? d.askAt((at.x - c.left) / c.width * 2 - 1, 1 - (at.y - c.top) / c.height * 2) : null
+        }
+        for (let r = 0; r <= 0.6; r += 0.05) {
+          for (let k = 0; k < Math.max(1, Math.round(r * 40)); k++) {
+            const t = k / Math.max(1, Math.round(r * 40)) * Math.PI * 2
+            const got = d.askAt(Math.cos(t) * r, Math.sin(t) * r)
+            if (got?.startsWith(key)) { return got }
+          }
+        }
+        g.closeAbout()
+        return null
+      }, l.key)
+      if (!got) { console.log(`${l.file}: no ${l.key} to be seen from there`); continue }
+      await page.waitForSelector('[data-testid="bonsai-about-view"]', { timeout: 10_000 })
+      await page.waitForFunction(() => window.__bonsai.debug.look()?.ready, null, { timeout: 20_000, polling: 200 })
+      await page.waitForTimeout(600)
+      const card = page.locator('.about__card')
+      await card.screenshot({ path: join(lookDir, `${l.file}.png`) })
+      // Held still, the picture should not change: no wind, no rain, nothing settling.
+      await page.getByTestId('bonsai-about-reset').click()
+      await page.waitForTimeout(400)
+      const a = await page.evaluate(() => window.__bonsai.debug.look().print)
+      await page.waitForTimeout(1200)
+      const b = await page.evaluate(() => window.__bonsai.debug.look().print)
+      const name = await page.locator('#bonsai-about-name').textContent()
+      const where = await page.locator('.about__where').textContent().catch(() => '')
+      console.log(`${l.file.padEnd(8)} ${String(name).padEnd(22)} ${String(where).padEnd(34)} ${a === b ? 'still' : 'MOVES'}`)
+      await page.evaluate(() => window.__bonsai.closeAbout())
+    }
+  } finally {
+    await browser.close()
+    stopServer()
+  }
+  process.exit(0)
+}
 try {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 })
   await context.addInitScript(() => { try { localStorage.setItem('bonsai-tour', '1') } catch { /* fine */ } })
@@ -127,6 +206,12 @@ if (nameless.length) {
 if (unknown.length) {
   console.log('\nKeys with no entry in every language (key, where, path):')
   for (const r of unknown) { console.log(`  ${r.key.padEnd(14)} ${r.where.padEnd(10)} ${r.path}`) }
+}
+// A piece whose triangles answer more than one place: the card's second line changes along it.
+const split = all.filter(r => r.key && r.places && Object.keys(r.places).length > 1)
+if (split.length) {
+  console.log('\nAnswer in more than one place (key, places sampled, path):')
+  for (const r of split.sort((a, b) => a.key.localeCompare(b.key))) { console.log(`  ${r.key.padEnd(14)} ${Object.entries(r.places).map(([w, n]) => `${w} ${n}`).join(', ').padEnd(34)} ${r.path}`) }
 }
 if (flag('all')) {
   console.log('\nEverything (key, where, triangles, path):')

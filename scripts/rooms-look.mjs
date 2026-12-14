@@ -221,15 +221,39 @@ const VIEWS = {
   'en-from-court': { stand: [-3.2, -16.0, -PI / 2, 0.0], doors: {} },
   'en-from-tsugi': { stand: [9.0, -15.0, PI / 2, -0.04, true], doors: {} },
   'en-rain': { stand: [4.4, -17.6, PI / 2 + 0.2, -0.02, true], doors: {}, weather: 'rain', wet: 1, day: 40, hours: [12, 21] },
-  'en-snow': { stand: [4.4, -17.6, PI / 2 + 0.2, -0.02, true], doors: {}, weather: 'snow', snow: 0.8, day: 100, hours: [12] }
+  'en-snow': { stand: [4.4, -17.6, PI / 2 + 0.2, -0.02, true], doors: {}, weather: 'snow', snow: 0.8, day: 100, hours: [12] },
+  // The yard (step 13): from each way in and toward each side, close on its things, in rain and in snow. `--set yard`.
+  'yard-measure': { stand: [21.5, -49, 2.29, -0.05], doors: {} },
+  'yard-drive': { stand: [33.5, -41.5, PI / 2 + 0.1, -0.12], doors: {} },
+  'yard-lane': { stand: [22, -38.5, 1.36, -0.08], doors: {} },
+  'yard-carport': { stand: [14, -35.6, 0.05, 0.02], doors: {} },
+  'yard-hedge': { stand: [-5, -37, 0.62, -0.05], doors: {} },
+  'yard-wash': { stand: [-11.8, -37.5, 3.27, 0.04], doors: {} },
+  'yard-strip': { stand: [21.8, -37.4, PI, -0.05], doors: {} },
+  'yard-back': { stand: [-11, -47.6, -1.75, -0.03], doors: {} },
+  'carport-close': { cam: [[11.8, 1.1, -40.2], [14.5, 3.4, -45.5], 30], doors: {}, hours: [12] },
+  'carport-foot': { cam: [[9.4, -0.2, -45.8], [7.25, -1.0, -48], 32], doors: {}, hours: [12] },
+  'carport-gutter': { cam: [[4.2, 1.0, -45.5], [7.2, 2.4, -48.8], 32], doors: {}, hours: [12] },
+  'drive-in-close': { cam: [[25.5, 1.6, -35.6], [31.5, -0.6, -43.5], 34], doors: {}, hours: [12] },
+  'drive-in-up': { stand: [24.2, -44, -1.45, -0.12], doors: {}, hours: [12] },
+  'veg-close': { cam: [[0.2, 1.3, -40.2], [-4.2, -0.9, -45.5], 34], doors: {}, hours: [12], day: 100 },
+  'veg-summer': { cam: [[0.2, 1.3, -40.2], [-4.2, -0.9, -45.5], 34], doors: {}, hours: [12], day: 42 },
+  'wash-close': { cam: [[-5.8, 1.9, -16.8], [-10.4, 2.1, -21.2], 34], doors: {}, hours: [12] },
+  'tarp-close': { cam: [[-7.6, 0.9, -42.6], [-11.8, -0.7, -47], 34], doors: {}, hours: [12] },
+  'basin-close': { cam: [[21.6, 1.1, -13.6], [18.5, -0.5, -15.4], 34], doors: {}, hours: [12], day: 100 },
+  'road-west-end': { cam: [[46.5, -1.0, 84.3], [70, -2.4, 96.5], 34], doors: {}, hours: [12] },
+  'yard-rain': { stand: [14, -35.6, 0.05, 0.02], doors: {}, hours: [12], weather: 'rain' },
+  'wash-rain': { cam: [[-5.8, 1.9, -16.8], [-10.4, 2.1, -21.2], 34], doors: {}, hours: [12], weather: 'rain' },
+  'yard-snow': { stand: [-5, -37, 0.62, -0.05], doors: {}, hours: [12], day: 105, weather: 'snow' }
 }
+const YARD_SET = Object.keys(VIEWS).filter(k => /^(yard|carport|drive-in|veg|wash|tarp|basin|road-west)/.test(k))
 const THIRD = ['table-view', 'kitchen-door', 'kitchen-n', 'kitchen-kneel', 'kitchen-s', 'counter-close', 'stove-close', 'sink-close', 'sink-near', 'lamp-up',
   'living-door', 'living-w', 'living-s', 'tv-close', 'tv-side', 'entrance-out', 'entrance-in', 'entrance-hall', 'glass-in', 'glass-out',
   'alcove-spring', 'alcove-summer', 'alcove-autumn', 'alcove-winter', 'alcove-close', 'alcove-kneel']
 const TORITSUGI = ['table-view', 'hall-landing', 'hall-n', 'hall-w', 'hall-kneel', 'hall-passage', 'hall-flower', 'hall-phone', 'hall-shikidai', 'hall-getabako']
 const only = opt('only', '')
 const startsWith = (...pre) => ['table-view', ...Object.keys(VIEWS).filter(v => pre.some(p => v.startsWith(p)))]
-const SETS = { third: THIRD, toritsugi: TORITSUGI, furo: startsWith('furo-', 'datsui-', 'bath-', 'benjo-', 'basin-', 'boiler-', 'flue-', 'annex-', 'window-'), nando: startsWith('nando-'), naka: startsWith('naka-'), roka: startsWith('roka-'), sagyoba: startsWith('sagyo-'), higashi: startsWith('en-') }
+const SETS = { third: THIRD, toritsugi: TORITSUGI, furo: startsWith('furo-', 'datsui-', 'bath-', 'benjo-', 'basin-', 'boiler-', 'flue-', 'annex-', 'window-'), nando: startsWith('nando-'), naka: startsWith('naka-'), roka: startsWith('roka-'), sagyoba: startsWith('sagyo-'), higashi: startsWith('en-'), yard: YARD_SET }
 const views = only ? only.split(',') : SETS[opt('set', '')] ?? Object.keys(VIEWS)
 for (const v of views) { if (!VIEWS[v]) { console.error(`no view ${v}: ${Object.keys(VIEWS).join(' ')}`); process.exit(1) } }
 const tag = opt('tag', 'now')

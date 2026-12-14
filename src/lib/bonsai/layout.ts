@@ -384,7 +384,9 @@ export const LINK_BOXES: Array<{ a: AnyZoneId, b: AnyZoneId, box: readonly [numb
   // Step 9 (sagyoba.ts): the workroom's two windows on the yard, and the glazed door to the court, seen through shut.
   { a: 'sagyoba', b: 'yard', box: [5.5, 9.5, 1.0, 3.6, -35.11, -35.01], what: 'the window over the bench' },
   { a: 'sagyoba', b: 'yard', box: [1, 4, 0.6, 3.0, -35.11, -35.01], what: 'the earth floor\'s window' },
-  { a: 'sagyoba', b: 'naka', box: [0.3, 2.9, -1.3, 3.6, -27.55, -27.45], what: 'the glazed door to the court' }
+  { a: 'sagyoba', b: 'naka', box: [0.3, 2.9, -1.3, 3.6, -27.55, -27.45], what: 'the glazed door to the court' },
+  // Step 13: from the road and the drive-in (plan.ts counts them as the approach, `north`), into the yard over the plot wall and the hedge.
+  { a: 'north', b: 'yard', box: [23.65, 23.85, LEVEL.ground, 9, -50.5, -12], what: 'over the plot wall and the hedge from the road, and up the drive-in' }
 ]
 
 // ---------------------------------------------------------------- the roofs

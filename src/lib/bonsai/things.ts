@@ -424,7 +424,23 @@ const en: Record<string, Thing> = {
   nanbuFurin: { name: 'Iron wind bell', native: '南部風鈴', text: 'A small bell of cast iron from Morioka, a paper strip hung from its striker to catch the air. Behind shut glass it hangs still; it moves only when the door to the court is open.' },
   nekoguchi: { name: 'Cat door', native: '猫の出入口', text: 'A square cut low in the shutter box, a flap of board hung over it. The cat comes and goes by it, and sleeps on the stacked shutters out of the rain.' },
   senbei: { name: 'Rice crackers', native: '煎餅', text: 'Crisp crackers of rice, grilled and brushed with soy sauce. Two wait on a small dish beside the tea.' },
-  hanten: { name: 'Padded jacket', native: '半纏', text: 'A short cotton jacket quilted with wadding, worn over everything at home in winter. It was taken off when the sun through the glass grew warm, and left by the cushion.' }
+  hanten: { name: 'Padded jacket', native: '半纏', text: 'A short cotton jacket quilted with wadding, worn over everything at home in winter. It was taken off when the sun through the glass grew warm, and left by the cushion.' },
+  // The yard (step 13).
+  carport: { name: 'Carport', native: 'カーポート', text: 'A roof for the car that the owner put up himself, from scaffold pipe and clamps with corrugated iron over. The zinc goes first round the bolts and at the cut edges, and rust runs down the sheets from there.' },
+  amadoi: { name: 'Plastic gutter', native: '雨樋', text: 'A half-round gutter of grey plastic under the carport\'s low edge, and its pipe down the back post. Plastic came in during the 1970s: cheap and light, and brittle after some years in the sun.' },
+  driveIn: { name: 'Drive-in', native: '乗り入れ', text: 'A ramp of concrete from the road down to the yard, laid when the car came. The truck\'s ruts and the car\'s tracks begin here.' },
+  monohoshi: { name: 'Drying stands', native: '物干し台', text: 'Two posts in round concrete feet, with arms for two poles, set in the sun south of the house. The poles are steel sleeved in green plastic, as in nearly every yard of the time.' },
+  sentakumono: { name: 'The washing', native: '洗濯物', text: 'Hung out by eight on a dry day and taken in by mid-afternoon, or at the first drop of rain. Towels over the pole, shirts on hangers, socks and work gloves on the square pinch hanger.' },
+  hatake: { name: 'Kitchen garden', native: '畑', text: 'A few rows by the yard for the house\'s own table: daikon, negi and hakusai in the cold half of the year, tomatoes, aubergines and beans in the warm. The ridges are hoed up by hand.' },
+  daikon: { name: 'Daikon', native: '大根', text: 'The white radish, sown at the end of summer and pulled through the winter as it is wanted. Its green shoulder stands out of the earth, and the leaves are eaten too.' },
+  negi: { name: 'Negi', native: '葱', text: 'Long onions, earthed up again and again so the stems grow long and white under the soil. The cold makes them sweet.' },
+  hakusai: { name: 'Hakusai', native: '白菜', text: 'Chinese cabbage. Before the hard frosts the outer leaves are drawn up round the head and tied with straw, so the heart stays white through the winter.' },
+  kuwa: { name: 'Hoe', native: '鍬', text: 'A broad steel blade on a wooden handle, for drawing the ridges up and breaking the soil. It lies where the work stopped, across the furrow.' },
+  bluesheet: { name: 'Blue tarp', native: 'ブルーシート', text: 'A woven plastic sheet over a heap of soil, held down against the wind with concrete blocks and an old tyre. The blue fades to grey where the sun reaches it.' },
+  ikegaki: { name: 'Hedge', native: '生垣', text: 'Kanamemochi, a photinia, clipped flat twice a year. Its new growth comes red, so after each clipping the top flushes red again. It keeps the wood and the wind out of the yard.' },
+  jari: { name: 'Gravel', native: '砂利', text: 'Crushed stone laid on the path and under the car, so the ground does not turn to mud. It crunches underfoot.' },
+  enchozu: { name: 'Stone basin by the corridor', native: '縁先手水鉢', text: 'A tall stone basin outside the corridor\'s window, high enough to reach from inside. Before there was running water, hands were washed here after the privy, from the house.' },
+  nanten: { name: 'Nandina', native: '南天', text: 'Planted by the back of nearly every house, because its name sounds like "turning misfortune". Red berries hang on it all winter, and its leaves redden in the cold.' }
 }
 
 const ja: Record<string, Thing> = {
@@ -840,7 +856,22 @@ const ja: Record<string, Thing> = {
   nanbuFurin: { name: '南部風鈴', text: '盛岡の鋳物の小さな風鈴で、舌の下に短冊を下げて風を受けます。ガラス戸が閉まっていれば動かず、中庭への戸が開いた時だけ揺れます。' },
   nekoguchi: { name: '猫の出入口', text: '戸袋の下の方を四角く切り、板の蓋を吊るしたもの。猫はここから出入りし、雨の日は積んだ雨戸の上で眠ります。' },
   senbei: { name: '煎餅', text: '米を焼いて醤油を塗った堅い煎餅。お茶のそばの小皿に二枚あります。' },
-  hanten: { name: '半纏', text: '綿を入れて刺した短い上着で、冬の家の中で一番上に羽織ります。ガラス越しの日が暖かくなって脱ぎ、座布団のそばに置いてあります。' }
+  hanten: { name: '半纏', text: '綿を入れて刺した短い上着で、冬の家の中で一番上に羽織ります。ガラス越しの日が暖かくなって脱ぎ、座布団のそばに置いてあります。' },
+  carport: { name: 'カーポート', text: '主人が自分で単管パイプとクランプで組み、波トタンを張った車の屋根。亜鉛はボルトの周りと切り口から先に傷み、そこから錆が板を伝って流れます。' },
+  amadoi: { name: '雨樋', text: 'カーポートの低い側に吊った灰色の塩ビの半丸樋と、奥の柱を下りる竪樋。塩ビは1970年代に広まりました。安くて軽いけれど、日に当たって何年かすると脆くなります。' },
+  driveIn: { name: '乗り入れ', text: '道路から裏庭へ下りるコンクリートの坂。車を買ったときに打ちました。軽トラの轍と車のタイヤの跡はここから始まります。' },
+  monohoshi: { name: '物干し台', text: '丸いコンクリートの台に立てた二本の柱。腕に竿を二本かけます。家の南の日なたに置き、竿は鋼管を緑の塩ビで包んだ、当時どこの家にもあったものです。' },
+  sentakumono: { name: '洗濯物', text: '晴れた日は八時までに干し、昼過ぎには取り込みます。雨がひと粒落ちればすぐに。タオルは竿に掛け、シャツはハンガーに、靴下と軍手は角ハンガーの洗濯ばさみに。' },
+  hatake: { name: '畑', text: '家で食べる分を作る、庭の脇の数畝。寒い半年は大根と葱と白菜、暖かい半年はトマトと茄子と豆。畝は鍬で手で上げます。' },
+  daikon: { name: '大根', text: '夏の終わりに蒔き、冬のあいだ要るだけ抜く白い根。青い首が土から出ています。葉も食べます。' },
+  negi: { name: '葱', text: '長ねぎ。何度も土を寄せて、土の中の白いところを長く育てます。寒さに当たると甘くなります。' },
+  hakusai: { name: '白菜', text: '霜が強くなる前に外の葉を持ち上げて藁で縛り、冬のあいだ中の白いところを守ります。' },
+  kuwa: { name: '鍬', text: '木の柄に幅の広い鋼の刃。畝を上げ、土を砕きます。仕事の手を止めたところに、畝間を横切って置いたままです。' },
+  bluesheet: { name: 'ブルーシート', text: '土の山にかけた編んだ合成樹脂のシート。風に飛ばされないようブロックと古タイヤで押さえます。日の当たる所から青が灰色に褪せます。' },
+  ikegaki: { name: '生垣', text: 'カナメモチを年に二度、平らに刈り込んだもの。新芽が赤いので、刈るたびに上がまた赤くなります。林と風を庭に入れません。' },
+  jari: { name: '砂利', text: '道と車の下に敷いた砕石。地面がぬかるみません。踏むとざくざく鳴ります。' },
+  enchozu: { name: '縁先手水鉢', text: '廊下の窓の外に据えた背の高い石の手水鉢。中から手が届く高さです。水道のなかった頃、用を足したあとに家の中からここで手を洗いました。' },
+  nanten: { name: '南天', text: '「難を転ずる」に通じるので、たいていの家の裏に植えられました。冬じゅう赤い実が下がり、寒さで葉も赤くなります。' }
 }
 
 const zh: Record<string, Thing> = {
@@ -1256,7 +1287,22 @@ const zh: Record<string, Thing> = {
   nanbuFurin: { name: '铁风铃', native: '南部風鈴', text: '盛冈出产的小铸铁风铃,铃舌下挂一张纸条迎风。玻璃门关着时它一动不动,只有通往中庭的门开着时才摇。' },
   nekoguchi: { name: '猫洞', native: '猫の出入口', text: '在雨户箱下部切出的方洞,挂着一块木板当帘子。猫从这里进出,下雨时就睡在叠起的雨户上。' },
   senbei: { name: '煎饼', native: '煎餅', text: '把米饼烤脆、刷上酱油的硬煎饼。茶旁的小碟里放着两片。' },
-  hanten: { name: '棉袄', native: '半纏', text: '絮了棉花、绗过线的短上衣,冬天在家里罩在最外面。玻璃透进的太阳晒暖了,便脱下来放在坐垫旁。' }
+  hanten: { name: '棉袄', native: '半纏', text: '絮了棉花、绗过线的短上衣,冬天在家里罩在最外面。玻璃透进的太阳晒暖了,便脱下来放在坐垫旁。' },
+  carport: { name: '车棚', native: 'カーポート', text: '主人自己用脚手架钢管和扣件搭起、上面铺了波纹铁皮的车棚。镀锌层先从螺栓周围和切口处坏掉,锈水再顺着铁皮往下流。' },
+  amadoi: { name: '塑料檐沟', native: '雨樋', text: '挂在车棚低侧的灰色半圆塑料檐沟,和沿后柱下来的落水管。塑料是1970年代普及的:便宜又轻,晒上几年就变脆。' },
+  driveIn: { name: '车道坡', native: '乗り入れ', text: '从公路下到后院的混凝土坡道,是买车时浇的。小卡车的车辙和轿车的轮迹都从这里开始。' },
+  monohoshi: { name: '晾衣架', native: '物干し台', text: '两根立在圆形混凝土底座上的柱子,横臂上搭两根竿子,放在屋南的太阳底下。竿子是包了绿色塑料的钢管,当年几乎家家都有。' },
+  sentakumono: { name: '晾的衣服', native: '洗濯物', text: '晴天八点前晾出去,午后收回来,一落雨点就马上收。毛巾搭在竿上,衬衫挂在衣架上,袜子和劳保手套夹在方形夹子架上。' },
+  hatake: { name: '菜地', native: '畑', text: '院子边上的几垄地,种自家吃的菜:冷的半年种萝卜、大葱和白菜,暖的半年种番茄、茄子和豆子。垄是用锄头手工培起来的。' },
+  daikon: { name: '白萝卜', native: '大根', text: '夏末播种,整个冬天要吃时就拔一根。青色的萝卜头露在土外,叶子也能吃。' },
+  negi: { name: '大葱', native: '葱', text: '一次又一次地培土,让埋在土里的葱白长得又长又白。经了霜冻就变甜。' },
+  hakusai: { name: '白菜', native: '白菜', text: '大霜之前把外层的叶子拢起来,用稻草捆住菜头,冬天里菜心就一直是白的。' },
+  kuwa: { name: '锄头', native: '鍬', text: '木柄上装着宽钢刃,用来培垄、碎土。活儿停在哪里,它就横搁在哪条垄沟上。' },
+  bluesheet: { name: '蓝色苫布', native: 'ブルーシート', text: '盖在一堆土上的编织塑料布,用水泥砖和一只旧轮胎压着防风。晒得到太阳的地方,蓝色褪成了灰色。' },
+  ikegaki: { name: '绿篱', native: '生垣', text: '红叶石楠,一年剪平两次。新芽是红的,所以每剪一次,篱顶又红一回。它把树林和风挡在院子外面。' },
+  jari: { name: '碎石', native: '砂利', text: '铺在小路上和车底下的碎石,地面就不会变成泥。踩上去沙沙作响。' },
+  enchozu: { name: '廊外洗手钵', native: '縁先手水鉢', text: '放在走廊窗外的高石钵,从屋里伸手就够得着。没有自来水的年代,上完厕所就在屋里从这里洗手。' },
+  nanten: { name: '南天竹', native: '南天', text: '几乎每户人家的屋后都种,因为它的名字听起来像“转难”。整个冬天挂着红果,天冷时叶子也变红。' }
 }
 
 export const THINGS: Record<Lang, Record<string, Thing>> = { en, ja, zh }
@@ -1312,6 +1358,9 @@ export const READINGS: Record<string, string> = {
   jouro: 'ぶりきのじょうろ', sagyodai: 'さぎょうだい', akadamaBaketsu: 'あかだまつちのばけつ', furui: 'ふるい', kanreisha: 'かんれいしゃ',
   rokaMado: 'こしだかまど', nejiJo: 'ねじしまりじょう', zashikiBoki: 'ざしきぼうき', chiritori: 'ちりとり', shokaBaketsu: 'しょうかようばけつ', zokin: 'ぞうきん', rokaDento: 'ろうかのでんとう', suicchi: 'すいっち',
   koshiita: 'こしいた', oriShinbun: 'たたんだしんぶん', enLamp: 'えんがわのあかり', nanbuFurin: 'なんぶふうりん', sandaru: 'つっかけ', nekoguchi: 'ねこのでいりぐち', senbei: 'せんべい', hanten: 'はんてん',
+  carport: 'かーぽーと', amadoi: 'あまどい', driveIn: 'のりいれ', monohoshi: 'ものほしだい', sentakumono: 'せんたくもの',
+  hatake: 'はたけ', daikon: 'だいこん', negi: 'ねぎ', hakusai: 'はくさい', kuwa: 'くわ', bluesheet: 'ぶるーしーと', ikegaki: 'いけがき',
+  jari: 'じゃり', enchozu: 'えんさきちょうずばち', nanten: 'なんてん',
   'species:pine': 'くろまつ', 'species:maple': 'もみじ', 'species:juniper': 'しんぱく', 'species:sakura': 'さくら', 'species:elm': 'にれ',
   'species:willow': 'やなぎ', 'species:ginkgo': 'いちょう', 'species:azalea': 'さつき', 'species:wisteria': 'ふじ', 'species:cedar': 'すぎ',
   'species:ficus': 'がじゅまる',

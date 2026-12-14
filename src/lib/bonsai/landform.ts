@@ -23,6 +23,7 @@
 // can all ask how high the ground is at a point without touching the scene.
 
 import { clamp, lerp, smooth, fbm3, noise3 } from './rng'
+import { YARD_Z0 } from './layout'
 
 /** Ground level round the house, as in the garden. */
 export const SHELF = -1.35
@@ -44,10 +45,28 @@ export const GATE = { x: PLOT.x1, z: -2.6 }
 export const LAND = { x0: -90, x1: 82, z0: -80, z1: 96, base: -14 }
 
 /**
- * The open ground east of the house, kept level at the shelf for the yard a
- * later piece lays out there (from the plot's east wall to the wood).
+ * The open ground east of the house, kept level at the shelf for the yard
+ * (yard.ts): from the plot's old east wall to the hedge at z -50, cut a
+ * little into the foot of the hill there (layout.ts YARD_Z0).
  */
-export const YARD = { x0: PLOT.x0, x1: PLOT.x1, z0: -44, z1: PLOT.z0 }
+export const YARD = { x0: PLOT.x0, x1: PLOT.x1, z0: YARD_Z0, z1: PLOT.z0 }
+/**
+ * Where the yard stood level before it was cut back to the hedge: the land's
+ * weeds are drawn by it (land.ts), so that cutting the yard did not re-roll them.
+ */
+export const YARD_DRAWN_Z0 = -44
+
+/**
+ * The drive-in (layout.ts PLOT_WALL.driveIn): a ramp of concrete from the
+ * road's gutter down to the yard, between the plot wall's end post (z -38)
+ * and the hedge (z -48), its mouth splayed at the road so a car can turn in.
+ * `foot` is where it meets the yard's level; at the road it meets the
+ * gutter's outer edge (`GUTTER_OUT` past the kerb), level with the road.
+ * Beside it the ground is graded to it over `side`.
+ */
+export const DRIVE_IN = { foot: 24.4, z0: -48, z1: -38, mouth: [-49.4, -33.2] as const, side: 1.4 }
+/** The gutter's outer edge, past the kerb (road.ts: the U's walls and its channel). */
+export const GUTTER_OUT = 1.05
 
 const SEED = 4177
 
@@ -305,6 +324,33 @@ function northGround (x: number, z: number, d: number, yR: number, s: number): n
   return yR + H + 0.42 * t - 0.0012 * t * t + 2.2 * fbm3(x / 24, 5.1, z / 24, 3, SEED + 5) * smooth(1, 10, t)
 }
 
+/**
+ * The drive-in at a point: `t` how far up it from the yard (0) to the gutter
+ * (1), `y` its surface there, `k` how much it holds the ground (1 on it,
+ * falling to 0 over `DRIVE_IN.side` beside it), `e` how far outside its
+ * sides (0 on it). Null well away from it. `rd` is the road's `nearest`.
+ */
+export function driveInAt (x: number, z: number, rd = nearest(ROAD, x, z)): { t: number, y: number, k: number, e: number } | null {
+  const D = DRIVE_IN
+  if (x < D.foot - 0.5 || x > 40 || z < D.mouth[0] - D.side - 1 || z > D.mouth[1] + D.side + 1 || rd.side < 0) { return null }
+  const d = rd.d - halfAt(rd)
+  // Across x to the gutter's outer edge, square to the road there.
+  const a = along(ROAD, rd.s)
+  const across = Math.max(0.3, Math.abs(a.dz))
+  const xr = x + (d - GUTTER_OUT) / across
+  const t = clamp((x - D.foot) / Math.max(1, xr - D.foot))
+  const yR = roadY(rd.s)
+  // Even along most of it, easing at both ends so a car's nose and tail clear the changes of slope.
+  const s = 0.5 * t + 0.5 * t * t * (3 - 2 * t)
+  const y = lerp(SHELF, yR, s)
+  // Its sides splay toward the road.
+  const w = t * t
+  const lo = lerp(D.z0, D.mouth[0], w); const hi = lerp(D.z1, D.mouth[1], w)
+  const e = Math.max(lo - z, z - hi, 0)
+  const k = 1 - smooth(0, D.side, e)
+  return k > 0 || e < D.side + 1 ? { t, y, k, e } : null
+}
+
 /** How high the ground is at a point. */
 export function heightAt (x: number, z: number): number {
   const rd = nearest(ROAD, x, z)
@@ -316,7 +362,10 @@ export function heightAt (x: number, z: number): number {
   // The shoulder on the house side: the gutter level with the road, then the verge
   // down or up to the ground; where the cut is deep, a steep bank.
   const g = lerp(yR, h, smooth(1.0, 3.2, d))
-  return h > yR + 1 ? Math.min(h, yR + 0.9 * Math.max(0, d - 1.0)) : g
+  const ground = h > yR + 1 ? Math.min(h, yR + 0.9 * Math.max(0, d - 1.0)) : g
+  // The drive-in, graded from the gutter down to the yard; the bank beside it eased onto it.
+  const di = d > GUTTER_OUT - 0.05 ? driveInAt(x, z, rd) : null
+  return di && di.k > 0 ? lerp(ground, di.y, di.k) : ground
 }
 
 /** Whether a point lies on the road's surface (kerb to kerb). */

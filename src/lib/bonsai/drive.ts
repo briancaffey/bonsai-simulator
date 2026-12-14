@@ -37,6 +37,7 @@ import { PARKED, type Vehicles } from './vehicles'
 import { outdoorAt, overhang, groundY, NURSERY, ROAD_OPEN } from './plan'
 import { nearest, along, ROAD, LAND, YARD } from './landform'
 import { roadPosts } from './road'
+import { CARPORT_POSTS } from './yardPlan'
 import { CAR_BOXES, CAR_SIZES } from './precip'
 import { CAR_LAMP } from './carLamp'
 import { inFootprint, COURT, PLOT_WALL } from './layout'
@@ -171,7 +172,7 @@ export class Drive {
   private reverseHold = 0
   private board: Boarding | null = null
   private cars: Record<CarId, Car>
-  private posts = roadPosts()
+  private posts = [...roadPosts(), ...CARPORT_POSTS]
   private host: DriveHost
   private lamp: SpotLight
   private lampAim = new Object3D()
@@ -365,7 +366,7 @@ export class Drive {
     // though the land has not been cut level there yet (layout.ts YARD_Z0, PLOT_WALL.driveIn; step 13).
     // The drive-in's mouth is splayed past the wall's end, so a car turning in from the road has room on the bank.
     const [d0, d1] = PLOT_WALL.driveIn.span
-    const o = outdoorAt(x, z) ?? ((z > -47 && z < YARD.z0 + 2 && x > YARD.x0 + 1 && x < 34) || (z > d0 && z < d1 + 5 && x > PLOT_WALL.driveIn.line + 0.5 && x < 34) ? 'yard' : null)
+    const o = outdoorAt(x, z) ?? ((z > YARD.z0 + 1.2 && z < -38 && x > YARD.x0 + 1 && x < 34) || (z > d0 && z < d1 + 5 && x > PLOT_WALL.driveIn.line + 0.5 && x < 34) ? 'yard' : null)
     if (!o) { return null }
     // Not into the house and its lean-tos, nor the court (layout.ts FOOTPRINT, COURT), nor over the plot wall's run along the north to the drive-in.
     if (inFootprint(x, z, 0.3)) { return null }

@@ -230,9 +230,14 @@ Landed, first round (`car.ts`, `keiTruck.ts`, `vehicleParts.ts`,
 `vehicles.ts`, `plates.ts`): a dark blue Crown S120 hardtop and a white
 Suzuki Carry ST30, built in code (no model file), parked east of the
 house, with the `Vehicle` interface driving needs (lamps, steering,
-wheels, doors, the driver's eye; `debug.vehicles()`). In a second round:
-a hole in the truck's roof, the Crown's roof reading tan, the boxy
-silhouette and wheels at mid distance, the ground under both, glass.
+wheels, doors, the driver's eye; `debug.vehicles()`). Two more rounds
+closed the truck's roof, made the paint read dark blue, gave the Crown a
+hardtop's roof, pillars and rear screen, and set both on worn ground.
+Left: glass is a pale panel from the side at a distance and shows the
+grey seats from behind; the Crown's front half goes black in the rear
+three-quarter view; lit tail lamps are flat pink; the truck's cab is
+plain. The far level bakes its ground patch into the body: drop it when
+driving starts.
 The aerial is inside the budget (307) after the land's third round.
 
 ### 11. Bonsai everywhere they belong

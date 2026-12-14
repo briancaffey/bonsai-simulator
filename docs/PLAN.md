@@ -247,6 +247,17 @@ alcove, on the workroom bench, on stands in the yard, a row of young stock
 in training pots. Each a real tree from the generator, cheap at a
 distance (levels of detail), full when approached.
 
+Landed (`collection.ts`, `stands.ts`, `treeLod.ts`): 32 trees round the
+house (benches, a stepped stand of shohin, a pine on a monkey pole, a
+willow by the pond, a tree being repotted, a nursery row in the yard at
+x -6.3..1.5, z -10.7..-13.2), merged and cheap from afar, full within
+about 3 m, each able to be carried in and kept (saved format v5). Left:
+the cheap level is toy-like beside a full tree (plain pots, flat soil);
+the moss ball and the root ball are lumps; the pole pine stands under
+the maple; the cascade barely falls; the alcove is as it was; no tree
+has been re-seeded for looks; the entrance juniper and the south
+veranda's crab apple have not been looked at.
+
 ### 12. Things
 
 Every small object redone, a family per agent: kitchen, entrance, living

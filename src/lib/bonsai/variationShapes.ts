@@ -291,7 +291,8 @@ export interface PlankOpts extends EasedOpts {
  * edges eased more than the bottom ones (hands and feet), cut down the
  * middle and three times across so it can cup, bow and twist (baked here,
  * or per instance by the weather chunk's 'board' shape, which needs those
- * cuts). Underside left off unless asked. Cost: mid 80, near 160, far 10.
+ * cuts). Underside left off unless asked. Cost with the default cuts: far 10,
+ * mid 52, near 96; with one cut each way the same.
  */
 export function plank (len: number, w: number, t: number, o: PlankOpts = {}): BufferGeometry {
   const geo = easedBox(w, t, len, {
@@ -329,7 +330,7 @@ export interface PostOpts extends EasedOpts {
  * little out of true), not quite straight (a slow bow and a twist, as a
  * sawn log releases its stresses), a little narrower at the top, corners
  * worn round at hand height and the foot damp. Lean is placement's work
- * (variation.ts `lean`). Cost: mid 76 with four rings, near 196, far 12.
+ * (variation.ts `lean`). Cost with the default rings: far 12, mid 92, near 228.
  */
 export function post (h: number, w: number, d: number, seed: number, o: PostOpts = {}): BufferGeometry {
   const lod = o.lod ?? 'mid'
@@ -397,7 +398,7 @@ export interface PoleOpts {
  * UVs in units: u round the circumference, v along. Weather: damp at the
  * foot, wear on the bumps. Cost: 2 · radial · segments plus caps (radial − 2
  * each); each node adds three rings (none at far): a 1.1 m cane with 6
- * sides and three nodes is 128 at mid, 48 at far (4 sides).
+ * sides, four rings and three nodes is 144 at mid or near, 48 at far.
  */
 export function pole (len: number, o: PoleOpts): BufferGeometry {
   const lod = o.lod ?? 'mid'
@@ -520,7 +521,7 @@ export function cord (pts: Vector3[], r: number, sides = 5, closed = false): Buf
  * The tie where an upright cane crosses a rail: black palm rope lashed in an
  * X, two loops round both. The cane runs along y, the rail along x, the
  * crossing at the origin with the cane at +z (`gap` apart, centre to centre).
- * Cost: far 12 (a box), otherwise 2 · 2 · sides · 8 = 96 at five sides.
+ * Cost: far 12 (a box), otherwise 2 · 2 · sides · 8 = 96 at the default three sides.
  */
 export function lashing (caneR: number, railR: number, gap: number, lod: Lod = 'mid', sides = 3): BufferGeometry {
   if (lod === 'far') { return easedBox(caneR * 2.4, caneR * 2.4, gap + caneR + railR, { lod: 'far', wear: 0 }) }

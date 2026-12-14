@@ -700,11 +700,15 @@ const washing: Exhibit = {
     const { span, h } = WASH
     const pieces: Piece[] = []
     const lp: [number, number] = [0, 0]
+    // Each post carries an arm across its top; the pole lies on the arms beside the posts.
+    const tops: Vector3[] = []
     ;[-1, 1].forEach((s, i) => {
       lean(lp, 140, i, 0.015, 1)
-      pieces.push({ geo: post(h + 0.2, 0.2, 0.2, 141 + i, { lod, wear: 0.6, rings: 3 }), m: compose(varyN(142, i, 0.02), 0, s * span / 2, varyN(143, i, 0.05), 1, 1, 1, lp[0], lp[1]) })
-      // The crook the pole rests in: a short arm nailed across the top.
-      pieces.push({ geo: easedBox(0.6, 0.07, 0.08, { lod, seed: 144 + i, r: 0.008, wear: 0.6 }), m: compose(lp[1] * (h + 0.2) + 0.12, h + 0.05 + varyN(145, i, 0.02), s * span / 2 - lp[0] * (h + 0.2), varyN(146, i, 0.08), 1, 1, 1, 0, varyN(147, i, 0.02)) })
+      pieces.push({ geo: post(h, 0.2, 0.2, 141 + i, { lod, wear: 0.6, rings: 3 }), m: compose(varyN(142, i, 0.02), 0, s * span / 2, varyN(143, i, 0.05), 1, 1, 1, lp[0], lp[1]) })
+      // Where the top of a leaning post ends up (YXZ: the lean about z moves it along -x, about x along +z).
+      const top = new Vector3(-Math.sin(lp[1]) * h, h, s * span / 2 + Math.sin(lp[0]) * h)
+      tops.push(top)
+      pieces.push({ geo: easedBox(0.6, 0.07, 0.09, { lod, seed: 144 + i, r: 0.008, wear: 0.6 }), m: compose(top.x + 0.1, h + 0.025 + varyN(145, i, 0.004), top.z, varyN(146, i, 0.05), 1, 1, 1, 0, varyN(147, i, 0.015)) })
     })
     k.mesh(mergePieces(pieces), k.mat(C.post, 0.85, vert(W.wood)), g)
     // The pole: madake, nodes every 30 cm or so, bowed under its own weight (span / 250).
@@ -713,11 +717,15 @@ const washing: Exhibit = {
     for (let t = 0.04; t < 1; t += (0.3 * M / plen) * (0.85 + 0.3 * unit(148, nodes.length))) { nodes.push(t) }
     const pg = pole(plen, { r0: 0.065, r1: 0.055, nodes, caps: true, alongZ: true, lod, radial: lod === 'near' ? 12 : 6, rings: lod === 'far' ? 2 : 6, crook: 0.003, seed: 149 })
     deform(pg, p => { p.y -= bow(p.z / plen + 0.5, span / 250) })
-    k.mesh(pg, k.mat(C.cane, 0.55, vert(W.cane)), g, 0.12, h + 0.12, 0.05)
-    // The line: a catenary, 3 % of its span, the twist of the rope in its shading.
+    k.mesh(pg, k.mat(C.cane, 0.55, vert(W.cane)), g, 0.25, h + 0.06 + 0.06, 0.05)
+    // The line: tied round the posts a hand below the arms, hanging 3 % of its span, the lay of the rope in its shading.
     const n = lod === 'far' ? 8 : lod === 'near' ? 40 : 24; const rad = lod === 'far' ? 3 : lod === 'near' ? 6 : 4
+    const a0 = (tops[0] as Vector3).clone().setY(h - 0.25).add(new Vector3(0.11, 0, 0.0)); const a1 = (tops[1] as Vector3).clone().setY(h - 0.22).add(new Vector3(0.11, 0, 0.0))
     const pts: Vector3[] = []
-    for (let i = 0; i <= n; i++) { const t = i / n; pts.push(new Vector3(0.3 + 0.02 * noise1(t * 4, 150), h - 0.2 - sag(t, span * 0.03), -span / 2 + 0.1 + t * (span - 0.2))) }
+    for (let i = 0; i <= n; i++) {
+      const t = i / n
+      pts.push(new Vector3().lerpVectors(a0, a1, t).add(new Vector3(0.015 * noise1(t * 4, 150), -sag(t, span * 0.03), 0)))
+    }
     k.mesh(cord(pts, 0.009, rad), k.mat(C.line, 0.85, vert({ dirt: 0.3, moss: 0, wear: 0, bleach: 0.3 })), g)
     return g
   }

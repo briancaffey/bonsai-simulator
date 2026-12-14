@@ -259,7 +259,7 @@ vec4 weatherMask () {
   float where = damp * (0.6 + 0.5 * up + 0.4 * north - 0.3 * south);
   float moss = smoothstep(0.28, 0.62, where + 0.4 * (big - 0.5) + 0.18 * (fine - 0.5));
   // Wear: on what sticks out, more where the geometry says.
-  float wear = vWeather.z * (0.75 + 0.5 * fine);
+  float wear = vWeather.z * (0.85 + 0.3 * fine);
   // Bleach: the top and the south face, out in the open.
   float bleach = exposure * clamp(0.85 * up + 0.5 * south - 0.1 * north, 0.0, 1.0) * (0.75 + 0.25 * big);
   return vec4(dirt * wAmount.x, moss * wAmount.y, clamp(wear, 0.0, 1.0) * wAmount.z, bleach * wAmount.w);

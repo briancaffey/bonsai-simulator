@@ -49,6 +49,11 @@ const VIEWS = {
   'forest-edge': [[-18, 1.6, -4], [-40, 6, -14], 30, summer],
   'forest-in': [[-30, 4, 30], [-60, 8, 50], 35, summer],
   'paddy': [[24, 3, 30], [0, -4, 50], 30, summer],
+  'paddy-stream': [[-10, 2, 76], [5, -3, 45], 34, spring],
+  'paddy-autumn': [[24, 3, 30], [0, -4, 50], 30, autumn],
+  'paddy-near': [[21, 0.8, 39.9], [5, -2.6, 45], 34, summer],
+  'paddy-far': [[29, 2.5, 70], [-25, -5, 40], 30, summer],
+  'air-low': [[-95, 42, -70], H, 30, summer],
   spring: [[-120, 70, 70], H, 30, spring],
   summer: [[-120, 70, 70], H, 30, summer],
   autumn: [[-120, 70, 70], H, 30, autumn],
@@ -70,6 +75,33 @@ const renderer = await rendererOf(page)
 if (isSoftware(renderer)) { console.error(`software rendering (${renderer}); not looking`); await browser.close(); process.exit(1) }
 await page.waitForFunction(() => !!window.__bonsai?.debug.land(), null, { timeout: 120_000 })
 await page.waitForTimeout(3000)
+// Views of single trees, found in the forest: the nearest of a kind to the road by the gate, seen from 12 units (5 m) off, from the road's side.
+const TREES = { 'tree-konara': [2, summer], 'tree-kaede': [3, summer], 'tree-sugi': [0, summer], 'tree-sakura': [4, spring], 'tree-winter': [2, winter], 'tree-hinoki': [1, summer] }
+for (const [name, [kind, world]] of Object.entries(TREES)) {
+  const v = await page.evaluate(({ kind }) => {
+    const land = window.__bonsai.debug.land()
+    let batch = null
+    land.group.traverse(o => { if (o.name === 'forestBatch') { batch = o } })
+    if (!batch) { return null }
+    const m = batch.matrixWorld.clone(); const c = { x: 0, y: 0, z: 0, w: 0, fromArray (a, o) { this.x = a[o]; this.y = a[o + 1]; this.z = a[o + 2]; this.w = a[o + 3]; return this }, copy (v) { this.x = v.x; this.y = v.y; this.z = v.z; this.w = v.w; return this } }
+    let best = null
+    for (let i = 0; i < batch._instanceInfo.length; i++) {
+      try { batch.getColorAt(i, c) } catch { continue }
+      if (Math.floor(c.w) !== kind) { continue }
+      batch.getMatrixAt(i, m)
+      const e = m.elements; const x = e[12]; const y = e[13]; const z = e[14]; const h = Math.hypot(e[4], e[5], e[6])
+      const d = Math.hypot(x - 36, z - 0)
+      if (d < 14) { continue }
+      if (!best || d < best.d) { best = { d, x, y, z, h } }
+    }
+    if (!best) { return null }
+    // Stand toward the road from the tree.
+    const dx = 33 - best.x; const dz = 0 - best.z; const L = Math.hypot(dx, dz) || 1
+    const ex = best.x + dx / L * 12; const ez = best.z + dz / L * 12
+    return [[ex, Math.max(land.heightAt(ex, ez), best.y) + 4, ez], [best.x, best.y + best.h * 0.45, best.z], 30]
+  }, { kind })
+  if (v) { VIEWS[name] = [v[0], v[1], v[2], world] }
+}
 const names = only.length ? only : Object.keys(VIEWS)
 for (const name of names) {
   const v = VIEWS[name]

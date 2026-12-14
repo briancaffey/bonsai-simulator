@@ -20,6 +20,30 @@ type Hook = {
 
 const pieces = (page: Page) => page.evaluate(() => (window as unknown as { __bonsai: Hook }).__bonsai.debug.pieces())
 
+// What is this? The card's small view of the thing: `debug.look()` draws it and reads it back, `debug.lookLive()` counts its renderers.
+type Look = { ready: boolean, centre: number[], corner: number[], print: number, calls: number, round: number, up: number }
+type Asking = {
+  debug: {
+    look(): Look | null, lookLive(): number, find(key: string): { x: number, y: number } | null
+    stand(x: number, z: number, yaw: number, pitch?: number, kneel?: boolean): void
+  }
+}
+const look = async (page: Page): Promise<Look> => {
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __bonsai: Asking }).__bonsai.debug.look()?.ready ?? false), { timeout: 20_000 }).toBe(true)
+  return await page.evaluate(() => (window as unknown as { __bonsai: Asking }).__bonsai.debug.look()) as Look
+}
+/** The open card has a name, words, and a picture of the thing: its middle is not the bare ground. */
+async function card (page: Page) {
+  const about = page.getByTestId('bonsai-about')
+  await expect(about.locator('h3')).not.toBeEmpty()
+  await expect(about.locator('.about__text')).not.toBeEmpty()
+  await expect(page.getByTestId('bonsai-about-view')).toBeVisible()
+  const l = await look(page)
+  const far = Math.abs((l.centre[0] ?? 0) - (l.corner[0] ?? 0)) + Math.abs((l.centre[1] ?? 0) - (l.corner[1] ?? 0)) + Math.abs((l.centre[2] ?? 0) - (l.corner[2] ?? 0))
+  expect(far).toBeGreaterThan(12)
+  expect(await page.evaluate(() => (window as unknown as { __bonsai: Asking }).__bonsai.debug.lookLive())).toBe(1)
+}
+
 test('the simulator fills the page and nothing scrolls', async ({ page }) => {
   await page.goto('./')
   const widget = page.getByTestId('bonsai')
@@ -211,16 +235,34 @@ test('bonsai simulator starts, prunes, grows a tree, changes tools and language,
     await expect(bare).not.toHaveClass(/dock__b--on/)
   })
 
-  await test.step('asking about a thing opens its card', async () => {
+  await test.step('asking about a thing opens its card, which shows the thing and turns it', async () => {
     await page.getByTestId('bonsai-ask').click()
     const box = await widget.boundingBox()
     if (!box) { throw new Error('no widget') }
     // The middle of the picture is always something: a tree, its pot, the table or the wall.
     await page.mouse.click(box.x + box.width / 2, box.y + box.height * 0.55)
     await expect(page.getByTestId('bonsai-about')).toBeVisible({ timeout: 10_000 })
-    await expect(page.getByTestId('bonsai-about').locator('h3')).not.toBeEmpty()
+    await card(page)
+    // Held still (the reset stops it turning by itself), the view stays where it is; dragged, it turns, and the picture changes.
+    // (A tree's leaves may still stir on their own, so stillness is the view's, not every pixel's.)
+    await page.getByTestId('bonsai-about-reset').click()
+    const still = await look(page)
+    await page.waitForTimeout(300)
+    expect((await look(page)).round).toBe(still.round)
+    const view = await page.getByTestId('bonsai-about-view').boundingBox()
+    if (!view) { throw new Error('no view') }
+    await page.mouse.move(view.x + view.width * 0.5, view.y + view.height * 0.5)
+    await page.mouse.down()
+    await page.mouse.move(view.x + view.width * 0.75, view.y + view.height * 0.45, { steps: 8 })
+    await page.mouse.up()
+    await expect.poll(async () => Math.abs((await look(page)).round - still.round)).toBeGreaterThan(100)
+    expect((await look(page)).print).not.toBe(still.print)
+    // The drag was the view's: the card is still open.
+    await expect(page.getByTestId('bonsai-about')).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(page.getByTestId('bonsai-about')).toBeHidden()
+    // Closed, its renderer is let go.
+    expect(await page.evaluate(() => (window as unknown as { __bonsai: Asking }).__bonsai.debug.lookLive())).toBe(0)
   })
 
   await test.step('walking about on foot', async () => {
@@ -669,6 +711,55 @@ test('I, J, K and L turn the head at an even rate, beside W, A, S and D', async 
     const to = await eye()
     expect(Math.hypot(to.x - at.x, to.z - at.z)).toBeGreaterThan(0.8)
     expect(deg((await head()).yaw - from.yaw)).toBeGreaterThan(30)
+  })
+  expect(errors).toEqual([])
+})
+
+// What is this? on foot: a right-click (as at the table) on the scroll in the
+// bonsai room, and on the snow-viewing lantern in the pond garden. Each card
+// shows the thing; each way of closing it lets its renderer go.
+test('what is this? on foot in the bonsai room and in the pond garden', async ({ page }) => {
+  test.skip(!!process.env.CI, 'needs a real graphics card')
+  test.setTimeout(150_000)
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.goto('./?notour')
+  const webgl = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl2'))
+  test.skip(!webgl, 'no WebGL here')
+  await expect(page.getByTestId('bonsai-water')).toBeVisible({ timeout: 90_000 })
+  const stand = (x: number, z: number, yaw: number, pitch: number) =>
+    page.evaluate(([x, z, yaw, pitch]) => (window as unknown as { __bonsai: Asking }).__bonsai.debug.stand(x, z, yaw, pitch), [x, z, yaw, pitch] as const)
+  const find = async (key: string) => {
+    await expect.poll(() => page.evaluate(k => (window as unknown as { __bonsai: Asking }).__bonsai.debug.find(k), key), { timeout: 30_000 }).not.toBeNull()
+    return await page.evaluate(k => (window as unknown as { __bonsai: Asking }).__bonsai.debug.find(k), key) as { x: number, y: number }
+  }
+  const live = () => page.evaluate(() => (window as unknown as { __bonsai: Asking }).__bonsai.debug.lookLive())
+
+  await test.step('on foot in the bonsai room, a right-click on the scroll', async () => {
+    await stand(-1.5, 1.5, 0.15, 0.05)
+    const at = await find('scroll')
+    await page.mouse.click(at.x, at.y, { button: 'right' })
+    await expect(page.getByTestId('bonsai-about')).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByTestId('bonsai-about').locator('h3')).toHaveText('Hanging scroll')
+    await expect(page.getByTestId('bonsai-about-reading')).toContainText('かけじく')
+    await card(page)
+    await page.getByTestId('bonsai-about-close').click()
+    await expect(page.getByTestId('bonsai-about')).toBeHidden()
+    expect(await live()).toBe(0)
+  })
+
+  await test.step('in the pond garden, a right-click on the lantern', async () => {
+    await page.evaluate(() => (window as unknown as { __bonsai: { debug: { sky(o: object): void } } }).__bonsai.debug.sky({ hour: 11, weather: 'clear' }))
+    await stand(2.5, 6.3, Math.PI, -0.38)
+    const at = await find('yukimi')
+    await page.mouse.click(at.x, at.y, { button: 'right' })
+    await expect(page.getByTestId('bonsai-about')).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByTestId('bonsai-about').locator('h3')).toHaveText('Snow-viewing lantern')
+    await card(page)
+    // A click outside the card closes it.
+    await page.mouse.click(4, 4)
+    await expect(page.getByTestId('bonsai-about')).toBeHidden()
+    expect(await live()).toBe(0)
   })
   expect(errors).toEqual([])
 })

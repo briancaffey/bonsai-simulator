@@ -257,6 +257,7 @@ export function buildPot (style: Style, conifer: boolean, seed: number): PotSet 
     const f = new Mesh(footGeo, potMat)
     f.position.set(ox * (hx - footIn - 0.05), standH + 0.002, oz * (hz - footIn - 0.05))
     f.rotation.y = -a
+    f.userData.info = 'pot'
     turn.add(f)
   }
   // A drum pot has a row of studs under the lip.

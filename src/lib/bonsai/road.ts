@@ -30,7 +30,7 @@
 
 import {
   Group, Mesh, BufferGeometry, Float32BufferAttribute, MeshStandardMaterial, MeshBasicMaterial, Color, Vector3, DoubleSide,
-  type IUniform
+  type IUniform, type Intersection, type Raycaster
 } from 'three'
 import { makeRng, rand, clamp, lerp, smooth, fbm3, hash3 } from './rng'
 import { ROAD, ROAD_HALF, ROAD_GATE, roadY, wallHeight, GUTTER, RAIL, STREAM, LAND, GATE, SHELF, heightAt, along, nearest } from './landform'
@@ -40,15 +40,19 @@ import { surface } from './surfaces'
 
 /** What a surface of the painted material is: its finish in the shader. */
 const enum Mat { Paint = 0, Steel = 1, Mirror = 2, Glass = 3, Line = 4, Rail = 5, Rubber = 6, Porcelain = 7, Tar = 8 }
+/** Which thing a surface belongs to, for "what is this?": the road, the gutter and its lids, the retaining wall, a utility pole, the guard rail, the curve mirror, the culvert. */
+const enum What { Road = 0, Gutter = 1, Wall = 2, Pole = 3, Rail = 4, Mirror = 5, Culvert = 6 }
+const WHAT = ['michi', 'sokko', 'yoheki', 'denchu', 'gaadoreeru', 'kaabumiraa', 'ogawa']
 
 class Build {
-  pos: number[] = []; nor: number[] = []; col: number[] = []; uv: number[] = []; mat: number[] = []; glow: number[] = []; idx: number[] = []
+  pos: number[] = []; nor: number[] = []; col: number[] = []; uv: number[] = []; mat: number[] = []; glow: number[] = []; what: number[] = []; idx: number[] = []
   c = new Color(1, 1, 1)
   m = 0
   g = 0
+  w = 0
   get n () { return this.pos.length / 3 }
   v (p: Vector3, n: Vector3, u = 0, w = 0) {
-    this.pos.push(p.x, p.y, p.z); this.nor.push(n.x, n.y, n.z); this.col.push(this.c.r, this.c.g, this.c.b); this.uv.push(u, w); this.mat.push(this.m); this.glow.push(this.g)
+    this.pos.push(p.x, p.y, p.z); this.nor.push(n.x, n.y, n.z); this.col.push(this.c.r, this.c.g, this.c.b); this.uv.push(u, w); this.mat.push(this.m); this.glow.push(this.g); this.what.push(this.w)
     return this.n - 1
   }
   tri (a: number, b: number, c: number) { this.idx.push(a, b, c) }
@@ -124,6 +128,7 @@ class Build {
     g.setAttribute('uv', new Float32BufferAttribute(this.uv, 2))
     g.setAttribute('aMat', new Float32BufferAttribute(this.mat, 1))
     g.setAttribute('aGlow', new Float32BufferAttribute(this.glow, 1))
+    g.setAttribute('aWhat', new Float32BufferAttribute(this.what, 1))
     g.setIndex(this.idx)
     g.computeBoundingSphere()
     return g
@@ -145,15 +150,19 @@ function frame (s: number) {
 /** Where the road crosses the land's east and west edges. */
 function ends (): [number, number] {
   let s0 = 0; let s1 = ROAD.total
-  for (let s = 0; s < ROAD.total; s += 0.05) { if (along(ROAD, s).z >= LAND.z0) { s0 = s; break } }
-  for (let s = ROAD.total; s > 0; s -= 0.05) { if (along(ROAD, s).z <= LAND.z1) { s1 = s; break } }
+  const inn = (s: number) => { const p = along(ROAD, s); return p.x >= LAND.x0 && p.x <= LAND.x1 && p.z >= LAND.z0 && p.z <= LAND.z1 }
+  for (let s = 0; s < ROAD.total; s += 0.05) { if (inn(s)) { s0 = s; break } }
+  for (let s = ROAD.total; s > 0; s -= 0.05) { if (inn(s)) { s1 = s; break } }
   return [s0, s1]
 }
 /** Hold a point inside the land: past an edge, slide it back along the road onto the edge. */
 function inside (p: Vector3, s: number): Vector3 {
   const d = along(ROAD, s)
-  if (p.z < LAND.z0 && d.dz > 0.05) { p.addScaledVector(new Vector3(d.dx, 0, d.dz), (LAND.z0 - p.z) / d.dz) }
-  if (p.z > LAND.z1 && d.dz > 0.05) { p.addScaledVector(new Vector3(d.dx, 0, d.dz), (LAND.z1 - p.z) / d.dz) }
+  const f = new Vector3(d.dx, 0, d.dz)
+  if (p.z < LAND.z0 && Math.abs(d.dz) > 0.05) { p.addScaledVector(f, (LAND.z0 - p.z) / d.dz) }
+  if (p.z > LAND.z1 && Math.abs(d.dz) > 0.05) { p.addScaledVector(f, (LAND.z1 - p.z) / d.dz) }
+  if (p.x > LAND.x1 && Math.abs(d.dx) > 0.05) { p.addScaledVector(f, (LAND.x1 - p.x) / d.dx) }
+  if (p.x < LAND.x0 && Math.abs(d.dx) > 0.05) { p.addScaledVector(f, (LAND.x0 - p.x) / d.dx) }
   return p
 }
 
@@ -172,14 +181,14 @@ export interface Road {
 
 /** The poles: how far along the road, on which side, how far out. */
 const POLES: Array<{ s: number, off: number, transformer?: boolean, lamp?: boolean, stay?: boolean }> = [
-  { s: nearest(ROAD, 56, -78).s, off: ROAD_HALF + 1.7, stay: true },
+  { s: nearest(ROAD, 60, -66).s, off: ROAD_HALF + 1.7, stay: true },
   { s: nearest(ROAD, 30.9, -13).s, off: ROAD_HALF + 1.75, transformer: true, lamp: true },
   { s: nearest(ROAD, 29.4, 61).s, off: ROAD_HALF + 1.5, lamp: true }
 ]
 /** Where the service drop reaches the house: under the eave at the north-east corner (houseShell.ts: walls to x 17.56, z -5.06). */
 const DROP_AT = new Vector3(17.66, 5.3, -4.4)
 /** The curve mirror, on the outside of the bend. */
-const MIRROR_S = nearest(ROAD, 37.5, -40).s
+const MIRROR_S = nearest(ROAD, 44, -51).s
 
 export function buildRoad (seed: number, wet: IUniform<number>): Road {
   const g = new Group()
@@ -255,6 +264,7 @@ export function buildRoad (seed: number, wet: IUniform<number>): Road {
   const P = new Build()
   const tone = (k: number, warm = 0) => C.c.setRGB(k * (1 + warm), k, k * (1 - warm))
   // The gutter along the house and the yard: a U with lids, a grating at the drive.
+  C.w = What.Gutter; P.w = What.Gutter
   {
     const [g0, g1] = GUTTER
     const LID = 1.25
@@ -334,6 +344,7 @@ export function buildRoad (seed: number, wet: IUniform<number>): Road {
     }
   }
   // The drive: a concrete slab from the gate to the road, broom-finished, with tyre marks.
+  C.w = What.Road
   {
     const gs = ROAD_GATE
     const n = 6; const m = 8
@@ -361,6 +372,7 @@ export function buildRoad (seed: number, wet: IUniform<number>): Road {
     weeds.push([GATE.x + 0.3, SHELF + 0.03, GATE.z - 2.9, 0.8], [GATE.x + 0.4, SHELF + 0.03, GATE.z + 2.95, 1])
   }
   // The retaining wall on the uphill side: kenchi blocks on the diagonal, leaning back 1 in 3.
+  C.w = What.Wall; P.w = What.Wall
   {
     const step = 0.875 * Math.SQRT2
     const sA = s0; const sB = s1
@@ -382,8 +394,15 @@ export function buildRoad (seed: number, wet: IUniform<number>): Road {
     }
     for (let s = sA; s < sB; s += 1.0) {
       const e = Math.min(sB, s + 1.0)
-      tone(0.5, 0.02)
-      C.face(wallPt(s, 0), wallPt(e, 0), wallPt(e, 99), wallPt(s, 99))
+      // The mortar in the joints: dark, green with moss low down where the wall stays damp.
+      const st = C.n
+      for (const [ss, uu] of [[s, 0], [e, 0], [e, 1.4], [s, 1.4], [s, 99], [e, 99]] as const) {
+        const low = uu < 1 ? 1 : uu < 2 ? 0.45 : 0
+        C.c.setRGB(lerp(0.4, 0.27, low), lerp(0.39, 0.33, low), lerp(0.37, 0.2, low))
+        const f = frame(ss)
+        C.v(wallPt(ss, Math.min(uu, wallHeight(ss))), f.left.clone().multiplyScalar(0.95).add(new Vector3(0, 0.3, 0)).normalize())
+      }
+      C.quad(st, st + 1, st + 2, st + 3); C.quad(st + 3, st + 2, st + 5, st + 4)
       // Coping: a flat top and a front lip.
       const H0 = wallHeight(s); const H1 = wallHeight(e)
       tone(0.82, 0.01)
@@ -411,12 +430,23 @@ export function buildRoad (seed: number, wet: IUniform<number>): Road {
         if (area < 0.02) { continue }
         const weep = Math.abs(((s - sA) % 5) - 2.5) < 0.6 && up < H * 0.45
         const moss = smooth(1.4, 0.2, up) * (0.5 + 0.5 * fbm3(s / 6, up, 2, 2, seed + 8))
-        const stain = Math.exp(-(((s - sA) % 5 - 2.5) ** 2) / 0.3) * smooth(H * 0.45, 0, up) * 0.5
-        const t = (0.78 + 0.16 * hash3(k, 3, 3, seed)) * (1 - 0.35 * stain)
+        // The dark streak that runs down from each weep pipe to the foot, and the grime of rain from the coping.
+        const dx = ((s - sA) % 5 + 5) % 5 - 2.5
+        const stain = Math.exp(-(dx * dx) / 0.12) * (up < H * 0.3 + 0.2 ? 1 : 0) * (0.55 + 0.25 * fbm3(s, up * 2, 4, 2, seed + 9))
+        const rain = smooth(H - 1.2, H, up) * 0.18 * (0.5 + fbm3(s * 1.7, 1, 2, 2, seed + 10))
+        const t = (0.74 + 0.2 * hash3(k, 3, 3, seed)) * (1 - 0.45 * stain - rain)
         C.c.setRGB(t * (1 - 0.18 * moss), t * (1 - 0.06 * moss), t * (1 - 0.25 * moss))
-        const q = clipped.map(([ss, uu]) => { const p = wallPt(ss, uu, 0.05); return p })
+        // Each block's face is set in from the joints and swells a little, so it catches the light on its own.
+        const mid = clipped.reduce((a, [ss, uu]) => [a[0] + ss / 4, a[1] + uu / 4], [0, 0]) as [number, number]
+        const q = clipped.map(([ss, uu]) => wallPt(lerp(mid[0], ss, 0.9), lerp(mid[1], uu, 0.9), 0.05))
+        const cMid = wallPt(mid[0], mid[1], 0.05)
         b.copy(q[0] as Vector3)
-        C.face(q[0] as Vector3, q[1] as Vector3, q[2] as Vector3, q[3] as Vector3)
+        // One flat face, its normals splayed out toward its corners, so it shades as a swell.
+        const out = frame(s).left.clone().multiplyScalar(0.95).add(new Vector3(0, 0.3, 0)).normalize()
+        const ids = q.map(p => C.v(p, out.clone().addScaledVector(p.clone().sub(cMid).normalize(), 0.45).normalize()))
+        const [i0, i1, i2, i3] = ids as [number, number, number, number]
+        const e1 = new Vector3().subVectors(q[1] as Vector3, q[0] as Vector3); const e2 = new Vector3().subVectors(q[3] as Vector3, q[0] as Vector3)
+        if (e1.cross(e2).dot(out) > 0) { C.quad(i0, i1, i2, i3) } else { C.quad(i0, i3, i2, i1) }
         if (weep && Math.abs(up - H * 0.3) < step / 2) {
           // A weep pipe: grey plastic, dark inside.
           const p = wallPt(s, up, 0.05)
@@ -435,6 +465,7 @@ export function buildRoad (seed: number, wet: IUniform<number>): Road {
     }
   }
   // The culvert's mouth below the road where the stream comes out.
+  C.w = What.Culvert
   {
     const m = along(STREAM, 0)
     const sR = nearest(ROAD, m.x, m.z).s
@@ -459,6 +490,7 @@ export function buildRoad (seed: number, wet: IUniform<number>): Road {
     for (let j = 0; j < 12; j++) { C.tri(ce, st + (j + 1) % 12, st + j) }
   }
   // The utility poles: spun concrete, tapering, darker where the rain runs.
+  C.w = What.Pole; P.w = What.Pole
   const poleTop: Vector3[] = []
   for (const pl of POLES) {
     const b = at(pl.s, pl.off); b.y = heightAt(b.x, b.z) - 0.4
@@ -624,6 +656,7 @@ export function buildRoad (seed: number, wet: IUniform<number>): Road {
   }
 
   // ------------------------------------------------------------ the guard rail
+  P.w = What.Rail
   {
     const [r0, r1] = RAIL
     const OFF = ROAD_HALF + 0.55
@@ -691,6 +724,7 @@ export function buildRoad (seed: number, wet: IUniform<number>): Road {
   }
 
   // ------------------------------------------------------------ the curve mirror
+  P.w = What.Mirror
   {
     const s = MIRROR_S
     const fr = frame(s)
@@ -759,6 +793,7 @@ export function buildRoad (seed: number, wet: IUniform<number>): Road {
   }
 
   // ------------------------------------------------------------ white line and cracks
+  P.w = What.Road
   {
     // The outer line, half a metre in on both sides, 15 cm wide.
     for (const side of [-1, 1]) {
@@ -908,6 +943,24 @@ export function buildRoad (seed: number, wet: IUniform<number>): Road {
     stand.userData.caster = true
     stand.name = 'roadShade'
     g.add(stand)
+  }
+
+  // "What is this?": each hit is answered by the part it struck, through stand-ins that are never drawn.
+  {
+    const nothing = keep(new BufferGeometry())
+    const proxies = WHAT.map(k => { const m = new Mesh(nothing, paint); m.layers.set(31); m.userData.info = k; m.frustumCulled = false; g.add(m); return m })
+    for (const mesh of [asphaltMesh, concreteMesh, paintMesh]) {
+      const what = mesh.geometry.getAttribute('aWhat')
+      const cast = mesh.raycast.bind(mesh)
+      mesh.raycast = (rc: Raycaster, hits: Intersection[]) => {
+        const from = hits.length
+        cast(rc, hits)
+        for (let i = from; i < hits.length; i++) {
+          const h = hits[i] as Intersection
+          if (h.face) { h.object = proxies[Math.round(what.getX(h.face.a))] as Mesh }
+        }
+      }
+    }
   }
 
   return {

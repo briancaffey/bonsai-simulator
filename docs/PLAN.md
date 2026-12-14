@@ -143,8 +143,13 @@ unplastered outside.
 
 The bonsai room and both verandas have landed (`room.ts`,
 `roomFabric.ts`): frame, plaster, mats, shoji, alcove, fusuma, boards.
-The living room, kitchen and entrance are being rebuilt to match. Still
-to do after that: the outside walls and posts, the gap above the
+The living room (with a sunken hearth), kitchen and entrance have had a
+first round (`chanoma.ts`, `irori.ts`, `daidokoro.ts`, `genkan.ts`,
+`roomsFrame.ts`, `chanomaLife.ts`), two rounds. Left: the sink reads as
+enamel, the kitchen is amber at night, the television is a plain box,
+the entrance glass was blown out (toned down, not re-shot); the kitchen
+and entrance are still drawn from the gate when the door is shut. Still
+to do: the outside walls and posts, the gap above the
 entrance hall, shutters in their box.
 
 ### 5. The house, larger
@@ -185,9 +190,9 @@ faceted.
 
 The garden trees have landed (`gardenTrees.ts`, `gardenLeaves.ts`):
 painted leaf sprays by species, bark, trees that keep off the house,
-three levels of detail. In a second round now: the summer maple's
-colour and fullness, pines of separate tufts, root flare, falling
-leaves, the bamboo grove.
+three levels of detail; then a bright tiered maple, falling leaves and
+a bamboo grove (`gardenBamboo.ts`, `gardenFall.ts`). In a third round
+now: pines as real needle tufts, the maple's foot and bark.
 
 ### 9. Tighter land, the road, the yard
 
@@ -236,10 +241,14 @@ the date in the era's calendar.
 
 ### 13. Looking
 
-"What is this?" on everything, everywhere. The card shows the thing above
-its text in a small view of its own that turns, pans and zooms (one small
-renderer shared by all cards, drawing a clone or the object's own mesh
-under neutral light; released when the card closes).
+Landed (`ask.ts`, `lookView.ts`): "what is this?" on foot, in every room
+and garden and from the air (right-click, hold `?`, long press), and a
+card that shows the thing in a small view of its own that turns, pans
+and zooms, released on close. 766 of 774 meshes answer by name
+(`scripts/ask-audit.mjs`). Left: a veranda post says it is in the dry
+garden; the tatami view shows a yellow band; a bonsai's leaves stir in
+the card; a forest tree shows as one small tree; the other rooms' posts
+and rails answer as the room; touch gestures untried on a real phone.
 
 ### 14. Walking
 

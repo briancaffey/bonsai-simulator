@@ -1,4 +1,13 @@
-// The kitchen (台所): small, and worked in every day. An earth floor along
+// The kitchen (台所): small, and worked in every day. As a farmhouse kitchen
+// of the 1970s and 80s was, from photographs of preserved houses and of
+// lived-in ones: the old wood stove kept, but faced with white tiles; water
+// piped to a stainless sink with one brass tap; an electric rice cooker and a
+// flowered thermos on the cupboard; a small rounded fridge on the boards; a
+// circular fluorescent lamp with a pull-cord; over the earth floor no ceiling,
+// the roof's boards and rafters black with a century of smoke; a noren in the
+// doorway to the living room.
+//
+// Before that: An earth floor along
 // the north wall with the clay stove (竈, kamado) at its east end, two fire
 // holes, the iron rice pot with its heavy wooden lid on one and the kettle
 // on the other; the fire low in its mouths, a thread of smoke going up to
@@ -20,10 +29,13 @@ import {
   MeshStandardMaterial, MeshPhysicalMaterial, MeshBasicMaterial, PointsMaterial, Points, BufferGeometry, Float32BufferAttribute,
   Color, Vector2, Vector3, Matrix4, Quaternion, Euler, DoubleSide, AdditiveBlending, CatmullRomCurve3, type Object3D
 } from 'three'
-import { rand, lerp, smooth, noise3 } from './rng'
+import { rand, lerp, smooth, noise3, makeRng } from './rng'
 import { canvas, tex } from './textures'
 import { lump } from './pot'
-import { woodBox, merge, at, lathe, tube, leaf, type Part } from './roomParts'
+import { woodBox, merge, at, lathe, tube, leaf, tint, type Part } from './roomParts'
+import { eased } from './roomFabric'
+import { surface } from './surfaces'
+import { RoomFrame, houseStuff, MEMBER, KH } from './roomsFrame'
 import { CEIL, BEAM, type HouseKit } from './room'
 import { SlidingDoor, type DoorPlan } from './doors'
 import type { Floor, Solid, Wall } from './plan'
@@ -44,6 +56,15 @@ const STONE = { x: 15.55, z: 5.68, top: -1.18 }
 const PATH: ReadonlyArray<readonly [number, number, number]> = [[14.55, 6.45, 0.4], [13.45, 7.15, 0.42], [12.3, 7.7, 0.4], [11.05, 8.15, 0.42]]
 const CUPBOARD = { x0: 12.62, x1: 14.42, z0: 4.42, z1: IN.z1, h: 1.9 }
 const BALE = { x: 14.98, z: 1.0, r: 0.27 }
+/** The fluorescent ring, hung from the round beam. */
+const LAMP = { x: 15.95, y: 3.2, z: 3.3 }
+/** The sack of rice, and the bucket under the sink. */
+const SACK = { x: 14.95, z: 4.45 }
+/** The refrigerator, its back to the living room's fusuma beside the cupboard; the rice tub by the step. */
+const FRIDGE = { x0: 12.6, x1: 13.78, z0: 3.18, z1: 4.36, h: 2.75 }
+const OHITSU = { x: 14.2, z: 3.75 }
+/** Where the fusuma to the living room end along the wall. */
+const WF0 = 4.88
 /** The smoke hole in the ceiling, over the stove's mouths. */
 const HOLE = { x0: 15.6, x1: 17.0, z0: 0.4, z1: 2.2 }
 
@@ -74,8 +95,10 @@ export const DAIDOKORO_SOLIDS: Solid[] = [
   { x: JAR.x, z: JAR.z, r: JAR.r },
   { x0: STEP_X, x1: KAMADO.x0 - 0.05, z0: NORTH.mid, z1: 0.62 },
   { x: BALE.x, z: BALE.z, r: BALE.r },
+  { x: SACK.x, z: SACK.z, r: 0.3 },
   { x0: CUPBOARD.x0, x1: CUPBOARD.x1, z0: CUPBOARD.z0, z1: NORTH.z1 },
-  { x: 13.2, z: 3.95, r: 0.26 },
+  { x0: FRIDGE.x0 - 0.05, x1: FRIDGE.x1 + 0.08, z0: FRIDGE.z0, z1: FRIDGE.z1 },
+  { x: OHITSU.x, z: OHITSU.z, r: 0.26 },
   // The potting bench's neighbour outside: the broom and the sandals are walked round with the stone.
   { x: 16.62, z: 5.2, r: 0.1 }
 ]
@@ -101,6 +124,45 @@ function mouthTexture () {
   return tex(c, { repeat: false })
 }
 
+/**
+ * Glazed tiles of 10 cm in grey grout, a sheet of eight by eight: each a
+ * slightly different cream, the glaze thicker toward its edges.
+ */
+function tileTexture (seed: number) {
+  const W = 512; const n = 8; const s = W / n
+  const { c, ctx } = canvas(W, W)
+  const r = makeRng(seed)
+  ctx.fillStyle = '#3a3632'; ctx.fillRect(0, 0, W, W)
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j < n; j++) {
+      const l = 84 + r() * 7
+      ctx.fillStyle = `hsl(${36 + r() * 10}, ${16 + r() * 12}%, ${l}%)`
+      ctx.fillRect(i * s + 4, j * s + 4, s - 8, s - 8)
+      const g = ctx.createRadialGradient(i * s + s / 2, j * s + s / 2, s * 0.2, i * s + s / 2, j * s + s / 2, s * 0.7)
+      g.addColorStop(0, 'rgba(255,255,255,0.08)'); g.addColorStop(1, 'rgba(90,70,40,0.12)')
+      ctx.fillStyle = g; ctx.fillRect(i * s + 3, j * s + 3, s - 6, s - 6)
+    }
+  }
+  return tex(c)
+}
+
+/** The noren's cloth: indigo, a white crest resist-dyed across the split, a white band at the hem. */
+function norenTexture () {
+  const W = 512; const H = 448
+  const { c, ctx } = canvas(W, H)
+  const rr = makeRng(820)
+  ctx.fillStyle = '#1e2c4a'; ctx.fillRect(0, 0, W, H)
+  for (let i = 0; i < 2400; i++) { ctx.fillStyle = `rgba(${rr() < 0.5 ? '10,18,40' : '60,80,120'},0.12)`; ctx.fillRect(rr() * W, rr() * H, 1, 3) }
+  ctx.strokeStyle = '#e8e8e0'; ctx.fillStyle = '#e8e8e0'; ctx.lineWidth = 14
+  ctx.beginPath(); ctx.arc(W / 2, H * 0.32, 74, 0, Math.PI * 2); ctx.stroke()
+  // Inside the ring a mark of three: rice sheaves, as a farm's crest.
+  for (const a of [-0.5, 0, 0.5]) { ctx.save(); ctx.translate(W / 2, H * 0.32 + 30); ctx.rotate(a); ctx.fillRect(-5, -80, 10, 80); ctx.beginPath(); ctx.ellipse(0, -84, 13, 22, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore() }
+  ctx.fillRect(0, H - 58, W, 16)
+  // The resist's edges bleed a little.
+  ctx.globalAlpha = 0.25; ctx.lineWidth = 22; ctx.beginPath(); ctx.arc(W / 2, H * 0.32, 74, 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = 1
+  return tex(c, { repeat: false })
+}
+
 /** A soft round dot, for smoke and steam. */
 function puffTexture () {
   const W = 64
@@ -115,110 +177,146 @@ export function buildDaidokoro (kit: HouseKit): Daidokoro {
   const g = new Group()
   g.userData.info = 'daidokoro'
   const M = maker(kit, kit.seed + 800, g)
-  const { r, keep, part, add, ghost, batch, shade, wallShade, finishShade, wall, finishWalls, many } = M
+  const { r, keep, part, add, ghost, batch, shade, wallShade, finishShade, many } = M
 
-  const cedar = keep(new MeshStandardMaterial({ map: kit.woods.cedar.map, normalMap: kit.woods.cedar.normalMap, normalScale: new Vector2(0.5, 0.5), color: '#d8b890', roughness: 0.72 }))
-  const sooty = keep(new MeshStandardMaterial({ map: kit.woods.post.map, normalMap: kit.woods.post.normalMap, normalScale: new Vector2(0.6, 0.6), color: '#6a5444', roughness: 0.8 }))
-  const tataki = matte(kit, '#7e7568', { roughness: 0.97, normalScale: new Vector2(1.6, 1.6) })
+  const stuff = houseStuff(kit)
+  const cedar = keep(new MeshStandardMaterial({ map: kit.woods.cedar.map, normalMap: kit.woods.cedar.normalMap, normalScale: new Vector2(0.5, 0.5), color: '#cbb8a2', roughness: 0.72 }))
+  const sooty = keep(new MeshStandardMaterial({ map: kit.woods.post.map, normalMap: kit.woods.post.normalMap, normalScale: new Vector2(0.6, 0.6), color: '#5e4c40', roughness: 0.8 }))
+  const tataki = matte(kit, '#857b6e', { roughness: 0.97, normalScale: new Vector2(1.6, 1.6), vertexColors: true })
   const stone = matte(kit, '#a9a69c', { roughness: 0.8, normalScale: new Vector2(1.4, 1.4) })
   const iron = keep(new MeshStandardMaterial({ color: '#2a2624', roughness: 0.6, metalness: 0.55, normalMap: kit.speckle.normalMap, normalScale: new Vector2(1.4, 1.4) }))
   const bamboo = matte(kit, '#b9a46a', { roughness: 0.55 })
   const straw = matte(kit, '#b49c66', { roughness: 0.97, normalScale: new Vector2(2.4, 2.4) })
-  const H = CEIL - DOMA
+  const steel = keep(new MeshStandardMaterial({ color: '#c4c6c4', roughness: 0.32, metalness: 0.85, map: kit.speckle.map }))
+  /** Enamelled steel and glazed plastic, white, its colour in the vertex colour: the fridge, the rice cooker, the pot, the lamp. */
+  type RGB = [number, number, number]
+  const glazeKitchen = keep(new MeshPhysicalMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.3, clearcoat: 0.6 }))
+  const enamel = keep(new MeshPhysicalMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.3, clearcoat: 0.6, clearcoatRoughness: 0.2 }))
+  const hue = (geo: BufferGeometry, c: [number, number, number] | ((p: Vector3) => [number, number, number])) => tint(geo, typeof c === 'function' ? c : () => c)
+  /** Over the earth floor the kitchen is open to the roof: the underside of its boards, black with smoke, is this high. */
+  const OPEN = CEIL + 0.9
+
+  // Smoke has browned everything up high: blackest over the stove and round the hole it leaves by.
+  const soot = (p: Vector3): [number, number, number] => {
+    const up = smooth(0.4, OPEN, p.y)
+    const over = Math.exp(-((p.x - 16.4) ** 2 + (p.z - 1.3) ** 2) / 5)
+    const k = 1 - up * (0.42 + 0.42 * over)
+    return [k, k * 0.92, k * 0.82]
+  }
+  const F = new RoomFrame(kit.seed + 810, { floor: DOMA, tone: soot })
 
   // ------------------------------------------------------------ floors
   const floors = part('daidokoro')
   {
+    // Boards, worn pale along the step's edge where feet go up and down, on the way through from the entrance to the living room, and in front of the cupboard.
     const w = STEP_X - NORTH.x0; const d = IN.z1 - PART
-    const boards = new PlaneGeometry(w, d)
-    const uv = boards.getAttribute('uv')
-    for (let i = 0; i < uv.count; i++) { uv.setXY(i, uv.getX(i) * w / 1.9, uv.getY(i) * d / 14 * 6.4) }
-    add(floors, boards, kit.boards, (NORTH.x0 + STEP_X) / 2, BOARD_Y, (PART + IN.z1) / 2, { rx: -Math.PI / 2 })
+    const boards = new PlaneGeometry(w, d, 16, 30)
+    const uv = boards.getAttribute('uv'); const p = boards.getAttribute('position')
+    const col = new Float32Array(p.count * 3)
+    for (let i = 0; i < uv.count; i++) {
+      uv.setXY(i, uv.getX(i) * w / 1.9, uv.getY(i) * d / 14 * 6.4)
+      // Plane space, laid flat: x along the room's x, y toward -z.
+      const x = (NORTH.x0 + STEP_X) / 2 + p.getX(i); const z = (PART + IN.z1) / 2 - p.getY(i)
+      const step = Math.exp(-Math.pow((STEP_X - x) / 0.5, 2))
+      const path = Math.exp(-Math.pow((z - 1.3) / 0.75, 2)) * 0.8
+      const front = Math.exp(-Math.pow((z - 4.05) / 0.4, 2)) * smooth(14.6, 14.2, x) * smooth(13.7, 14.0, x) * 0.7
+      const wear = Math.min(1, step + path + front)
+      const edge = 1 - 0.2 * Math.exp(-Math.max(0, Math.min(x - NORTH.x0, z - PART, IN.z1 - z)) / 0.25)
+      const k = (1 + 0.3 * wear) * edge
+      col[i * 3] = k; col[i * 3 + 1] = k * 0.98; col[i * 3 + 2] = k * 0.93
+    }
+    boards.setAttribute('color', new Float32BufferAttribute(col, 3))
+    const worn = keep((kit.boards as MeshStandardMaterial).clone())
+    worn.vertexColors = true
+    add(floors, boards, worn, (NORTH.x0 + STEP_X) / 2, BOARD_Y, (PART + IN.z1) / 2, { rx: -Math.PI / 2 })
   }
   {
-    const earth = new PlaneGeometry(IN.x1 - STEP_X + 0.06, IN.z1 - PART)
-    const uv = earth.getAttribute('uv')
-    for (let i = 0; i < uv.count; i++) { uv.setXY(i, uv.getX(i) * 2.2, uv.getY(i) * 3.8) }
+    // Beaten earth, trodden darker and smoother along the ways feet go: from the step to the stove, to the sink, to the back door.
+    const w = IN.x1 - STEP_X + 0.06; const d = IN.z1 - PART
+    const earth = new PlaneGeometry(w, d, 24, 40)
+    const uv = earth.getAttribute('uv'); const p = earth.getAttribute('position')
+    const col = new Float32Array(p.count * 3)
+    const ways: Array<[number, number, number, number]> = [[STEP_X, 1.3, KAMADO.x0 - 0.3, 1.3], [STEP_X, 1.8, SINK.x0 - 0.3, 3.3], [STEP_X + 0.2, 2.4, (BACK.x0 + BACK.x1) / 2, IN.z1]]
+    for (let i = 0; i < uv.count; i++) {
+      uv.setXY(i, uv.getX(i) * 2.2, uv.getY(i) * 3.8)
+      const x = (STEP_X + IN.x1 + 0.06) / 2 + p.getX(i); const z = (PART + IN.z1) / 2 - p.getY(i)
+      let near = 9
+      for (const [ax, az, bx, bz] of ways) {
+        const dx = bx - ax; const dz = bz - az
+        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)))
+        near = Math.min(near, Math.hypot(x - ax - dx * t, z - az - dz * t))
+      }
+      const trod = Math.exp(-Math.pow(near / 0.45, 2))
+      const k = (1 - 0.2 * trod) * (0.94 + 0.08 * noise3(x * 1.3, 0, z * 1.3, 5))
+      col[i * 3] = k; col[i * 3 + 1] = k * 0.98; col[i * 3 + 2] = k * 0.95
+    }
+    earth.setAttribute('color', new Float32BufferAttribute(col, 3))
     add(part('doma', floors), earth, tataki, (STEP_X + IN.x1 + 0.06) / 2, DOMA, (PART + IN.z1) / 2, { rx: -Math.PI / 2 })
   }
   // The edge of the boards: a broad, dark timber, worn pale where it is stepped on.
   add(part('agarikamachi'), woodBox(0.26, BOARD_Y - DOMA, IN.z1 - PART, { r: 0.012, seg: 2, grain: 'z', u: 1.4, off: r() }), sooty, STEP_X - 0.07, (BOARD_Y + DOMA) / 2 - 0.001, (PART + IN.z1) / 2, { cast: true })
   shade(STEP_X + 0.25, DOMA + 0.003, (PART + IN.z1) / 2, 0.7, IN.z1 - PART, 0.5)
 
-  // ------------------------------------------------------------ walls and ceiling
-  // North, round the window, from the earth up.
-  wall(WINDOW.z0 - PART, H, IN.x1, DOMA + H / 2, (PART + WINDOW.z0) / 2, -Math.PI / 2)
-  wall(IN.z1 - WINDOW.z1, H, IN.x1, DOMA + H / 2, (WINDOW.z1 + IN.z1) / 2, -Math.PI / 2)
-  wall(WINDOW.z1 - WINDOW.z0, WINDOW.y0 - DOMA, IN.x1, (DOMA + WINDOW.y0) / 2, (WINDOW.z0 + WINDOW.z1) / 2, -Math.PI / 2)
-  wall(WINDOW.z1 - WINDOW.z0, CEIL - WINDOW.y1, IN.x1, (WINDOW.y1 + CEIL) / 2, (WINDOW.z0 + WINDOW.z1) / 2, -Math.PI / 2)
-  // West, round the back door.
-  wall(BACK.x0 - NORTH.x0, H, (NORTH.x0 + BACK.x0) / 2, DOMA + H / 2, IN.z1, Math.PI)
-  wall(IN.x1 - BACK.x1, H, (BACK.x1 + IN.x1) / 2, DOMA + H / 2, IN.z1, Math.PI)
-  wall(BACK.x1 - BACK.x0, CEIL - BACK.head, (BACK.x0 + BACK.x1) / 2, (BACK.head + CEIL) / 2, IN.z1, Math.PI)
-  // East, the hollow wall to the entrance, round its door.
-  wall(IN.x1 - 14.45, H, (14.45 + IN.x1) / 2, DOMA + H / 2, PART, 0)
-  wall(14.45 - NORTH.x0, CEIL - BEAM, (NORTH.x0 + 14.45) / 2, (BEAM + CEIL) / 2, PART, 0)
-  // South: over the fusuma to the living room, the frieze.
-  wall(IN.z1 - PART, CEIL - BEAM - 0.2, NORTH.x0 + 0.01, (BEAM + 0.2 + CEIL) / 2, (PART + IN.z1) / 2, Math.PI / 2)
-  // The plaster is older here and darker with the smoke.
-  const smokyPlaster = (kit.plaster as MeshStandardMaterial).clone()
-  smokyPlaster.color = new Color('#cfc6b8')
-  keep(smokyPlaster)
-  finishWalls(part('plaster'), smokyPlaster)
+  // ------------------------------------------------------------ walls, frame and roof
+  // Posts at the corners and where the boards meet the earth, standing proud of the plaster.
+  F.post(IN.x1, PART - 0.03, DOMA, OPEN - DOMA, 0.18, 0.18)
+  F.post(IN.x1, IN.z1, DOMA, OPEN - DOMA, 0.18, 0.18)
+  F.post(STEP_X, PART - 0.03, DOMA, OPEN - DOMA, 0.2, 0.18)
+  F.post(STEP_X, IN.z1, DOMA, OPEN - DOMA, 0.2, 0.18)
+  F.post(NORTH.x0 + 0.06, IN.z1, BOARD_Y - 0.1, CEIL - BOARD_Y + 0.1, 0.12, 0.18)
+  // North, round the window, from the earth to the roof.
+  F.wall('z', IN.x1, -1, PART, WINDOW.z0 - 0.04, DOMA, OPEN)
+  F.wall('z', IN.x1, -1, WINDOW.z1 + 0.04, IN.z1, DOMA, OPEN)
+  F.wall('z', IN.x1, -1, WINDOW.z0 - 0.04, WINDOW.z1 + 0.04, DOMA, WINDOW.y0 - 0.06)
+  F.wall('z', IN.x1, -1, WINDOW.z0 - 0.04, WINDOW.z1 + 0.04, WINDOW.y1 + 0.1, OPEN)
+  // West, round the back door: to the ceiling over the boards, to the roof over the earth.
+  F.wall('x', IN.z1, -1, NORTH.x0, STEP_X, BOARD_Y, CEIL)
+  F.wall('x', IN.z1, -1, STEP_X, BACK.x0 - 0.08, DOMA, OPEN)
+  F.wall('x', IN.z1, -1, BACK.x1 + 0.08, IN.x1, DOMA, OPEN)
+  F.wall('x', IN.z1, -1, BACK.x0 - 0.08, BACK.x1 + 0.08, BACK.head + 0.14, OPEN)
+  // East, the hollow wall to the entrance, round its door; the door's lintel on this face.
+  F.wall('x', PART, 1, 14.45, IN.x1, DOMA, OPEN)
+  F.wall('x', PART, 1, NORTH.x0, 14.45, BEAM + KH, CEIL)
+  F.box(14.55 - NORTH.x0, KH, 0.09, (NORTH.x0 + 14.55) / 2, BEAM + KH / 2, PART + 0.045, { grain: 0, color: MEMBER.rail })
+  // South: the living room's fusuma; their lintel and sill on this face, the frieze above.
+  F.box(0.12, KH, WF0 - 0.2 + 0.1, NORTH.x0 + 0.06, BEAM + KH / 2, (0.15 + WF0) / 2, { grain: 2, color: MEMBER.rail })
+  F.box(0.12, 0.05, WF0 - 0.2 + 0.1, NORTH.x0 + 0.06, BOARD_Y + 0.004, (0.15 + WF0) / 2, { grain: 2, r: 0.004, color: MEMBER.sill })
+  F.wall('z', NORTH.x0 + 0.01, 1, PART, IN.z1, BEAM + KH, CEIL)
+  F.wall('z', NORTH.x0 + 0.01, 1, WF0, IN.z1, BOARD_Y, BEAM + KH)
+  // The ceiling over the boards, its rails; it ends on a beam where the earth begins, plaster above that up to the roof.
+  F.ceilingRail('z', PART, IN.z1, NORTH.x0 + 0.01, 1, CEIL)
+  F.ceilingRail('x', NORTH.x0, STEP_X, PART, 1, CEIL)
+  F.ceilingRail('x', NORTH.x0, STEP_X, IN.z1, -1, CEIL)
+  F.ceiling(NORTH.x0 + 0.01, STEP_X, PART, IN.z1, CEIL, { color: 0.85 })
+  F.box(0.24, 0.34, IN.z1 - PART + 0.04, STEP_X, CEIL - 0.04, (PART + IN.z1) / 2, { grain: 2, r: 0.02, color: 0.75 })
+  F.wall('z', STEP_X + 0.12, 1, PART, IN.z1, CEIL + 0.13, OPEN)
+  // Over the earth: the roof's boards on round rafters, a pole purlin under them, the smoke hole open through them.
+  for (const [x0, x1, z0, z1] of [[STEP_X + 0.12, HOLE.x0, PART, IN.z1], [HOLE.x1, IN.x1, PART, IN.z1], [HOLE.x0, HOLE.x1, PART, HOLE.z0], [HOLE.x0, HOLE.x1, HOLE.z1, IN.z1]] as const) {
+    F.ceiling(x0, x1, z0, z1, OPEN, { battens: false, color: 0.55 })
+  }
+  for (let z = PART + 0.32; z < IN.z1 - 0.1; z += 0.5) {
+    F.wood.put(tube([new Vector3(STEP_X + 0.1, OPEN - 0.06, z + rand(r, -0.02, 0.02)), new Vector3(IN.x1, OPEN - 0.06, z + rand(r, -0.02, 0.02))], () => 0.05, 7), undefined, { color: 0.45, shade: F.shade() })
+  }
+  F.wood.put(tube([new Vector3(16.35, OPEN - 0.24, PART), new Vector3(16.37, OPEN - 0.27, 2.5), new Vector3(16.34, OPEN - 0.24, IN.z1)], () => 0.13, 10, { vScale: 0.6 }), undefined, { color: 0.4, shade: F.shade() })
+  // A round beam across the earth floor, black with smoke, that things are hung from.
+  F.wood.put(tube([new Vector3(15.8, 4.25, PART), new Vector3(15.82, 4.2, 2.5), new Vector3(15.78, 4.24, IN.z1)], () => 0.17, 10, { vScale: 0.6 }), undefined, { color: 0.42, shade: F.shade() })
+  // The kitchen's own earth plaster: greyer than the rooms', an ochre gone to grey with the years; the smoke browns it toward the top.
+  const kitchenEarth = surface('tsuchikabe', { seed: kit.seed + 841, age: 0.45, tint: '#d4d2ca', bump: 0.3, grey: 0.62 })
+  kitchenEarth.vertexColors = true
+  F.build(part('beams'), kit, { wood: stuff.timber, plaster: kitchenEarth, ceil: stuff.ceiling })
   for (const [x, z, ry, len, y] of [[IN.x1 - 0.25, (PART + IN.z1) / 2, Math.PI / 2, IN.z1 - PART, DOMA], [(STEP_X + IN.x1) / 2, IN.z1 - 0.25, 0, IN.x1 - STEP_X, DOMA], [(NORTH.x0 + STEP_X) / 2, IN.z1 - 0.25, 0, STEP_X - NORTH.x0, BOARD_Y], [(NORTH.x0 + STEP_X) / 2, PART + 0.25, 0, STEP_X - NORTH.x0, BOARD_Y]] as const) {
     shade(x, y + 0.003, z, len + 0.5, 0.9, 0.32, 'rect', ry)
   }
-
-  const frame = batch()
-  for (const [x, z] of [[IN.x1 - 0.06, PART + 0.06], [IN.x1 - 0.06, IN.z1 - 0.06], [NORTH.x0 + 0.07, IN.z1 - 0.07]] as const) {
-    frame.box(0.14, H, 0.14, x, DOMA + H / 2, z, { r: 0.012, grain: 'y' })
-  }
-  // The lintel over the doors from the living room, on this side.
-  frame.box(0.1, 0.2, IN.z1 - PART, NORTH.x0 + 0.05, BEAM + 0.1, (PART + IN.z1) / 2, { r: 0.01, grain: 'z' })
-  // Ceiling rail, and the battens.
-  for (const [x, z, ry, len] of [[(NORTH.x0 + IN.x1) / 2, PART + 0.03, 0, IN.x1 - NORTH.x0], [(NORTH.x0 + IN.x1) / 2, IN.z1 - 0.03, 0, IN.x1 - NORTH.x0], [NORTH.x0 + 0.03, (PART + IN.z1) / 2, Math.PI / 2, IN.z1 - PART], [IN.x1 - 0.03, (PART + IN.z1) / 2, Math.PI / 2, IN.z1 - PART]] as const) {
-    frame.box(len, 0.1, 0.08, x, CEIL - 0.05, z, { ry, r: 0.008, grain: 'x' })
-  }
-  for (let z = PART + 0.6; z < IN.z1 - 0.3; z += 1.1) {
-    // Battens stop at the smoke hole.
-    if (z > HOLE.z0 - 0.05 && z < HOLE.z1 + 0.05) {
-      frame.box(HOLE.x0 - NORTH.x0, 0.07, 0.09, (NORTH.x0 + HOLE.x0) / 2, CEIL - 0.035, z, { r: 0.008, grain: 'x' })
-      frame.box(IN.x1 - HOLE.x1, 0.07, 0.09, (HOLE.x1 + IN.x1) / 2, CEIL - 0.035, z, { r: 0.008, grain: 'x' })
-    } else {
-      frame.box(IN.x1 - NORTH.x0, 0.07, 0.09, (NORTH.x0 + IN.x1) / 2, CEIL - 0.035, z, { r: 0.008, grain: 'x' })
-    }
-  }
-  // A round beam across the earth floor, black with smoke, that things are hung from.
-  frame.put(tube([new Vector3(15.8, 4.25, PART), new Vector3(15.82, 4.2, 2.5), new Vector3(15.78, 4.24, IN.z1)], () => 0.17, 10, { vScale: 0.6 }))
-  frame.build(part('beams'), sooty, { cast: true })
   {
-    // The ceiling boards, darkened, with the smoke hole left open in them.
-    const shape = new Shape()
-    shape.moveTo(NORTH.x0, -PART); shape.lineTo(IN.x1, -PART); shape.lineTo(IN.x1, -IN.z1); shape.lineTo(NORTH.x0, -IN.z1); shape.closePath()
-    const hole = new Path()
-    hole.moveTo(HOLE.x0, -HOLE.z0); hole.lineTo(HOLE.x0, -HOLE.z1); hole.lineTo(HOLE.x1, -HOLE.z1); hole.lineTo(HOLE.x1, -HOLE.z0); hole.closePath()
-    shape.holes.push(hole)
-    const ceil = new ShapeGeometry(shape)
-    // Shape space (x, -z) to the underside of the ceiling, facing down.
-    ceil.rotateX(Math.PI / 2)
-    const uv = ceil.getAttribute('uv'); const p = ceil.getAttribute('position')
-    for (let i = 0; i < uv.count; i++) { uv.setXY(i, (p.getX(i) - NORTH.x0) / 14, p.getZ(i) / 11) }
-    const dark = (kit.ceiling as MeshStandardMaterial).clone()
-    dark.color = new Color('#7a6858')
-    keep(dark)
-    add(part('beams'), ceil, dark, 0, CEIL, 0, { cast: true })
-    // The hole: a dark shaft up into the roof, a grille of laths across it.
+    // The smoke hole: a dark shaft up into the roof.
     const shaft = batch()
-    const SH = 0.9
-    shaft.box(HOLE.x1 - HOLE.x0, SH, 0.03, (HOLE.x0 + HOLE.x1) / 2, CEIL + SH / 2, HOLE.z0)
-    shaft.box(HOLE.x1 - HOLE.x0, SH, 0.03, (HOLE.x0 + HOLE.x1) / 2, CEIL + SH / 2, HOLE.z1)
-    shaft.box(0.03, SH, HOLE.z1 - HOLE.z0, HOLE.x0, CEIL + SH / 2, (HOLE.z0 + HOLE.z1) / 2)
-    shaft.box(0.03, SH, HOLE.z1 - HOLE.z0, HOLE.x1, CEIL + SH / 2, (HOLE.z0 + HOLE.z1) / 2)
-    shaft.box(HOLE.x1 - HOLE.x0, 0.03, HOLE.z1 - HOLE.z0, (HOLE.x0 + HOLE.x1) / 2, CEIL + SH, (HOLE.z0 + HOLE.z1) / 2)
+    const SH = 0.6
+    shaft.box(HOLE.x1 - HOLE.x0, SH, 0.03, (HOLE.x0 + HOLE.x1) / 2, OPEN + SH / 2, HOLE.z0)
+    shaft.box(HOLE.x1 - HOLE.x0, SH, 0.03, (HOLE.x0 + HOLE.x1) / 2, OPEN + SH / 2, HOLE.z1)
+    shaft.box(0.03, SH, HOLE.z1 - HOLE.z0, HOLE.x0, OPEN + SH / 2, (HOLE.z0 + HOLE.z1) / 2)
+    shaft.box(0.03, SH, HOLE.z1 - HOLE.z0, HOLE.x1, OPEN + SH / 2, (HOLE.z0 + HOLE.z1) / 2)
+    shaft.box(HOLE.x1 - HOLE.x0, 0.03, HOLE.z1 - HOLE.z0, (HOLE.x0 + HOLE.x1) / 2, OPEN + SH, (HOLE.z0 + HOLE.z1) / 2)
     shaft.build(part('kemuridashi'), keep(new MeshStandardMaterial({ color: '#0e0b09', roughness: 1 })))
-    const grille = batch()
-    for (let x = HOLE.x0 + 0.17; x < HOLE.x1 - 0.1; x += 0.2) { grille.box(0.04, 0.05, HOLE.z1 - HOLE.z0, x, CEIL + 0.02, (HOLE.z0 + HOLE.z1) / 2, { grain: 'z' }) }
-    grille.build(part('kemuridashi'), sooty)
   }
 
   // ------------------------------------------------------------ the stove
@@ -258,8 +356,11 @@ export function buildDaidokoro (kit: HouseKit): Daidokoro {
       col[i * 3] = k; col[i * 3 + 1] = k * 0.97; col[i * 3 + 2] = k * 0.93
     }
     body.setAttribute('color', new Float32BufferAttribute(col, 3))
-    const clay = keep(new MeshStandardMaterial({ color: '#c8b89c', vertexColors: true, map: kit.speckle.map, normalMap: kit.speckle.normalMap, normalScale: new Vector2(1.2, 1.2), roughness: 0.95 }))
-    add(kamado, body, clay, 0, 0, 0, { cast: true })
+    // Faced with glazed tiles, as stoves were re-made after the war: the extrusion's UVs are in units, a sheet of 8 × 8 tiles is two.
+    const tiles = keep(tileTexture(kit.seed + 806))
+    tiles.repeat.set(0.5, 0.5)
+    const glazed = keep(new MeshPhysicalMaterial({ color: '#e4ddd0', vertexColors: true, map: tiles, roughness: 0.4, clearcoat: 0.5, clearcoatRoughness: 0.3 }))
+    add(kamado, body, glazed, 0, 0, 0, { cast: true })
     // The floor of each fire hole, deep in: ash and embers.
     for (const hz of K.holes) {
       add(kamado, new CylinderGeometry(K.hr, K.hr, 0.02, 20), keep(new MeshStandardMaterial({ color: '#1a1210', emissive: new Color('#ff5a1a'), emissiveIntensity: 0.25, map: kit.speckle.map })), K.hx, DOMA + 0.35, hz)
@@ -281,6 +382,16 @@ export function buildDaidokoro (kit: HouseKit): Daidokoro {
     }
     const mouths = add(kamado, merge(parts), mouthMat, 0, 0, 0, { receive: false })
     mouths.userData.info = 'kamado'
+  }
+  // Soot over each mouth on the tiles: the smoke that escaped, black at the arch and fading up the face.
+  {
+    const sootMat = keep(new MeshBasicMaterial({ color: '#120c08', alphaMap: keep(glowTexture()), transparent: true, opacity: 0.85, depthWrite: false }))
+    const sp: Part[] = []
+    for (const hz of K.holes) {
+      const q = new PlaneGeometry(0.75, 1.2); q.rotateY(-Math.PI / 2)
+      sp.push({ geo: q, m: at(K.x0 - 0.008, DOMA + 0.62, hz) })
+    }
+    ghost(add(kamado, merge(sp), sootMat, 0, 0, 0, { receive: false })).renderOrder = 1
   }
   // A log burning down in each mouth, its end glowing.
   {
@@ -407,45 +518,102 @@ export function buildDaidokoro (kit: HouseKit): Daidokoro {
   const sink = part('nagashi')
   {
     const S = SINK
-    const sb = batch()
     const w = IN.x1 - S.x0; const l = S.z1 - S.z0; const cx = (S.x0 + IN.x1) / 2; const cz = (S.z0 + S.z1) / 2
-    // A granite trough: floor and four walls.
-    sb.box(w, 0.08, l, cx, S.top - 0.22, cz, { r: 0.01 })
-    sb.box(0.08, 0.22, l, S.x0 + 0.04, S.top - 0.11, cz, { r: 0.015 })
-    sb.box(0.06, 0.22, l, IN.x1 - 0.03, S.top - 0.11, cz, { r: 0.01 })
-    for (const z of [S.z0 + 0.04, S.z1 - 0.04]) { sb.box(w, 0.22, 0.08, cx, S.top - 0.11, z, { r: 0.015 }) }
-    sb.build(sink, stone, { cast: true })
-    add(sink, new PlaneGeometry(w - 0.14, l - 0.16), keep(new MeshPhysicalMaterial({ color: '#6c6a64', roughness: 0.25, clearcoat: 0.6, map: kit.speckle.map })), cx, S.top - 0.175, cz, { rx: -Math.PI / 2 })
-    // On wooden trestles.
-    const tb = batch()
-    for (const z of [S.z0 + 0.2, S.z1 - 0.2]) {
-      for (const x of [S.x0 + 0.1, IN.x1 - 0.1]) { tb.box(0.08, S.top - 0.26 - DOMA, 0.08, x, (DOMA + S.top - 0.26) / 2, z, { grain: 'y' }) }
-      tb.box(w, 0.07, 0.07, cx, DOMA + 0.4, z, { grain: 'x' })
+    // A pressed stainless sink of the seventies: a ribbed drainer toward the stove, the bowl beyond, a splash-back up the wall; on a stand of square steel tube.
+    const bz0 = S.z0 + 0.72; const bz1 = S.z1 - 0.08; const bx0 = S.x0 + 0.1; const bx1 = IN.x1 - 0.12; const bd = 0.42
+    // Stainless, brushed along its length: one mesh, the bowl darker where it is wet, a few drops left in it, the front edge rolled.
+    const ss: Part[] = []
+    const sheet: RGB = [0.92, 0.93, 0.94]; const wet: RGB = [0.58, 0.6, 0.62]
+    const sbx = (w2: number, h2: number, d2: number, x: number, y: number, z: number, c: RGB) => { ss.push({ geo: hue(new BoxGeometry(w2, h2, d2), c), m: at(x, y, z) }) }
+    const top = S.top - 0.0125
+    sbx(w, 0.025, bz0 - S.z0, cx, top, (S.z0 + bz0) / 2, sheet)
+    sbx(w, 0.025, S.z1 - bz1, cx, top, (bz1 + S.z1) / 2, sheet)
+    sbx(bx0 - S.x0, 0.025, bz1 - bz0, (S.x0 + bx0) / 2, top, (bz0 + bz1) / 2, sheet)
+    sbx(IN.x1 - bx1, 0.025, bz1 - bz0, (bx1 + IN.x1) / 2, top, (bz0 + bz1) / 2, sheet)
+    const lip = tube([new Vector3(S.x0 - 0.005, S.top - 0.015, S.z0), new Vector3(S.x0 - 0.005, S.top - 0.015, S.z1)], () => 0.02, 10)
+    ss.push({ geo: hue(lip, [1, 1, 1]) })
+    sbx(0.012, 0.09, l, S.x0 + 0.005, S.top - 0.07, cz, sheet)
+    for (let i = 0; i < 6; i++) { ss.push({ geo: hue(tube([new Vector3(S.x0 + 0.12, S.top + 0.001, S.z0 + 0.1 + i * 0.1), new Vector3(IN.x1 - 0.2, S.top + 0.001, S.z0 + 0.1 + i * 0.1)], () => 0.008, 6), sheet) }) }
+    sbx(0.012, bd, bz1 - bz0, bx0, S.top - bd / 2, (bz0 + bz1) / 2, wet)
+    sbx(0.012, bd, bz1 - bz0, bx1, S.top - bd / 2, (bz0 + bz1) / 2, wet)
+    sbx(bx1 - bx0, bd, 0.012, (bx0 + bx1) / 2, S.top - bd / 2, bz0, wet)
+    sbx(bx1 - bx0, bd, 0.012, (bx0 + bx1) / 2, S.top - bd / 2, bz1, wet)
+    sbx(bx1 - bx0, 0.012, bz1 - bz0, (bx0 + bx1) / 2, S.top - bd, (bz0 + bz1) / 2, [0.5, 0.52, 0.54])
+    ss.push({ geo: hue(new CylinderGeometry(0.05, 0.05, 0.006, 16), [0.18, 0.18, 0.2]), m: at((bx0 + bx1) / 2, S.top - bd + 0.008, (bz0 + bz1) / 2) })
+    for (let i = 0; i < 7; i++) {
+      const d = new SphereGeometry(0.012 + r() * 0.008, 8, 5); d.scale(1, 0.35, 1)
+      ss.push({ geo: hue(d, [1, 1, 1]), m: at(rand(r, bx0 + 0.05, bx1 - 0.05), S.top - bd + 0.008, rand(r, bz0 + 0.05, bz1 - 0.05)) })
     }
-    // A bamboo drain from the trough down to the earth.
-    tb.put(tube([new Vector3(S.x0 + 0.22, S.top - 0.26, S.z1 - 0.3), new Vector3(S.x0 + 0.05, DOMA + 0.4, S.z1 - 0.28), new Vector3(S.x0 - 0.05, DOMA + 0.05, S.z1 - 0.25)], () => 0.035, 7))
-    tb.build(sink, sooty, { cast: true })
-    shade(cx, DOMA + 0.004, cz, w + 0.5, l + 0.5, 0.55)
+    sbx(0.02, 0.42, l, IN.x1 - 0.01, S.top + 0.21, cz, sheet)
+    add(sink, merge(ss), keep(new MeshPhysicalMaterial({ color: '#cdd3d8', vertexColors: true, metalness: 1, roughness: 0.3, anisotropy: 0.85, clearcoat: 0.2 })), 0, 0, 0, { cast: true })
+    // The stand: square tube painted grey-green, chipped.
+    const stand = batch()
+    for (const z of [S.z0 + 0.06, S.z1 - 0.06]) {
+      for (const x of [S.x0 + 0.07, IN.x1 - 0.08]) { stand.box(0.06, S.top - 0.03 - DOMA, 0.06, x, (DOMA + S.top - 0.03) / 2, z, { r: 0.008 }) }
+      stand.box(w - 0.12, 0.04, 0.04, cx, DOMA + 0.3, z, { r: 0.006 })
+    }
+    // A rail across the front where the dish cloth hangs.
+    stand.box(0.025, 0.025, l - 0.2, S.x0 - 0.05, S.top - 0.16, cz, { r: 0.01 })
+    for (const z of [S.z0 + 0.12, S.z1 - 0.12]) { stand.box(0.07, 0.02, 0.02, S.x0 - 0.02, S.top - 0.16, z) }
+    stand.build(sink, surface('paintedSteel', { seed: kit.seed + 842, age: 0.5 }), { cast: true })
+    shade(cx, DOMA + 0.004, cz, w + 0.5, l + 0.5, 0.45)
+    // One brass tap from the wall over the bowl, its handle a cross, the spout turned down.
+    const tz = (bz0 + bz1) / 2; const ty = S.top + 0.62
+    const tap: Part[] = [
+      { geo: new CylinderGeometry(0.035, 0.035, 0.02, 14), m: at(IN.x1 - 0.03, ty, tz, 0, 0, Math.PI / 2) },
+      { geo: new CylinderGeometry(0.016, 0.016, 0.16, 10), m: at(IN.x1 - 0.11, ty, tz, 0, 0, Math.PI / 2) },
+      { geo: lathe([[0, -0.04], [0.026, -0.04], [0.034, -0.01], [0.03, 0.03], [0.014, 0.05], [0, 0.05]], 14), m: at(IN.x1 - 0.21, ty, tz) },
+      { geo: tube([new Vector3(IN.x1 - 0.22, ty - 0.02, tz), new Vector3(IN.x1 - 0.29, ty - 0.035, tz), new Vector3(IN.x1 - 0.33, ty - 0.1, tz)], t => 0.014 - 0.003 * t, 10) },
+      { geo: new CylinderGeometry(0.008, 0.008, 0.05, 8), m: at(IN.x1 - 0.21, ty + 0.07, tz) },
+      { geo: new BoxGeometry(0.11, 0.012, 0.016), m: at(IN.x1 - 0.21, ty + 0.095, tz, 0.5) },
+      { geo: new BoxGeometry(0.11, 0.012, 0.016), m: at(IN.x1 - 0.21, ty + 0.095, tz, 0.5 + Math.PI / 2) }
+    ]
+    // Green verdigris where the pipe meets the wall and round the joints.
+    tap.forEach((q, i) => hue(q.geo, i < 2 ? [0.55, 0.78, 0.66] : i === 2 ? [0.9, 0.95, 0.85] : [1, 1, 1]))
+    const tapMesh = add(sink, merge(tap), keep(new MeshStandardMaterial({ color: '#c8a050', vertexColors: true, roughness: 0.34, metalness: 0.9 })))
+    tapMesh.userData.info = 'jaguchi'
+    // Below the tap, a scrubbing brush of palm fibre on the bowl's back edge.
+    add(sink, lump(1, 0.25, kit.seed + 803), matte(kit, '#6a4a2a', { roughness: 1, normalScale: new Vector2(3, 3) }), IN.x1 - 0.06, S.top + 0.03, bz1 - 0.12).scale.set(0.05, 0.04, 0.09)
+    // On the drainer, a rack of white-coated wire with the morning's bowls and a plate draining in it.
+    const rack = part('mizukiri', sink)
+    {
+      const rx0 = S.x0 + 0.12; const rx1 = IN.x1 - 0.12; const rz0 = S.z0 + 0.06; const rz1 = bz0 - 0.08; const ry0 = S.top + 0.03; const rh = 0.28
+      const wires: Part[] = []
+      const ring = (y: number) => {
+        const pts = [new Vector3(rx0, y, rz0), new Vector3(rx1, y, rz0), new Vector3(rx1, y, rz1), new Vector3(rx0, y, rz1), new Vector3(rx0, y, rz0)]
+        for (let i = 0; i < 4; i++) { wires.push({ geo: tube([pts[i] as Vector3, pts[i + 1] as Vector3], () => 0.006, 4) }) }
+      }
+      ring(ry0); ring(ry0 + rh)
+      for (let x = rx0 + 0.08; x < rx1 - 0.04; x += 0.08) {
+        for (const z of [rz0, rz1]) { wires.push({ geo: tube([new Vector3(x, ry0, z), new Vector3(x, ry0 + rh, z)], () => 0.004, 4) }) }
+        wires.push({ geo: tube([new Vector3(x, ry0, rz0), new Vector3(x, ry0, rz1)], () => 0.004, 4) })
+      }
+      for (let z = rz0 + 0.1; z < rz1 - 0.04; z += 0.1) {
+        for (const x of [rx0, rx1]) { wires.push({ geo: tube([new Vector3(x, ry0, z), new Vector3(x, ry0 + rh, z)], () => 0.004, 4) }) }
+      }
+      // Feet.
+      for (const x of [rx0, rx1]) { for (const z of [rz0, rz1]) { wires.push({ geo: tube([new Vector3(x, ry0, z), new Vector3(x, S.top, z)], () => 0.006, 4) }) } }
+      add(rack, merge(wires), keep(new MeshStandardMaterial({ color: '#dcdee2', roughness: 0.14, metalness: 1 })))
+      const dishes: Part[] = []
+      const bowl = lathe([[0, 0], [0.04, 0], [0.042, 0.012], [0.07, 0.03], [0.1, 0.075], [0.105, 0.085], [0.1, 0.085], [0.065, 0.04], [0.035, 0.02], [0, 0.02]], 20)
+      // Rice bowls and soup bowls leaning on edge, a plate upright.
+      for (const [z, c, tip] of [[rz0 + 0.12, [0.92, 0.9, 0.84], 1.2], [rz0 + 0.3, [0.36, 0.46, 0.56], 1.15], [rz0 + 0.46, [0.55, 0.2, 0.15], 1.25]] as const) {
+        dishes.push({ geo: hue(bowl.clone(), [c[0], c[1], c[2]]), m: at(rx0 + 0.2, ry0 + 0.1, z, Math.PI / 2, 0, tip) })
+      }
+      dishes.push({ geo: hue(new CylinderGeometry(0.17, 0.14, 0.016, 22), [0.94, 0.93, 0.9]), m: at(rx1 - 0.16, ry0 + 0.17, (rz0 + rz1) / 2 + 0.05, 0, Math.PI / 2 - 0.2) })
+      dishes.push({ geo: hue(lathe([[0, 0], [0.04, 0], [0.05, 0.08], [0.052, 0.1], [0.045, 0.1], [0, 0.01]], 16), [0.86, 0.82, 0.72]), m: at(rx1 - 0.18, ry0 + 0.06, rz0 + 0.1, 0, 0.4, Math.PI - 0.3) })
+      bowl.dispose()
+      add(rack, merge(dishes), keep(new MeshPhysicalMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.25, clearcoat: 0.6, map: kit.speckle.map })))
+    }
     // Under it, the pickle tub with its lid and its weight stone.
     const tub = part('tsukemono', sink)
-    const tx = 17.08; const tz = 3.3
-    add(tub, lathe([[0, 0], [0.28, 0], [0.3, 0.05], [0.31, 0.6], [0.29, 0.62], [0.28, 0.08], [0, 0.07]], 22), cedar, tx, DOMA, tz, { cast: true })
-    for (const y of [0.12, 0.5]) { add(tub, new TorusGeometry(0.31, 0.012, 4, 22), bamboo, tx, DOMA + y, tz, { rx: Math.PI / 2 }) }
-    add(tub, new CylinderGeometry(0.27, 0.27, 0.035, 20), cedar, tx, DOMA + 0.53, tz)
-    const weight = add(tub, flatStone(kit.seed + 802, 0.2), stone, tx, DOMA + 0.62, tz)
+    const tx = 17.08; const tz2 = 3.3
+    add(tub, lathe([[0, 0], [0.28, 0], [0.3, 0.05], [0.31, 0.6], [0.29, 0.62], [0.28, 0.08], [0, 0.07]], 22), cedar, tx, DOMA, tz2, { cast: true })
+    for (const y of [0.12, 0.5]) { add(tub, new TorusGeometry(0.31, 0.012, 4, 22), bamboo, tx, DOMA + y, tz2, { rx: Math.PI / 2 }) }
+    add(tub, new CylinderGeometry(0.27, 0.27, 0.035, 20), cedar, tx, DOMA + 0.53, tz2)
+    const weight = add(tub, flatStone(kit.seed + 802, 0.2), stone, tx, DOMA + 0.62, tz2)
     weight.scale.set(0.2, 0.55, 0.17)
-    shade(tx, DOMA + 0.005, tz, 0.9, 0.9, 0.5, 'round')
-    // On the trough's edge: a bamboo strainer of greens, and a palm scrubbing brush.
-    const zaru = part('zaru', sink)
-    const zx = S.x0 + 0.35; const zz = S.z0 + 0.42
-    const bowl = lathe([[0, 0], [0.12, 0.002], [0.22, 0.03], [0.27, 0.07], [0.275, 0.08], [0.262, 0.078], [0.21, 0.04], [0.12, 0.014], [0, 0.012]], 24)
-    add(zaru, bowl, keep(new MeshStandardMaterial({ color: '#c8b078', map: kit.speckle.map, normalMap: kit.speckle.normalMap, normalScale: new Vector2(2.5, 2.5), roughness: 0.85, side: DoubleSide })), zx, S.top + 0.002, zz, { cast: true, rz: 0.05 })
-    const greens: Part[] = []
-    const lg = leaf(0.16)
-    for (let i = 0; i < 7; i++) { greens.push({ geo: lg.clone(), m: at(zx + rand(r, -0.1, 0.1), S.top + 0.04 + rand(r, 0, 0.03), zz + rand(r, -0.1, 0.1), rand(r, 0, 6.28), -0.2) }) }
-    lg.dispose()
-    add(zaru, merge(greens), keep(new MeshStandardMaterial({ color: '#4a7a2e', roughness: 0.6, side: DoubleSide, vertexColors: true })))
-    add(zaru, lump(1, 0.25, kit.seed + 803), matte(kit, '#6a4a2a', { roughness: 1, normalScale: new Vector2(3, 3) }), S.x0 + 0.22, S.top + 0.02, S.z1 - 0.2).scale.set(0.09, 0.05, 0.06)
+    shade(tx, DOMA + 0.005, tz2, 0.9, 0.9, 0.5, 'round')
   }
   // The window: a timber frame, and bamboo bars outside it; the light of the north garden comes in over the sink.
   {
@@ -507,22 +675,55 @@ export function buildDaidokoro (kit: HouseKit): Daidokoro {
     }
     cb.build(cup, cedar, { cast: true })
     shade(cx, BOARD_Y + 0.004, cz - 0.05, w + 0.4, d + 0.5, 0.6)
-    // On top: the chopping board, half a daikon and the knife; the mortar with its pestle.
+    // On top: the rice cooker, the chopping board with half a daikon and the knife, the thermos pot.
     const top = BOARD_Y + C.h
     const board = part('manaita', cup)
-    add(board, woodBox(0.62, 0.05, 0.34, { r: 0.01, grain: 'x', off: r() }), keep(new MeshStandardMaterial({ map: kit.woods.cedar.map, color: '#f0dcc0', roughness: 0.8 })), 13.2, top + 0.025, cz - 0.05, { cast: true, ry: 0.06 })
+    const bx = 13.62
+    add(board, woodBox(0.56, 0.05, 0.32, { r: 0.01, grain: 'x', off: r() }), keep(new MeshStandardMaterial({ map: kit.woods.cedar.map, color: '#f0dcc0', roughness: 0.8 })), bx, top + 0.025, cz - 0.05, { cast: true, ry: 0.06 })
     const daikon = lathe([[0, 0], [0.05, 0.005], [0.075, 0.04], [0.08, 0.16], [0.078, 0.28], [0, 0.29]], 18)
-    add(board, daikon, keep(new MeshStandardMaterial({ color: '#f2efe4', roughness: 0.55, map: kit.speckle.map })), 13.25, top + 0.13, cz - 0.05, { rz: -Math.PI / 2, cast: true })
-    add(board, new CylinderGeometry(0.08, 0.08, 0.004, 18), keep(new MeshStandardMaterial({ color: '#fbf8f0', roughness: 0.4 })), 13.25, top + 0.13, cz - 0.05, { rz: -Math.PI / 2 })
+    add(board, daikon, keep(new MeshStandardMaterial({ color: '#f2efe4', roughness: 0.55, map: kit.speckle.map })), bx + 0.05, top + 0.13, cz - 0.05, { rz: -Math.PI / 2, cast: true })
+    add(board, new CylinderGeometry(0.08, 0.08, 0.004, 18), keep(new MeshStandardMaterial({ color: '#fbf8f0', roughness: 0.4 })), bx + 0.05, top + 0.13, cz - 0.05, { rz: -Math.PI / 2 })
     // The knife: a square-ended vegetable blade and its wooden handle.
-    add(board, new BoxGeometry(0.17, 0.004, 0.055), keep(new MeshStandardMaterial({ color: '#8a8c90', roughness: 0.3, metalness: 0.9 })), 13.02, top + 0.053, cz - 0.12, { ry: 0.3 })
-    add(board, new CylinderGeometry(0.014, 0.016, 0.13, 8), cedar, 12.88, top + 0.06, cz - 0.17, { ry: 0.3, rz: Math.PI / 2 })
-    // The mortar: glazed inside, combed with grooves; the pestle of prickly-ash wood.
-    const mortar = part('suribachi', cup)
-    const mx = 14.05; const mz = cz - 0.04
-    add(mortar, lathe([[0, 0], [0.09, 0], [0.1, 0.01], [0.2, 0.15], [0.21, 0.155], [0.2, 0.158], [0.19, 0.15], [0.09, 0.025], [0, 0.022]], 28), keep(new MeshStandardMaterial({ color: '#8a4a2e', roughness: 0.6, map: kit.speckle.map, normalMap: kit.speckle.normalMap, normalScale: new Vector2(1.5, 1.5) })), mx, top, mz, { cast: true })
-    add(mortar, new CylinderGeometry(0.025, 0.03, 0.62, 8), keep(new MeshStandardMaterial({ color: '#a8885a', roughness: 0.8, map: kit.speckle.map })), mx + 0.08, top + 0.3, mz + 0.05, { rz: -0.45, rx: 0.2, cast: true })
-    shade(mx, top + 0.003, mz, 0.6, 0.6, 0.5, 'round')
+    add(board, new BoxGeometry(0.17, 0.004, 0.055), keep(new MeshStandardMaterial({ color: '#8a8c90', roughness: 0.3, metalness: 0.9 })), bx - 0.18, top + 0.053, cz - 0.12, { ry: 0.3 })
+    add(board, new CylinderGeometry(0.014, 0.016, 0.13, 8), cedar, bx - 0.32, top + 0.06, cz - 0.17, { ry: 0.3, rz: Math.PI / 2 })
+    // The electric rice cooker (電気釜): white enamel with a band of flowers, the domed lid, its handle, the switch lever in front.
+    {
+      const ck = new Group(); ck.userData.info = 'suihanki'; cup.add(ck)
+      const ox = 12.95; const oz = cz - 0.06
+      const flower = (p: Vector3): [number, number, number] => {
+        const a = Math.atan2(p.z, p.x); const band = smooth(0.1, 0.13, p.y) * smooth(0.27, 0.24, p.y)
+        const f = band * Math.pow(Math.max(0, Math.sin(a * 9) * Math.sin((p.y - 0.1) * 40)), 2)
+        return [0.94 - 0.2 * f, 0.92 - 0.5 * f, 0.86 - 0.55 * f]
+      }
+      const parts: Part[] = [
+        { geo: hue(lathe([[0, 0], [0.22, 0], [0.25, 0.02], [0.26, 0.05], [0.26, 0.36], [0.25, 0.38], [0.23, 0.385]], 32), flower) },
+        { geo: hue(lathe([[0.235, 0.38], [0.24, 0.4], [0.2, 0.45], [0.12, 0.48], [0, 0.49]], 32), [0.92, 0.91, 0.88]) },
+        { geo: hue(tube([new Vector3(-0.1, 0.47, 0), new Vector3(-0.07, 0.53, 0), new Vector3(0.07, 0.53, 0), new Vector3(0.1, 0.47, 0)], () => 0.014, 6), [0.25, 0.24, 0.23]) },
+        { geo: hue(eased(0.05, 0.1, 0.12, { r: 0.012, lod: 'far' }), [0.3, 0.3, 0.3]), m: at(0.265, 0.12, 0) },
+        { geo: hue(new BoxGeometry(0.03, 0.012, 0.03), [0.85, 0.18, 0.12]), m: at(0.29, 0.155, 0) }
+      ]
+      for (let i = 0; i < 3; i++) { const a = i / 3 * Math.PI * 2; parts.push({ geo: hue(new CylinderGeometry(0.025, 0.03, 0.03, 8), [0.2, 0.2, 0.2]), m: at(Math.cos(a) * 0.18, -0.015, Math.sin(a) * 0.18) }) }
+      add(ck, merge(parts), enamel, ox, top + 0.03, oz, { ry: Math.PI + 0.3 })
+      shade(ox, top + 0.003, oz, 0.6, 0.6, 0.5, 'round')
+    }
+    // The thermos pot (魔法瓶), pump on top, brown flowers on cream, its handle folded back.
+    {
+      const tp = new Group(); tp.userData.info = 'potto'; cup.add(tp)
+      const ox = 14.2; const oz = cz - 0.06
+      const pat = (p: Vector3): [number, number, number] => {
+        const a = Math.atan2(p.z, p.x)
+        const f = smooth(0.12, 0.2, p.y) * smooth(0.62, 0.55, p.y) * Math.pow(Math.max(0, Math.sin(a * 6 + p.y * 9) * Math.cos(p.y * 22)), 3)
+        return [0.92 - 0.45 * f, 0.88 - 0.6 * f, 0.8 - 0.65 * f]
+      }
+      const parts: Part[] = [
+        { geo: hue(lathe([[0, 0], [0.13, 0], [0.15, 0.03], [0.15, 0.66], [0.14, 0.68]], 28), pat) },
+        { geo: hue(lathe([[0.14, 0.67], [0.15, 0.7], [0.14, 0.76], [0.08, 0.8], [0.05, 0.82], [0.05, 0.86], [0, 0.87]], 28), [0.5, 0.34, 0.24]) },
+        { geo: hue(tube([new Vector3(0.12, 0.72, 0), new Vector3(0.2, 0.74, 0), new Vector3(0.24, 0.7, 0)], t => 0.022 - 0.008 * t, 8), [0.5, 0.34, 0.24]) },
+        { geo: hue(tube([new Vector3(-0.15, 0.62, -0.09), new Vector3(-0.2, 0.72, -0.05), new Vector3(-0.2, 0.72, 0.05), new Vector3(-0.15, 0.62, 0.09)], () => 0.012, 6), [0.3, 0.22, 0.16]) }
+      ]
+      add(tp, merge(parts), enamel, ox, top, oz, { ry: Math.PI - 0.2 })
+      shade(ox, top + 0.003, oz, 0.4, 0.4, 0.5, 'round')
+    }
   }
   // Two plank shelves on the wall above: bowls in stacks and plates on edge above, jars below.
   const tana = part('todana')
@@ -535,47 +736,46 @@ export function buildDaidokoro (kit: HouseKit): Daidokoro {
       for (const x of [12.8, 14.25]) { sb.box(0.04, 0.22, 0.3, x, y - 0.13, sz + 0.02, { grain: 'y' }) }
     }
     sb.build(tana, cedar, { cast: true })
-    // Rice bowls, three stacks of four, upside down; and small plates.
-    const bowl = lathe([[0, 0], [0.04, 0], [0.042, 0.012], [0.07, 0.03], [0.1, 0.075], [0.105, 0.085], [0.1, 0.085], [0.065, 0.04], [0.035, 0.02], [0, 0.02]], 20)
-    const ware: Array<{ m: Matrix4, c: Color }> = []
-    const tones = ['#e8e2d4', '#6a7e8a', '#c8b89a']
-    for (let s = 0; s < 3; s++) {
+    // Rice bowls in stacks upside down, blue-and-white and plain; plates on edge; a red lacquer tray leaning at the back. Each turned with a foot and a lip, the glaze pooled darker in the hollows; all one mesh.
+    const glazeW = keep(new MeshPhysicalMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.25, clearcoat: 0.6, clearcoatRoughness: 0.2 }))
+    const shelfWare: Part[] = []
+    const bowlProf: Array<[number, number]> = [[0, 0.008], [0.03, 0.008], [0.032, 0], [0.042, 0], [0.044, 0.012], [0.07, 0.03], [0.095, 0.065], [0.105, 0.09], [0.107, 0.095], [0.101, 0.094], [0.092, 0.068], [0.066, 0.036], [0.04, 0.02], [0, 0.018]]
+    const stacks: Array<(q: Vector3) => RGB> = [
+      (q) => { const band = Math.exp(-Math.pow((q.y - 0.07) / 0.012, 2)) + Math.exp(-Math.pow((q.y - 0.02) / 0.008, 2)); const k = 1 - 0.12 * Math.exp(-q.y / 0.02); return [k * (0.94 - 0.7 * band), k * (0.93 - 0.55 * band), k * (0.9 - 0.2 * band)] },
+      (q) => { const k = 0.85 + 0.15 * Math.min(1, q.y / 0.09); return [0.42 * k, 0.5 * k, 0.56 * k] },
+      (q) => { const k = q.y < 0.012 ? 0.7 : 1; return [0.86 * k, 0.8 * k, 0.66 * k] }
+    ]
+    for (let st = 0; st < 3; st++) {
       for (let k = 0; k < 4; k++) {
-        ware.push({ m: at(12.95 + s * 0.27, ys[1] as number + 0.1 + k * 0.03, sz + 0.02, 0, Math.PI), c: new Color(tones[s] as string) })
+        ;shelfWare.push({ geo: hue(lathe(bowlProf, 24), stacks[st] as (q: Vector3) => RGB), m: at(12.95 + st * 0.27, ys[1] as number + 0.115 + k * 0.03, sz + 0.02, 0, Math.PI) })
       }
     }
-    many(bowl, keep(new MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.3, clearcoat: 0.6, map: kit.speckle.map })), ware, tana, { cast: true })
-    const plates: Part[] = []
-    for (let k = 0; k < 4; k++) { plates.push({ geo: new CylinderGeometry(0.15, 0.13, 0.015, 20), m: at(13.95 + k * 0.03, ys[1] as number + 0.17, sz + 0.07, 0, Math.PI / 2 - 0.25) }) }
-    add(tana, merge(plates), keep(new MeshPhysicalMaterial({ color: '#d8d2c0', roughness: 0.3, clearcoat: 0.5, map: kit.speckle.map })), 0, 0, 0, { cast: true })
-    // Jars: miso, pickled plums, salt, each with a paper cover tied on.
-    const jars: Array<[number, number, number, string]> = [[12.85, 0.13, 0.3, '#6a4a32'], [13.2, 0.11, 0.26, '#8a6a44'], [13.55, 0.12, 0.33, '#4a3a2c'], [13.9, 0.09, 0.22, '#b89a70'], [14.18, 0.08, 0.2, '#6a5a48']]
-    const glaze = keep(new MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.4, clearcoat: 0.5, map: kit.speckle.map }))
-    const covers: Part[] = []
-    jars.forEach(([x, rr, h, c], i) => {
-      const geo = lathe([[0, 0], [rr * 0.75, 0], [rr, h * 0.35], [rr * 0.92, h * 0.8], [rr * 0.62, h * 0.94], [rr * 0.6, h], [0, h]], 18)
-      const jm = add(tana, geo, glaze.clone(), x, ys[0] as number + 0.018, sz + 0.02, { cast: true })
-      ;(jm.material as MeshPhysicalMaterial).color.set(c)
-      keep(jm.material as MeshPhysicalMaterial)
-      if (i % 2 === 0) {
-        covers.push({ geo: new CylinderGeometry(rr * 0.75, rr * 0.68, 0.04, 14), m: at(x, ys[0] as number + 0.018 + h, sz + 0.02) })
-      }
-    })
-    add(tana, merge(covers), keep(new MeshStandardMaterial({ color: '#e8dcc0', roughness: 0.95, map: kit.speckle.map })), 0, 0, 0)
+    for (let k = 0; k < 4; k++) {
+      const plate = lathe([[0, 0.004], [0.08, 0.004], [0.085, 0], [0.095, 0], [0.098, 0.006], [0.15, 0.022], [0.155, 0.026], [0.15, 0.027], [0.09, 0.012], [0, 0.012]], 28)
+      shelfWare.push({ geo: hue(plate, (q) => { const rim = Math.hypot(q.x, q.z) > 0.13 ? 1 : 0; return rim ? [0.3, 0.38, 0.6] : [0.93, 0.92, 0.88] }), m: at(13.95 + k * 0.03, ys[1] as number + 0.17, sz + 0.07, 0, Math.PI / 2 - 0.25) })
+    }
+    shelfWare.push({ geo: hue(eased(0.6, 0.4, 0.03, { r: 0.012 }), [0.55, 0.08, 0.06]), m: at(13.55, ys[1] as number + 0.22, sz + 0.14, 0, -0.12) })
+    // Jars: miso, pickled plums, salt. A foot, the swelling body, a shoulder and a lip; paper over the mouth tied with string; a written label.
+    const jars: Array<[number, number, number, RGB]> = [[12.85, 0.13, 0.3, [0.42, 0.29, 0.2]], [13.2, 0.11, 0.26, [0.55, 0.42, 0.28]], [13.55, 0.12, 0.33, [0.3, 0.24, 0.18]]]
+    for (const [x, rr, h, c] of jars) {
+      const prof: Array<[number, number]> = [[0, 0.005], [rr * 0.6, 0.005], [rr * 0.62, 0], [rr * 0.75, 0], [rr * 0.78, 0.02], [rr, h * 0.4], [rr * 0.96, h * 0.72], [rr * 0.72, h * 0.88], [rr * 0.62, h * 0.92], [rr * 0.64, h * 0.97], [rr * 0.62, h], [rr * 0.55, h], [0, h - 0.02]]
+      const y0 = ys[0] as number + 0.018
+      shelfWare.push({ geo: hue(lathe(prof, 24, 24), (q) => { const foot = q.y < 0.025 ? 0.55 : 1; const pool = 1 - 0.3 * Math.exp(-Math.pow((q.y - h * 0.86) / 0.03, 2)); const k = foot * pool; return [c[0] * k, c[1] * k, c[2] * k] }), m: at(x, y0, sz + 0.02) })
+      // The paper cover over the mouth, hanging down a little, and the string round the neck.
+      const cover = lathe([[0, 0.012], [rr * 0.68, 0.006], [rr * 0.74, -0.03], [rr * 0.73, -0.05], [rr * 0.7, -0.05], [rr * 0.7, -0.03], [rr * 0.65, 0.004], [0, 0.008]], 14)
+      shelfWare.push({ geo: hue(cover, [0.93, 0.88, 0.76]), m: at(x, y0 + h, sz + 0.02) })
+      shelfWare.push({ geo: hue(new TorusGeometry(rr * 0.66, 0.004, 4, 20), [0.6, 0.48, 0.3]), m: at(x, y0 + h - 0.025, sz + 0.02, 0, Math.PI / 2) })
+      const label = new PlaneGeometry(rr * 0.7, h * 0.35); label.rotateY(Math.PI)
+      shelfWare.push({ geo: hue(label, (q) => Math.abs(q.x) < 0.006 && Math.abs(q.y) < h * 0.13 ? [0.1, 0.1, 0.1] : [0.95, 0.92, 0.84]), m: at(x, y0 + h * 0.45, sz + 0.02 - rr * 1.0 - 0.003) })
+    }
+    add(tana, merge(shelfWare), glazeW, 0, 0, 0, { cast: true })
+    // The mortar on the shelf's end: glazed inside, combed with grooves; the pestle of prickly-ash wood leaning in it.
+    const mortar = part('suribachi', tana)
+    const mx = 14.05; const mz = sz + 0.02; const my = ys[0] as number + 0.018
+    add(mortar, lathe([[0, 0], [0.09, 0], [0.1, 0.01], [0.17, 0.13], [0.18, 0.135], [0.17, 0.138], [0.16, 0.13], [0.09, 0.025], [0, 0.022]], 28), keep(new MeshStandardMaterial({ color: '#8a4a2e', roughness: 0.6, map: kit.speckle.map, normalMap: kit.speckle.normalMap, normalScale: new Vector2(1.5, 1.5) })), mx, my, mz, { cast: true })
+    add(mortar, new CylinderGeometry(0.022, 0.026, 0.5, 8), keep(new MeshStandardMaterial({ color: '#a8885a', roughness: 0.8, map: kit.speckle.map })), mx + 0.06, my + 0.24, mz + 0.06, { rz: -0.3, rx: 0.35 })
     wallShade(13.52, ys[0] as number + 0.35, IN.z1 - 0.005, 2.2, 1.9, 0.25, Math.PI)
   }
-  // The rice tub, its hoops of copper, the paddle on its lid.
-  const ohitsu = part('ohitsu')
-  {
-    const ox = 13.2; const oz = 3.95
-    add(ohitsu, lathe([[0, 0], [0.2, 0], [0.22, 0.02], [0.23, 0.2], [0.21, 0.21], [0, 0.2]], 22), keep(new MeshStandardMaterial({ map: kit.woods.cedar.map, color: '#f0d8b0', roughness: 0.65 })), ox, BOARD_Y, oz, { cast: true })
-    const copper = keep(new MeshStandardMaterial({ color: '#9a5a32', roughness: 0.4, metalness: 0.85 }))
-    for (const y of [0.05, 0.16]) { add(ohitsu, new TorusGeometry(0.228, 0.008, 4, 24), copper, ox, BOARD_Y + y, oz, { rx: Math.PI / 2 }) }
-    add(ohitsu, new CylinderGeometry(0.235, 0.235, 0.03, 22), cedar, ox, BOARD_Y + 0.225, oz)
-    add(ohitsu, woodBox(0.06, 0.012, 0.3, { r: 0.004, grain: 'z' }), cedar, ox + 0.02, BOARD_Y + 0.247, oz + 0.02, { ry: 0.5 })
-    shade(ox, BOARD_Y + 0.004, oz, 0.7, 0.7, 0.55, 'round')
-  }
-
   // ------------------------------------------------------------ hanging from the beam, by the season
   const hang = part('tsurushi')
   const seasonal: Record<'onion' | 'kaki' | 'daikon', Group> = { onion: new Group(), kaki: new Group(), daikon: new Group() }
@@ -596,14 +796,26 @@ export function buildDaidokoro (kit: HouseKit): Daidokoro {
     many(onion, keep(new MeshStandardMaterial({ color: '#ffffff', roughness: 0.6, map: kit.speckle.map })), onions, seasonal.onion, { cast: true })
     add(seasonal.onion, merge(cords.splice(0)), kit.cord)
     // Persimmons, peeled and strung on a straw cord by their stems, drying to sweetness.
+    // Hoshigaki: squashed flat as they dry, wrinkled, dusted white with the sugar that comes out of them.
     const kaki = new SphereGeometry(0.075, 12, 9)
-    kaki.scale(1, 0.85, 1)
+    kaki.scale(1, 0.62, 0.55)
+    {
+      const kp = kaki.getAttribute('position'); const col = new Float32Array(kp.count * 3)
+      for (let i = 0; i < kp.count; i++) {
+        const n = noise3(kp.getX(i) * 40, kp.getY(i) * 40, kp.getZ(i) * 40, 3)
+        const k = 1 + 0.08 * n; kp.setX(i, kp.getX(i) * k); kp.setZ(i, kp.getZ(i) * k)
+        const bloom = Math.max(0, n) * 0.9
+        col[i * 3] = 1 + bloom * 0.6; col[i * 3 + 1] = 1 + bloom * 1.6; col[i * 3 + 2] = 1 + bloom * 2.2
+      }
+      kaki.setAttribute('color', new Float32BufferAttribute(col, 3))
+      kaki.computeVertexNormals()
+    }
     const fruit: Array<{ m: Matrix4, c: Color }> = []
     for (const [z, n] of [[3.0, 8], [3.45, 7], [3.9, 8], [4.35, 6]] as const) {
       cords.push({ geo: tube([new Vector3(bx, by + 0.12, z), new Vector3(bx + 0.01, by - 0.25 - n * 0.16, z)], () => 0.009, 4) })
-      for (let i = 0; i < n; i++) { fruit.push({ m: at(bx + (i % 2 ? 0.07 : -0.07), by - 0.3 - i * 0.16, z, rand(r, 0, 6)), c: new Color().setHSL(rand(r, 0.05, 0.075), 0.75, rand(r, 0.32, 0.42)) }) }
+      for (let i = 0; i < n; i++) { fruit.push({ m: at(bx + (i % 2 ? 0.075 : -0.075), by - 0.3 - Math.floor(i / 2) * 0.2, z, (i % 2 ? 0 : Math.PI) + rand(r, -0.3, 0.3)), c: new Color().setHSL(rand(r, 0.045, 0.065), 0.6, rand(r, 0.22, 0.3)) }) }
     }
-    many(kaki, keep(new MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.45, clearcoat: 0.4, map: kit.speckle.map, normalMap: kit.speckle.normalMap, normalScale: new Vector2(1.5, 1.5) })), fruit, seasonal.kaki, { cast: true })
+    many(kaki, keep(new MeshPhysicalMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.7, clearcoat: 0.1, map: kit.speckle.map, normalMap: kit.speckle.normalMap, normalScale: new Vector2(1.5, 1.5) })), fruit, seasonal.kaki, { cast: true })
     add(seasonal.kaki, merge(cords.splice(0)), straw)
     // Daikon, pulled in early winter and hung by their tops in pairs to wilt for pickling.
     const radish = lathe([[0, 0], [0.025, 0.03], [0.05, 0.2], [0.06, 0.5], [0.055, 0.7], [0.04, 0.78], [0, 0.8]], 12, 16)
@@ -614,6 +826,168 @@ export function buildDaidokoro (kit: HouseKit): Daidokoro {
     }
     many(radish, keep(new MeshStandardMaterial({ color: '#ffffff', roughness: 0.75, map: kit.speckle.map, normalMap: kit.speckle.normalMap, normalScale: new Vector2(1.2, 1.2) })), roots, seasonal.daikon, { cast: true })
     add(seasonal.daikon, merge(cords.splice(0)), straw)
+  }
+
+  // ------------------------------------------------------------ small things: chopsticks, the dish cloth, the bucket, the rice
+  {
+    const soft = keep(new MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.85, map: kit.speckle.map, side: DoubleSide }))
+    const one = (info: string, parts: Part[], mat = soft) => { const m = add(part(info), merge(parts), mat); return m }
+    // A lacquered tube of chopsticks at the back of the cupboard top.
+    const cx = 13.98; const cz = CUPBOARD.z1 - 0.12; const cy = BOARD_Y + CUPBOARD.h
+    const hs: Part[] = [{ geo: hue(lathe([[0, 0], [0.045, 0], [0.047, 0.01], [0.042, 0.16], [0.045, 0.17], [0.04, 0.17], [0.037, 0.02], [0, 0.02]], 18), [0.45, 0.08, 0.06]), m: at(cx, cy, cz) }]
+    for (let i = 0; i < 9; i++) { const a = i / 9 * Math.PI * 2; hs.push({ geo: hue(new CylinderGeometry(0.004, 0.006, 0.23, 5), i % 3 ? [0.6, 0.42, 0.26] : [0.2, 0.14, 0.12]), m: at(cx + Math.cos(a) * 0.022, cy + 0.12, cz + Math.sin(a) * 0.022, 0, Math.cos(a) * 0.1, Math.sin(a) * 0.1) }) }
+    one('hashitate', hs, glazeKitchen)
+    // The dish cloth over the rail at the sink's front, hanging both sides.
+    const cl = new PlaneGeometry(0.34, 0.6, 4, 10)
+    const cp = cl.getAttribute('position')
+    for (let i = 0; i < cp.count; i++) { const y = cp.getY(i); const fold = y > 0 ? 0 : 1; const yy = Math.abs(y); cp.setXYZ(i, cp.getX(i), -yy * 0.9, (fold ? -1 : 1) * (0.02 + yy * 0.05) + 0.01 * Math.sin(cp.getX(i) * 30)) }
+    cl.rotateY(Math.PI / 2); cl.computeVertexNormals()
+    one('fukin', [{ geo: hue(cl, (q) => Math.abs(q.z % 0.08) < 0.012 ? [0.3, 0.42, 0.7] : [0.95, 0.94, 0.9]), m: at(SINK.x0 - 0.05, SINK.top - 0.15, SINK.z0 + 0.4) }])
+    // A galvanised bucket under the sink.
+    const bk = lathe([[0, 0], [0.13, 0], [0.135, 0.01], [0.165, 0.3], [0.17, 0.31], [0.16, 0.31], [0.128, 0.015], [0, 0.012]], 24)
+    one('baketsu', [{ geo: hue(bk, (q) => Math.abs(q.y - 0.1) < 0.01 || Math.abs(q.y - 0.22) < 0.01 ? [0.6, 0.6, 0.58] : [0.78, 0.79, 0.78]) }, { geo: hue(tube(Array.from({ length: 9 }, (_, i) => { const a = i / 8 * Math.PI; return new Vector3(Math.cos(a) * 0.17, 0.31 + Math.sin(a) * 0.04, 0) }), () => 0.004, 4), [0.5, 0.5, 0.5]), m: at(0, 0, 0, 0, -1.2) }].map(q => ({ ...q, m: (q.m ?? at(0, 0, 0)).premultiply(at(17.02, DOMA, 2.8)) })), keep(new MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.4, metalness: 0.7, map: kit.speckle.map })))
+    // A paper sack of the year's rice, thirty kilos, its top folded over, leaning by the step.
+    const sk = new CylinderGeometry(0.26, 0.28, 0.8, 16, 6); sk.scale(1, 1, 0.6)
+    const sp = sk.getAttribute('position')
+    for (let i = 0; i < sp.count; i++) { const y = sp.getY(i); const b = 1 + 0.08 * Math.cos((y / 0.8) * Math.PI); sp.setX(i, sp.getX(i) * b); sp.setZ(i, sp.getZ(i) * b) }
+    sk.computeVertexNormals()
+    one('komebukuro', [{ geo: hue(sk, (q) => Math.abs(q.y) < 0.12 && q.z < 0 ? [0.75, 0.2, 0.15] : [0.86, 0.8, 0.66]), m: at(SACK.x, DOMA + 0.4, SACK.z, 0.2, 0.06) }, { geo: hue(eased(0.5, 0.06, 0.3, { r: 0.02, lod: 'far' }), [0.84, 0.78, 0.64]), m: at(SACK.x, DOMA + 0.82, SACK.z - 0.04, 0.2, 0.3) }])
+    shade(SACK.x, DOMA + 0.004, SACK.z, 0.8, 0.7, 0.5, 'round')
+  }
+
+  // ------------------------------------------------------------ the fridge, the lamp, the ladles, the noren
+  // A small refrigerator of about 1975, against the partition by the cupboard: rounded corners, one door, a chrome handle, the maker's badge.
+  {
+    const fr = part('reizoko')
+    const R = FRIDGE
+    const w = R.x1 - R.x0; const d = R.z1 - R.z0; const h = R.h
+    const cream: [number, number, number] = [0.95, 0.95, 0.93]
+    const parts: Part[] = [
+      { geo: hue(eased(w - 0.06, h - 0.1, d, { r: 0.1 }), cream), m: at(R.x0 + (w - 0.06) / 2, BOARD_Y + 0.08 + (h - 0.1) / 2, (R.z0 + R.z1) / 2) },
+      // The door, a hair proud, its own rounded edge; the dark seal round it.
+      { geo: hue(eased(0.07, h - 0.2, d - 0.06, { r: 0.04 }), cream), m: at(R.x1 - 0.045, BOARD_Y + 0.08 + (h - 0.1) / 2, (R.z0 + R.z1) / 2) },
+      { geo: hue(new BoxGeometry(0.02, h - 0.22, d - 0.08), [0.18, 0.18, 0.18]), m: at(R.x1 - 0.085, BOARD_Y + 0.08 + (h - 0.1) / 2, (R.z0 + R.z1) / 2) },
+      // A kick plate grille, black.
+      { geo: hue(new BoxGeometry(0.02, 0.1, d - 0.2), [0.12, 0.12, 0.12]), m: at(R.x1 - 0.06, BOARD_Y + 0.05, (R.z0 + R.z1) / 2) },
+      // Its feet.
+      ...[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sz]) => ({ geo: hue(new CylinderGeometry(0.04, 0.045, 0.06, 8), [0.15, 0.15, 0.15]), m: at(R.x0 + w / 2 + (sx as number) * (w / 2 - 0.15), BOARD_Y + 0.03, (R.z0 + R.z1) / 2 + (sz as number) * (d / 2 - 0.15)) })),
+      // On top, a crocheted mat and a radio-cassette's worth of things: a tin of tea, a basket.
+      { geo: hue(new CylinderGeometry(0.4, 0.4, 0.008, 24), [0.96, 0.95, 0.9]), m: at(R.x0 + w / 2, BOARD_Y + h + 0.004 - 0.02, (R.z0 + R.z1) / 2) },
+      { geo: hue(new CylinderGeometry(0.1, 0.1, 0.3, 18), [0.2, 0.36, 0.3]), m: at(R.x0 + w / 2 - 0.1, BOARD_Y + h + 0.13, (R.z0 + R.z1) / 2 + 0.15) }
+    ]
+    // On the door: a note pinned under a magnet, two more magnets, a child's drawing.
+    const fx = R.x1 - 0.006
+    for (const [y, z, c] of [[BOARD_Y + 2.0, R.z0 + 0.5, [0.85, 0.2, 0.15]], [BOARD_Y + 1.6, R.z0 + 0.75, [0.95, 0.8, 0.2]], [BOARD_Y + 2.3, R.z0 + 0.85, [0.2, 0.45, 0.8]]] as const) {
+      const mg = new CylinderGeometry(0.035, 0.035, 0.02, 12); mg.rotateZ(Math.PI / 2)
+      parts.push({ geo: hue(mg, [c[0], c[1], c[2]]), m: at(fx + 0.012, y, z) })
+    }
+    const note = new PlaneGeometry(0.28, 0.36); note.rotateY(Math.PI / 2)
+    parts.push({ geo: hue(note, (q) => Math.abs((q.y * 40) % 1) < 0.15 && q.z < 0.1 ? [0.55, 0.55, 0.6] : [0.97, 0.96, 0.9]), m: at(fx + 0.002, BOARD_Y + 1.88, R.z0 + 0.5, 0, 0, 0.06) })
+    const draw = new PlaneGeometry(0.4, 0.3); draw.rotateY(Math.PI / 2)
+    parts.push({ geo: hue(draw, (q) => Math.hypot(q.y + 0.03, q.z - 0.05) < 0.08 ? [0.95, 0.5, 0.1] : q.y < -0.1 ? [0.4, 0.7, 0.3] : [0.96, 0.96, 0.94]), m: at(fx + 0.002, BOARD_Y + 2.28, R.z0 + 0.85) })
+    add(fr, merge(parts), enamel, 0, 0, 0, { cast: true })
+    // The chrome handle, upright at the door's free edge, and the maker's badge.
+    const hz = R.z0 + 0.14; const hy = BOARD_Y + h * 0.62
+    const chrome: Part[] = [
+      { geo: tube([new Vector3(R.x1 - 0.01, hy + 0.3, hz), new Vector3(R.x1 + 0.06, hy + 0.27, hz), new Vector3(R.x1 + 0.065, hy, hz), new Vector3(R.x1 + 0.06, hy - 0.27, hz), new Vector3(R.x1 - 0.01, hy - 0.3, hz)], () => 0.018, 8) },
+      { geo: new BoxGeometry(0.01, 0.05, 0.3), m: at(R.x1 - 0.005, BOARD_Y + h - 0.28, (R.z0 + R.z1) / 2 + 0.1) }
+    ]
+    add(fr, merge(chrome), keep(new MeshStandardMaterial({ color: '#e8eaec', roughness: 0.12, metalness: 1 })))
+    shade(R.x0 + w / 2, BOARD_Y + 0.004, (R.z0 + R.z1) / 2, w + 0.4, d + 0.4, 0.6)
+    wallShade(R.x0 + 0.02, BOARD_Y + h / 2, (R.z0 + R.z1) / 2, d + 0.4, h + 0.3, 0.3, Math.PI / 2)
+  }
+  // The rice tub, on the boards by the step: cypress, its hoops of copper, the paddle on its lid.
+  const ohitsu = part('ohitsu')
+  {
+    const { x: ox, z: oz } = OHITSU
+    add(ohitsu, lathe([[0, 0], [0.2, 0], [0.22, 0.02], [0.23, 0.2], [0.21, 0.21], [0, 0.2]], 22), keep(new MeshStandardMaterial({ map: kit.woods.cedar.map, color: '#ead4b4', roughness: 0.65 })), ox, BOARD_Y, oz, { cast: true })
+    const copper = keep(new MeshStandardMaterial({ color: '#9a5a32', roughness: 0.4, metalness: 0.85 }))
+    const hoops = merge([0.05, 0.16].map(y => ({ geo: new TorusGeometry(0.228, 0.008, 4, 24), m: at(0, y, 0, 0, Math.PI / 2) })))
+    add(ohitsu, hoops, copper, ox, BOARD_Y, oz)
+    add(ohitsu, merge([{ geo: new CylinderGeometry(0.235, 0.235, 0.03, 22), m: at(0, 0.225, 0) }, { geo: woodBox(0.06, 0.012, 0.3, { r: 0.004, grain: 'z' }), m: at(0.02, 0.247, 0.02, 0.5) }]), cedar, ox, BOARD_Y, oz)
+    shade(ox, BOARD_Y + 0.004, oz, 0.7, 0.7, 0.55, 'round')
+  }
+  // A bare circular fluorescent lamp under the ceiling over the boards: two rings of tube under a white steel shade, a pull-cord.
+  const lampTube = keep(new MeshStandardMaterial({ color: '#f2f4f0', emissive: new Color('#e4eeff'), emissiveIntensity: 0.05, roughness: 0.3 }))
+  /** Light pools: the day's, cool, under the window and inside the back door; the lamp's at night on the sink and the earth. */
+  const dayPool = keep(new MeshBasicMaterial({ map: keep(glowTexture()), color: '#cfdcf0', transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false }))
+  const nightPool = keep(new MeshBasicMaterial({ map: keep(glowTexture()), color: '#dfe8ff', transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false }))
+  {
+    const lamp = part('keikoto')
+    // Hung on its flex from the round beam over the earth floor, above the way between the stove and the sink.
+    const lx = LAMP.x; const lz = LAMP.z; const ly = LAMP.y; const hang = 4.07
+    const fit: Part[] = [
+      { geo: hue(new CylinderGeometry(0.03, 0.03, 0.04, 10), [0.2, 0.2, 0.2]), m: at(0, hang - ly - 0.02, 0) },
+      { geo: hue(new CylinderGeometry(0.006, 0.006, hang - ly - 0.04, 5), [0.15, 0.15, 0.15]), m: at(0, (hang - ly) / 2, 0) },
+      { geo: hue(lathe([[0, 0.06], [0.08, 0.06], [0.42, 0.0], [0.44, -0.015], [0.43, -0.02], [0.4, -0.006], [0.08, 0.05], [0, 0.05]], 36), [0.96, 0.96, 0.94]) },
+      { geo: hue(new CylinderGeometry(0.06, 0.06, 0.05, 16), [0.85, 0.85, 0.82]), m: at(0, 0.02, 0) },
+      // The pull-cord from the switch, with its bead.
+      { geo: hue(tube([new Vector3(0.05, 0.0, 0.04), new Vector3(0.08, -0.4, 0.06), new Vector3(0.09, -1.05, 0.06)], () => 0.004, 4), [0.92, 0.9, 0.85]) },
+      { geo: hue(new SphereGeometry(0.022, 8, 6), [0.92, 0.9, 0.85]), m: at(0.09, -1.07, 0.06) }
+    ]
+    add(lamp, merge(fit), enamel, lx, ly, lz)
+    const tubes = merge([{ geo: new TorusGeometry(0.34, 0.03, 8, 40), m: at(0, -0.03, 0, 0, Math.PI / 2) }, { geo: new TorusGeometry(0.22, 0.028, 8, 32), m: at(0, -0.03, 0, 0, Math.PI / 2) }])
+    add(lamp, tubes, lampTube, lx, ly, lz, { receive: false })
+    const flat = (w: number, d: number, x: number, y: number, z: number): Part => { const q = new PlaneGeometry(w, d); q.rotateX(-Math.PI / 2); return { geo: q, m: at(x, y, z) } }
+    const dm = ghost(add(lamp, merge([flat(1.6, 2.0, IN.x1 - 1.2, DOMA + 0.01, (WINDOW.z0 + WINDOW.z1) / 2), flat(1.0, 1.4, SINK.x0 + 0.3, SINK.top + 0.004, SINK.z0 + 0.35), flat(2.2, 1.8, (BACK.x0 + BACK.x1) / 2, DOMA + 0.01, IN.z1 - 0.9)]), dayPool, 0, 0, 0, { receive: false }))
+    dm.renderOrder = 2
+    const nm = ghost(add(lamp, merge([flat(1.4, 1.6, SINK.x0 + 0.35, SINK.top + 0.005, (SINK.z0 + SINK.z1) / 2), flat(3.4, 3.4, lx, DOMA + 0.012, lz)]), nightPool, 0, 0, 0, { receive: false }))
+    nm.renderOrder = 2
+  }
+  // A rack of ladles on the wall by the stove: a bar on two brackets, S-hooks, the soup ladle, the skimmer, the fish slice, a wooden rice paddle.
+  {
+    const rk = part('otama')
+    const ry = DOMA + 2.25; const rz = PART + 0.06; const x0 = 14.95; const x1 = 15.9
+    const woodParts: Part[] = [{ geo: woodBox(x1 - x0, 0.06, 0.035, { r: 0.006, grain: 'x' }), m: at((x0 + x1) / 2, ry, rz + 0.04) }]
+    for (const x of [x0 + 0.05, x1 - 0.05]) { woodParts.push({ geo: woodBox(0.04, 0.1, 0.06, { r: 0.006, grain: 'y' }), m: at(x, ry, rz + 0.02) }) }
+    const metal: Part[] = []
+    const hangs = [x0 + 0.17, x0 + 0.37, x0 + 0.57, x0 + 0.78]
+    hangs.forEach((x, i) => {
+      metal.push({ geo: tube([new Vector3(x, ry + 0.02, rz + 0.03), new Vector3(x, ry + 0.045, rz + 0.06), new Vector3(x, ry - 0.02, rz + 0.08), new Vector3(x, ry - 0.07, rz + 0.07)], () => 0.004, 4) })
+      const hy = ry - 0.07
+      if (i === 0) {
+        // The soup ladle: a deep bowl on a long handle with a hook at its end.
+        metal.push({ geo: tube([new Vector3(x, hy, rz + 0.07), new Vector3(x, hy - 0.32, rz + 0.075)], () => 0.008, 5) })
+        metal.push({ geo: lathe([[0, -0.06], [0.04, -0.055], [0.065, -0.03], [0.07, 0], [0.066, 0.002], [0.062, -0.028], [0.038, -0.05], [0, -0.054]], 16), m: at(x, hy - 0.36, rz + 0.08, 0, Math.PI / 2 - 0.2) })
+      } else if (i === 1) {
+        metal.push({ geo: tube([new Vector3(x, hy, rz + 0.07), new Vector3(x, hy - 0.3, rz + 0.075)], () => 0.007, 5) })
+        metal.push({ geo: new CylinderGeometry(0.07, 0.07, 0.006, 18), m: at(x, hy - 0.37, rz + 0.08, 0, Math.PI / 2) })
+      } else if (i === 2) {
+        metal.push({ geo: tube([new Vector3(x, hy, rz + 0.07), new Vector3(x, hy - 0.26, rz + 0.075)], () => 0.007, 5) })
+        metal.push({ geo: new BoxGeometry(0.11, 0.13, 0.005), m: at(x, hy - 0.33, rz + 0.08) })
+      } else {
+        // The rice paddle hangs from a loop of string through its handle.
+        woodParts.push({ geo: tube([new Vector3(x, hy, rz + 0.07), new Vector3(x, hy - 0.12, rz + 0.07)], () => 0.012, 6) })
+        woodParts.push({ geo: lathe([[0, -0.1], [0.04, -0.095], [0.055, -0.06], [0.05, 0], [0.025, 0.02], [0, 0.02]], 12), m: at(x, hy - 0.22, rz + 0.07, 0, Math.PI / 2).multiply(new Matrix4().makeScale(1, 1, 0.25)) })
+      }
+    })
+    add(rk, merge(woodParts), cedar)
+    add(rk, merge(metal), steel)
+    wallShade(x0 + (x1 - x0) / 2, ry - 0.25, PART + 0.005, x1 - x0 + 0.4, 0.8, 0.25, 0)
+  }
+  // The noren in the doorway to the living room: two widths of indigo cotton on a bamboo rod, the wind from the back door moving it.
+  const noren = part('noren')
+  const norenGeo: BufferGeometry[] = []
+  const norenRest: Float32Array[] = []
+  const NL = 2.0
+  {
+    const nx = NORTH.x0 + 0.17; const top = BEAM - 0.04; const z0 = 0.25; const z1 = 2.55; const pw = (z1 - z0) / 2 - 0.025
+    const cloth = keep(new MeshStandardMaterial({ map: keep(norenTexture()), roughness: 0.95, side: DoubleSide }))
+    for (let i = 0; i < 2; i++) {
+      const geo = new PlaneGeometry(pw, NL, 6, 14)
+      // Each width carries its half of the crest, as the split runs through it.
+      const uv = geo.getAttribute('uv')
+      for (let j = 0; j < uv.count; j++) { uv.setX(j, (uv.getX(j) + (1 - i)) / 2) }
+      geo.rotateY(Math.PI / 2)
+      geo.translate(0, -NL / 2, 0)
+      norenGeo.push(keep(geo))
+      norenRest.push(Float32Array.from(geo.getAttribute('position').array as Float32Array))
+      const m = add(noren, geo, cloth, nx, top, z0 + pw / 2 + i * (pw + 0.05))
+      m.castShadow = true
+    }
+    add(noren, new CylinderGeometry(0.018, 0.018, z1 - z0 + 0.16, 8), bamboo, nx, top + 0.02, (z0 + z1) / 2, { rx: Math.PI / 2 })
+    // The two hooks in the lintel it hangs from.
+    add(noren, merge([z0 - 0.02, z1 + 0.02].map(z => ({ geo: new TorusGeometry(0.03, 0.005, 4, 10), m: at(nx, top + 0.05, z) })) ), iron)
   }
 
   finishShade()
@@ -654,26 +1028,27 @@ export function buildDaidokoro (kit: HouseKit): Daidokoro {
     const pathGeo = flatStone(kit.seed + 805, 0.12)
     const pathStones: Array<{ m: Matrix4, c: Color }> = PATH.map(([x, z, s]) => ({ m: new Matrix4().compose(new Vector3(x, -1.29 - 0.12 * 0.62, z), new Quaternion().setFromEuler(new Euler(0, rand(r, 0, 6.28), 0)), new Vector3(s, 1, s * rand(r, 0.8, 1))), c: new Color().setScalar(rand(r, 0.85, 1.02)) }))
     many(pathGeo, stone, pathStones, outside, { receive: true })
+    // The sandals left on the stone, worn dark where the heel goes, their thongs: one mesh.
     const zori = sandal('zori', 0.56, r)
-    const pair: Part[] = []; const thongs: Part[] = []
+    const pair: Part[] = []
     for (const side of [-1, 1]) {
       const m = at(STONE.x + side * 0.15, STONE.top, STONE.z + 0.02, Math.PI + side * 0.08)
-      pair.push({ geo: zori.sole.clone(), m }); thongs.push({ geo: zori.thong.clone(), m: m.clone() })
+      pair.push({ geo: hue(zori.sole.clone(), [0.6, 0.53, 0.38]), m }, { geo: hue(zori.thong.clone(), [0.16, 0.13, 0.14]), m: m.clone() })
     }
     zori.sole.dispose(); zori.thong.dispose()
-    // Worn: the rush gone dark where the heel goes.
-    add(outside, merge(pair), matte(kit, '#9a8862', { roughness: 0.98 }), 0, 0, 0, { cast: true }).userData.info = 'zori'
-    add(outside, merge(thongs), matte(kit, '#2a2224'), 0, 0, 0).userData.info = 'zori'
-    // A broom of bound broom-corn, leaning by the door.
+    add(outside, merge(pair), matte(kit, '#ffffff', { roughness: 0.98, vertexColors: true })).userData.info = 'zori'
+    // A broom of bound broom-corn leaning by the door: handle, head and binding one mesh.
     const hoki = new Group(); hoki.userData.info = 'hoki'
     hoki.position.set(16.62, DOMA - 0.04, NORTH.z1 + 0.22); hoki.rotation.set(-0.16, 0.3, 0.05)
-    add(hoki, new CylinderGeometry(0.018, 0.02, 3.1, 7), bamboo, 0, 2.05, 0, { cast: true })
     const brush = lathe([[0, 0], [0.16, 0.02], [0.2, 0.15], [0.14, 0.45], [0.06, 0.62], [0.025, 0.7], [0, 0.7]], 14)
     const bp = brush.getAttribute('position')
     for (let i = 0; i < bp.count; i++) { bp.setZ(i, bp.getZ(i) * 0.35) }
     brush.computeVertexNormals()
-    add(hoki, brush, keep(new MeshStandardMaterial({ color: '#b89a58', map: kit.speckle.map, normalMap: kit.speckle.normalMap, normalScale: new Vector2(3, 3), roughness: 0.95 })), 0, 0, 0, { cast: true })
-    add(hoki, new TorusGeometry(0.06, 0.012, 4, 12), kit.cord, 0, 0.62, 0, { rx: Math.PI / 2 })
+    add(hoki, merge([
+      { geo: hue(new CylinderGeometry(0.018, 0.02, 3.1, 7), [0.72, 0.64, 0.42]), m: at(0, 2.05, 0) },
+      { geo: hue(brush, [0.72, 0.6, 0.36]) },
+      { geo: hue(new TorusGeometry(0.06, 0.012, 4, 12), [0.45, 0.36, 0.24]), m: at(0, 0.62, 0, 0, Math.PI / 2) }
+    ]), keep(new MeshStandardMaterial({ color: '#ffffff', vertexColors: true, map: kit.speckle.map, normalMap: kit.speckle.normalMap, normalScale: new Vector2(2.5, 2.5), roughness: 0.92 })), 0, 0, 0, { cast: true })
     outside.add(hoki)
     dg.add(outside)
     doors.push(new SlidingDoor(plan, dg, [leafG, none]))
@@ -706,6 +1081,10 @@ export function buildDaidokoro (kit: HouseKit): Daidokoro {
       sun = v
       mouthMat.emissiveIntensity = lerp(2.2, 1.1, v)
       pool.opacity = lerp(0.42, 0.14, v)
+      // The fluorescent ring is switched on as the light goes.
+      lampTube.emissiveIntensity = lerp(2.2, 0.05, Math.min(1, v * 1.6))
+      nightPool.opacity = lerp(0.3, 0, Math.min(1, v * 1.6))
+      dayPool.opacity = 0.32 * Math.min(1, v * 1.3)
     },
     setSeason (season: Season) {
       seasonal.onion.visible = season === 'spring' || season === 'summer'
@@ -713,6 +1092,18 @@ export function buildDaidokoro (kit: HouseKit): Daidokoro {
       seasonal.daikon.visible = season === 'winter'
     },
     update (time: number) {
+      // The noren stirs: a slow sway from the top, a quicker flutter at the hem, the two widths out of step.
+      norenGeo.forEach((geo, k) => {
+        const p = geo.getAttribute('position'); const rest = norenRest[k] as Float32Array
+        for (let i = 0; i < p.count; i++) {
+          const y = rest[i * 3 + 1] as number; const z = rest[i * 3 + 2] as number
+          const t = -y / NL
+          const sway = Math.sin(time * 0.7 + k * 1.3) * 0.05 + Math.sin(time * 1.9 + k * 2.1 + z * 3) * 0.015
+          p.setX(i, (rest[i * 3] as number) + t * t * sway + t * Math.sin(time * 3.1 + z * 6 + y * 2) * 0.006)
+        }
+        p.needsUpdate = true
+        geo.computeVertexNormals()
+      })
       for (let i = 0; i < N; i++) {
         const s = seeds[i] as number
         const kind = i < 30 ? 0 : i < 40 ? 1 : 2

@@ -178,6 +178,18 @@ function outward (x: number, z: number): number {
   return best
 }
 
+/** Which weed grows at a point: the species come in drifts (foxtail, grasses, mugwort, clover), pampas on the banks; short ones where it is mown. */
+function weedAt (x: number, z: number, r: () => number, bank: boolean, mown: number): Kind {
+  const f = fbm3(x / 7, 5.5, z / 7, 2, 71) + rand(r, -0.18, 0.18)
+  if (bank && mown < 0.5 && r() < 0.06) { return 'susuki' }
+  if (mown > 0.6) { return f < 0.05 ? 'clover' : 'kusa' }
+  return f < -0.22 ? 'ho' : f < 0.12 ? 'kusa' : f < 0.3 ? 'yomogi' : f < 0.42 ? 'clover' : 'kusa'
+}
+/** How tall each weed grows (world units). */
+function sizeOf (kind: Kind, r: () => number): number {
+  return kind === 'ho' ? rand(r, 1.1, 2.1) : kind === 'susuki' ? rand(r, 3.4, 4.8) : kind === 'yomogi' ? rand(r, 1.0, 2.0) : kind === 'clover' ? rand(r, 0.4, 0.8) : rand(r, 0.6, 1.8)
+}
+
 /** Everything that grows outside the wall, placed. */
 function plant (seed: number, road: Road, near: GardenPlanting[]): Stand[] {
   const r = makeRng(seed)
@@ -205,7 +217,8 @@ function plant (seed: number, road: Road, near: GardenPlanting[]): Stand[] {
       const rd = nearest(ROAD, x, z)
       const north = rd.side < 0
       const deep = depthIn(x, z)
-      const k = r()
+      // Species come in patches, not a salt-and-pepper mix: half the draw is where one is.
+      const k = clamp(0.5 + 0.75 * fbm3(x / 21, 4.4, z / 21, 2, seed + 17) + rand(r, -0.22, 0.22), 0, 0.999)
       const ridge = upHill(x, z) > 42
       // Bamboo at the foot of the slope behind the dry garden.
       if (!north && x < -29 && x > -50 && z > -26 && z < 24) {
@@ -231,7 +244,11 @@ function plant (seed: number, road: Road, near: GardenPlanting[]): Stand[] {
       const lean = deep < 0.3 ? rand(r, 0.02, 0.09) : rand(r, 0, 0.03)
       const toOpen = outward(x, z)
       const leanYaw = deep < 0.3 ? toOpen - 1 : rand(r, 0, TAU)
-      const h = kind === 'sugi' ? rand(r, 38, 50) : kind === 'hinoki' ? rand(r, 32, 42) : kind === 'konara' ? rand(r, 22, 34) : kind === 'kaede' ? rand(r, 14, 22) : kind === 'sakura' ? rand(r, 20, 30) : rand(r, 32, 42)
+      let h = kind === 'sugi' ? rand(r, 34, 52) : kind === 'hinoki' ? rand(r, 28, 44) : kind === 'konara' ? rand(r, 20, 36) : kind === 'kaede' ? rand(r, 13, 23) : kind === 'sakura' ? rand(r, 18, 32) : rand(r, 30, 44)
+      // Stands of one age together: some patches young and low, some old and tall; and lower close by the house, so its roofs show from above.
+      h *= 0.78 + 0.42 * clamp(0.5 + 0.8 * fbm3(x / 32, 9.1, z / 32, 2, seed + 19))
+      const ox = Math.max(PLOT.x0 - x, 0, x - PLOT.x1); const oz = Math.max(PLOT.z0 - z, 0, z - PLOT.z1)
+      h *= lerp(0.72, 1, smooth(6, 30, Math.hypot(ox, oz)))
       add(kind, x, z, h, { deep, lean, yaw: leanYaw, y: 0.3 })
     }
   }
@@ -243,6 +260,12 @@ function plant (seed: number, road: Road, near: GardenPlanting[]): Stand[] {
       if (!inside(x, z) || !offPlot(x, z, 1.2) || !offRoad(x, z, 0.2) || !clearOf(x, z, 1.2)) { continue }
       const w = woodAt(x, z)
       const k = r()
+      // Toward the land's edges the wood thickens below, so no light shows between its trunks where the road runs out of sight.
+      const rim = Math.min(x - LAND.x0, LAND.x1 - x, z - LAND.z0, LAND.z1 - z)
+      if (w > 0.3 && rim < 14 && k < 0.45) {
+        if (k < 0.2) { add('shrub', x, z, rand(r, 5, 8), { deep: 0.3 }) } else if (k < 0.3) { add('konara', x, z, rand(r, 9, 15), { deep: 0.4 }) } else { add('sasa', x, z, rand(r, 2.4, 3.4), { deep: 0.4 }) }
+        continue
+      }
       if (w > 0.15 && w < 0.85) {
         // The wood's edge: shrubs and kudzu facing out, sasa and fern at their feet.
         if (k < 0.16) { add('shrub', x, z, rand(r, 4, 7), { deep: 0.2 }) } else if (k < 0.21) { add('kuzu', x, z, rand(r, 5, 9), { yaw: -outward(x, z) + Math.PI / 2, k: rand(r, 1.4, 2.2), deep: 0.1 }) } else if (k < 0.55) { add('sasa', x, z, rand(r, 1.6, 2.6)) } else if (k < 0.75) { add('shida', x, z, rand(r, 1.4, 2.2)) } else if (k < 0.9) { add('kusa', x, z, rand(r, 1.0, 1.8)) }
@@ -274,30 +297,43 @@ function plant (seed: number, road: Road, near: GardenPlanting[]): Stand[] {
       const yard = c.yard > 0.5 && !wallFoot
       const stream = nearest(STREAM, x, z).d
       const bank = stream > 1.4 && stream < 6
-      if (tr && tr.inside >= 1.0) { continue }
+      if (tr && tr.inside >= 0.35) { continue }
       if (stream < 1.4) { continue }
       let p = 0.08
-      if (wallFoot) { p = 0.75 } else if (bund) { p = 0.7 } else if (verge) { p = 0.65 } else if (bank) { p = 0.6 } else if (yard) { p = 0.12 }
+      if (wallFoot) { p = 0.7 } else if (bund) { p = 0.45 } else if (verge) { p = 0.6 } else if (bank) { p = 0.65 } else if (yard) { p = 0.12 }
+      // In drifts, with bare gravel and dust between; thicker where water gathers, by the stream and the fields.
+      const wet = Math.max(smooth(6, 1.5, stream), bund ? 0.6 : 0)
+      p *= clamp(0.25 + 1.1 * (0.5 + fbm3(x / 8, 3.3, z / 8, 2, seed + 23)) + 0.5 * wet, 0, 1.4)
       if (c.worn > 0.4) { p *= 0.2 }
       if (r() > p) { continue }
-      const k = r()
-      const tall = yard ? 0.6 : 1
-      if (k < 0.55) { add('kusa', x, z, rand(r, 0.8, 1.8) * tall) } else if (k < 0.72) { add('ho', x, z, rand(r, 1.2, 2.2) * tall) } else if (k < 0.92) { add('clover', x, z, rand(r, 0.5, 0.9)) } else { add(bank ? 'shida' : 'kusa', x, z, rand(r, 1.0, 1.6)) }
+      // By the gate the verge is mown short.
+      const mown = 1 - smooth(10, 18, Math.hypot(x - GATE.x - 4, (z - GATE.z) * 0.8))
+      const tall = (yard ? 0.6 : bund ? 0.55 : 1) * lerp(1, 0.4, mown) * (0.8 + 0.5 * wet)
+      const kind = weedAt(x, z, r, bank, mown)
+      add(kind, x, z, sizeOf(kind, r) * tall)
     }
   }
-  // ------------------------------------------------------------ the rice, in rows a hand apart
-  for (const t of TERRACES) {
-    for (let z = t.z0 + 1.2; z < t.z1 - 1.0; z += 0.78) {
-      for (let x = t.x0 + 1.2; x < t.x1 - 1.0; x += 4) {
-        const xx = x + 2 + rand(r, -0.1, 0.1)
-        const tr = terraceAt(xx, z)
-        if (!tr || tr.inside < 1.1) { continue }
-        out.push({ kind: 'ine', x: xx, y: t.y + 0.02, z, h: rand(r, 2.4, 2.8), yaw: Math.PI / 2 + rand(r, -0.015, 0.015), k: 1, deep: 0 })
+  // ------------------------------------------------------------ the rice: hills along the bunds (the rest of the field is a carpet in the ground)
+  TERRACES.forEach((t, ti) => {
+    for (let z = t.z0 - 1; z < t.z1 + 1; z += 0.6) {
+      for (let x = t.x0 - 1; x < t.x1 + 1; x += 0.75) {
+        const tr = terraceAt(x, z)
+        if (!tr || tr.i !== ti || tr.inside < 0.75 || tr.inside > 2.4) { continue }
+        out.push({ kind: 'ine', x: x + rand(r, -0.06, 0.06), y: t.y + 0.1, z: z + rand(r, -0.05, 0.05), h: rand(r, 2.4, 2.9), yaw: rand(r, 0, TAU), k: 1, deep: 0, tag: ti })
       }
     }
+  })
+  // The racks the sheaves dry on, in the cut field.
+  for (const [x, z] of [[7, 33.2], [-9, 34.4]] as const) {
+    out.push({ kind: 'hasa', x, y: (TERRACES[0] as { y: number }).y + 0.05, z, h: 4.2, yaw: Math.PI / 2 + rand(r, -0.08, 0.08), k: 1, deep: 0 })
   }
   // ------------------------------------------------------------ weeds in the road's joints, and leaves in its gutters
-  for (const [x, y, z, s] of road.weeds) { if (inside(x, z)) { out.push({ kind: r() < 0.7 ? 'kusa' : 'ho', x, y, z, h: s * rand(r, 0.9, 1.5), yaw: rand(r, 0, TAU), k: 1, deep: 0 }) } }
+  for (const [x, y, z, s] of road.weeds) {
+    if (!inside(x, z) || r() < 0.35) { continue }
+    const mown = 1 - smooth(10, 18, Math.hypot(x - GATE.x - 4, (z - GATE.z) * 0.8))
+    const kind = weedAt(x, z, r, false, mown)
+    out.push({ kind, x, y, z, h: sizeOf(kind, r) * s * lerp(1, 0.45, mown), yaw: rand(r, 0, TAU), k: rand(r, 0.8, 1.2), deep: 0 })
+  }
   for (const [x, y, z] of road.litter) { if (inside(x, z)) { out.push({ kind: 'ochiba', x, y: y + 0.005, z, h: rand(r, 0.6, 1.1), yaw: rand(r, 0, TAU), k: 1, deep: 0 }) } }
   return out
 }
@@ -381,7 +417,71 @@ export function buildLand (seed: number, assets: TreeAssets): Land {
     { pts: Array.from({ length: NX + 1 }, (_, i) => [LAND.x0 + i * GS, LAND.z1] as [number, number]).reverse(), out: [0, 1] }
   ]
   const cutN = edgeRuns.reduce((n, e) => n + e.pts.length * DEPTHS.length, 0)
-  const nv = topN + cutN
+  // The rice in the fields, far off a carpet: shells stacked over each terrace (aEdge.x 2: how high, which terrace and how far in);
+  // and roots hanging out of the cut under the turf (aEdge.x 3: how far down, across).
+  const SHELLS = 8
+  const extra: { pos: number[], nor: number[], edge: number[], idx: number[] } = { pos: [], nor: [], edge: [], idx: [] }
+  TERRACES.forEach((t, ti) => {
+    const x0 = Math.floor(t.x0) - 1; const x1 = Math.ceil(t.x1) + 1; const z0 = Math.floor(t.z0) - 1; const z1 = Math.ceil(t.z1) + 1
+    const w = x1 - x0 + 1; const h = z1 - z0 + 1
+    for (let l = 0; l < SHELLS; l++) {
+      const f = (l + 0.5) / SHELLS
+      const base = extra.pos.length / 3
+      for (let j = 0; j < h; j++) {
+        for (let i = 0; i < w; i++) {
+          const x = x0 + i; const z = z0 + j
+          const tr = terraceAt(x, z)
+          const ins = tr && tr.i === ti ? tr.inside : 0
+          extra.pos.push(x, t.y + 0.08, z); extra.nor.push(0, 1, 0); extra.edge.push(2, f, ti + clamp(ins / 4, 0, 0.99))
+        }
+      }
+      for (let j = 0; j < h - 1; j++) {
+        for (let i = 0; i < w - 1; i++) {
+          const a = base + j * w + i
+          // Only cells inside the field.
+          const tr = terraceAt(x0 + i + 0.5, z0 + j + 0.5)
+          if (!tr || tr.i !== ti || tr.inside < 0.3) { continue }
+          extra.idx.push(a, a + w, a + 1, a + 1, a + w, a + w + 1)
+        }
+      }
+    }
+  })
+  {
+    // Roots: where the wood stands over the cut, many and long; under grass, a fringe of short ones.
+    const rr = makeRng(seed + 61)
+    for (const run of edgeRuns) {
+      const [ox, oz] = run.out
+      const pts = run.pts
+      for (let p = 0; p < pts.length - 1; p++) {
+        const [xa, za] = pts[p] as [number, number]
+        const n = 1 + Math.floor(rr() * 2)
+        for (let q = 0; q < n; q++) {
+          const tt = rr()
+          const x = xa + (ox === 0 ? tt * (pts[p + 1] as [number, number])[0] - tt * xa : 0); const z = za + (oz === 0 ? tt * (pts[p + 1] as [number, number])[1] - tt * za : 0)
+          if (nearest(ROAD, x, z).d < ROAD_HALF + 1) { continue }
+          const wood = woodAt(x, z)
+          const len = wood > 0.3 ? rand(rr, 0.6, 2.6) : rand(rr, 0.15, 0.5)
+          const top = heightAt(x, z) - rand(rr, 0.08, 0.3)
+          const wd = wood > 0.3 ? rand(rr, 0.03, 0.07) : 0.025
+          const sx = -oz; const sz = ox
+          const base = extra.pos.length / 3
+          const swing = rand(rr, -0.25, 0.25)
+          for (let k = 0; k <= 3; k++) {
+            const f = k / 3
+            const out = 0.03 + 0.12 * Math.sin(f * 2.4) * (wood > 0.3 ? 1 : 0.3)
+            const cx = x + ox * out + sx * swing * f * f; const cz = z + oz * out + sz * swing * f * f
+            const y = top - len * f
+            for (const side of [-1, 1]) {
+              extra.pos.push(cx + sx * wd * side * (1 - 0.7 * f), y, cz + sz * wd * side * (1 - 0.7 * f)); extra.nor.push(ox, 0, oz); extra.edge.push(3, f, side)
+            }
+          }
+          for (let k = 0; k < 3; k++) { const a = base + k * 2; extra.idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3) }
+        }
+      }
+    }
+  }
+  const exN = extra.pos.length / 3
+  const nv = topN + cutN + exN
   const pos = new Float32Array(nv * 3)
   const nor = new Float32Array(nv * 3)
   const cov = new Float32Array(topN * 7)
@@ -434,13 +534,23 @@ export function buildLand (seed: number, assets: TreeAssets): Land {
       }
     }
   }
+  // The rice and the roots come last, to be left out when the eye is indoors.
+  const baseIdx = idx.length
+  const eyeW = new Vector3()
+  let view: 'room' | 'out' | 'aerial' = 'out'
+  let indoors = false
+  {
+    const o = topN + cutN
+    pos.set(extra.pos, o * 3); nor.set(extra.nor, o * 3); edge.set(extra.edge, o * 3)
+    for (const i of extra.idx) { idx.push(i + o) }
+  }
   const groundGeo = keep(new BufferGeometry())
   groundGeo.setAttribute('position', new Float32BufferAttribute(pos, 3))
   groundGeo.setIndex(idx)
   groundGeo.computeVertexNormals()
-  // The cut faces keep their straight normals.
+  // The cut faces, the rice and the roots keep their own normals.
   const gn = groundGeo.getAttribute('normal')
-  for (let k = topN; k < nv; k++) { gn.setXYZ(k, nor[k * 3] as number, 0, nor[k * 3 + 2] as number) }
+  for (let k = topN; k < nv; k++) { gn.setXYZ(k, nor[k * 3] as number, nor[k * 3 + 1] as number, nor[k * 3 + 2] as number) }
   groundGeo.setAttribute('aEdge', new Float32BufferAttribute(edge, 3))
   const groundCol = new Float32Array(nv * 3)
   groundGeo.setAttribute('color', new BufferAttribute(groundCol, 3))
@@ -448,7 +558,12 @@ export function buildLand (seed: number, assets: TreeAssets): Land {
   groundGeo.setAttribute('aSun', new BufferAttribute(groundSun, 1))
   const groundLie = new Float32Array(nv)
   groundGeo.setAttribute('aLie', new BufferAttribute(groundLie, 1))
-  const groundU = { uLie: { value: 0 } }
+  const groundU = {
+    uLie: { value: 0 },
+    /** The rice: height (world units), how far each hill spreads, the bend of the heads, colours at the foot and the tips; which terraces are cut. */
+    uRiceH: { value: 2.6 }, uRiceS: { value: 1 }, uBend: { value: 0 }, uRiceA: { value: new Color('#3e6a26') }, uRiceB: { value: new Color('#7aa048') }, uRiceT: { value: new Color('#9ab870') },
+    uCut: { value: new Vector3(0, 0, 0) }
+  }
   // The trees' shade on the ground: a map over the land, each crown splatted into it as a soft ellipse along the sun.
   const SM = 512
   const SPAN = Math.max(LAND.x1 - LAND.x0, LAND.z1 - LAND.z0) + 8
@@ -462,23 +577,86 @@ export function buildLand (seed: number, assets: TreeAssets): Land {
   const groundMat = keep(new MeshLambertMaterial({ vertexColors: true, map: groundTex }))
   groundMat.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vGround;\nattribute float aLie;\nvarying float vLie;\nattribute vec3 aEdge;\nvarying vec3 vEdge;\nvarying float vY;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGround = (modelMatrix * vec4(position, 1.0)).xz;\nvLie = aLie;\nvEdge = aEdge;\nvY = position.y;')
+      .replace('#include <common>', '#include <common>\nvarying vec2 vGround;\nattribute float aLie;\nvarying float vLie;\nattribute vec3 aEdge;\nvarying vec3 vEdge;\nvarying float vY;\nuniform float uRiceH; uniform float uBend; uniform vec3 uCut;')
+      .replace('#include <begin_vertex>', [
+        '#include <begin_vertex>',
+        // The rice's shells rise with the season; the cut field is stubble; ripe heads lean all one way.
+        'if (aEdge.x > 1.5 && aEdge.x < 2.5) {',
+        '  int ti = int(floor(aEdge.z));',
+        '  float cut = ti == 0 ? uCut.x : ti == 1 ? uCut.y : uCut.z;',
+        '  float hh = mix(uRiceH, 0.32, cut);',
+        '  transformed.y += aEdge.y * hh;',
+        '  transformed.x += aEdge.y * aEdge.y * uBend * (1.0 - cut);',
+        '}',
+        'vGround = (modelMatrix * vec4(transformed, 1.0)).xz;\nvLie = aLie;\nvEdge = aEdge;\nvY = transformed.y;'
+      ].join('\n'))
     Object.assign(shader.uniforms, groundU)
     Object.assign(shader.uniforms, shadeU)
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <opaque_fragment>', [
-        'landSunVis = vLandSun * (1.0 - texture2D(uShadeMap, (vGround - uShadeAt.xy) / uShadeAt.z + 0.5).r * uShadeDepth * (1.0 - vEdge.x));',
+        'landSunVis = vLandSun * (1.0 - texture2D(uShadeMap, (vGround - uShadeAt.xy) / uShadeAt.z + 0.5).r * uShadeDepth * (vEdge.x > 0.5 && vEdge.x < 1.5 ? 0.0 : 1.0));',
         '#include <opaque_fragment>'
       ].join('\n'))
     shade.apply(shader, { wrap: 0.15, sunlit: 'aSun' })
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vGround;\nvarying float vLie;\nuniform float uLie;\nuniform sampler2D uShadeMap;\nuniform vec3 uShadeAt;\nuniform float uShadeDepth;\nvarying vec3 vEdge;\nvarying float vY;')
+      .replace('#include <common>', '#include <common>\nvarying vec2 vGround;\nvarying float vLie;\nuniform float uLie;\nuniform sampler2D uShadeMap;\nuniform vec3 uShadeAt;\nuniform float uShadeDepth;\nvarying vec3 vEdge;\nvarying float vY;\nuniform float uRiceS; uniform vec3 uRiceA; uniform vec3 uRiceB; uniform vec3 uRiceT; uniform vec3 uCut;')
       .replace('#include <map_fragment>', [
         // The dry garden has its own ground (garden.ts); this one must not show through its gravel.
         'if (vEdge.x < 0.5 && vGround.x > -13.6 && vGround.x < -4.95 && vGround.y > -9.3 && vGround.y < 8.3) discard;',
         'float along = vGround.x + vGround.y;',
-        'if (vEdge.x > 0.5) {',
+        'if (vEdge.x > 2.5) {',
+        // A root: a thread tapering to its tip, brown, paler where the bark has gone.
+        '  if (abs(vEdge.z) > 1.0 - 0.6 * vEdge.y) discard;',
+        '  diffuseColor.rgb = mix(vec3(0.22, 0.15, 0.1), vec3(0.38, 0.3, 0.22), vEdge.y) * (0.8 + 0.3 * lsN(vGround * 13.0 + vY * 7.0));',
+        '} else if (vEdge.x > 1.5) {',
+        // The rice: hills planted by hand about 30 by 24 cm apart, in rows that wander a little, each hill a little off its
+        // place, its own height and leaning its own way: a fan of blades widening as it rises. As a hill shrinks towards a
+        // pixel (far off, or seen edge-on: the derivatives say which) the fans open into one another and the rows' contrast
+        // fades, so the field becomes an even, softly streaked green long before the pattern could alias.
+        '  float f = vEdge.y; int ti = int(floor(vEdge.z)); float ins = fract(vEdge.z) * 4.0;',
+        '  float cut = ti == 0 ? uCut.x : ti == 1 ? uCut.y : uCut.z;',
+        '  if (ins < 0.9 || f > 0.98) discard;',
+        '  const vec2 SP = vec2(0.75, 0.6);',
+        '  float tf = float(ti);',
+        '  vec2 g = vGround + vec2(lsN(vec2(vGround.y * 0.06, tf * 3.1)) - 0.5, lsN(vec2(vGround.x * 0.05, tf * 5.7 + 2.0)) - 0.5) * vec2(0.8, 0.6);',
+        '  vec2 q = g / SP;',
+        '  vec2 dq = fwidth(q);',
+        '  float px = max(dq.x, dq.y);',
+        '  float fine = 1.0 - smoothstep(0.06, 0.32, px);',
+        '  vec2 c0 = floor(q - 0.5);',
+        '  float hitF = -1.0; float hitB = 0.0; vec2 hitId = vec2(0.0); float hitR = 1.0;',
+        '  float open = (1.0 - fine) * (1.0 - cut);',
+        '  for (int j = 0; j < 2; j++) { for (int i = 0; i < 2; i++) {',
+        '    vec2 id = c0 + vec2(float(i), float(j));',
+        '    float hk = 0.8 + 0.32 * lsH(id + 4.4);',
+        '    float fh = f / mix(hk, 1.0, cut);',
+        '    if (fh > 1.0) continue;',
+        '    vec2 lean = (vec2(lsH(id + 9.2), lsH(id + 5.3)) - 0.5) * 0.3 * fh * fh;',
+        '    vec2 w = g - ((id + 0.5 + (vec2(lsH(id), lsH(id + 7.1)) - 0.5) * 0.4) * SP + lean);',
+        '    float rr = length(w);',
+        '    float spread = mix((0.07 + 0.27 * fh) * uRiceS, 0.06, cut);',
+        '    float reach = mix(spread, 0.5 * uRiceS * (1.0 - cut) + 0.06 * cut, open * fh);',
+        '    if (rr > reach) continue;',
+        // Close to, each shell cuts the blades across: short strokes in a ring that widens as they rise, the stems in the middle low down.
+        '    float nb = 7.0 + floor(lsH(id + 2.0) * 5.0);',
+        '    float blade = abs(fract(atan(w.y, w.x) / 6.2832 * nb + lsH(id) + fh * (0.15 + 0.25 * lsH(id + 2.0))) - 0.5) * 2.0;',
+        '    bool stem = rr < spread * 0.28 && fh < 0.55;',
+        '    bool leaf = rr > spread * 0.3 * fine * (1.0 - cut) && blade < mix(mix(0.5, 0.22, fh), 1.01, 1.0 - fine);',
+        '    if (stem || leaf || rr > spread) {',
+        '      if (fh > hitF) { hitF = fh; hitB = blade; hitId = id; hitR = rr / max(spread, 0.01); }',
+        '    }',
+        '  } }',
+        '  if (hitF < 0.0) discard;',
+        // Dark down among the stems and toward the water, the light on the upper blades, the tips paler;
+        // far off, the field's average, with only a soft streak along the rows.
+        '  float fh = hitF;',
+        '  vec3 rc = mix(uRiceA, uRiceB, fh * fh) * (0.2 + 0.8 * fh * fh) * (0.86 + 0.28 * lsH(hitId + 3.3)) * (0.9 + 0.2 * hitB);',
+        '  rc = mix(rc, uRiceT, smoothstep(0.72, 1.0, fh) * smoothstep(0.35, 1.0, hitR) * 0.55);',
+        '  vec3 even = mix(uRiceA, uRiceB, 0.62) * 0.62 * (0.9 + 0.2 * lsN(vec2(g.x * 0.07, g.y * 0.5) + tf * 9.0));',
+        '  float rows = 1.0 + 0.08 * sin(q.y * 6.2832) * (1.0 - smoothstep(0.15, 0.5, dq.y));',
+        '  rc = mix(even, rc, fine) * rows;',
+        '  diffuseColor.rgb = mix(rc, vec3(0.62, 0.55, 0.38) * (0.6 + 0.5 * f), cut);',
+        '} else if (vEdge.x > 0.5) {',
         // The cut: turf and dark humus with roots, brown topsoil, the orange-brown loam mottled,
         // then weathered rock and stones; under the road, asphalt over crushed stone.
         '  float d = vEdge.y - vY;',
@@ -489,9 +667,24 @@ export function buildLand (seed: number, assets: TreeAssets): Land {
         '  c = mix(c, vec3(0.46, 0.3, 0.17), smoothstep(1.4, 2.2, dd));',
         '  float mott = lsN(vec2(along * 2.3, vY * 2.0));',
         '  c *= 0.85 + 0.3 * mott;',
-        '  c = mix(c, vec3(0.3, 0.27, 0.23), smoothstep(5.0, 8.0, dd + wav * 2.0));',
+        // The rock under the soil: beds of weathered stone dipping a little, lighter and darker, split by joints.
+        '  float rock = smoothstep(5.0, 8.0, dd + wav * 2.0);',
+        '  float bed = vY * 0.9 + along * 0.035 + lsN(vec2(along * 0.08, vY * 0.15)) * 2.2;',
+        '  float bands = 0.86 + 0.1 * sin(bed * 5.0) + 0.08 * sin(bed * 13.0 + 1.3) + 0.1 * lsN(vec2(along * 0.3, bed * 6.0));',
+        '  float plane = smoothstep(0.988, 1.0, abs(sin(bed * 2.3))) * smoothstep(0.3, 0.6, lsN(vec2(along * 0.4, bed)));',
+        '  float jn = lsN(vec2(along * 0.06, floor(bed * 0.7) * 5.1));',
+        '  float joint = smoothstep(0.93, 1.0, 1.0 - abs(fract(along * 0.11 + jn * 3.0 + vY * 0.02) - 0.5) * 2.0) * step(0.5, jn) * smoothstep(0.2, 0.5, lsN(vec2(along, vY * 0.5)));',
+        '  vec3 rc = vec3(0.36, 0.33, 0.29) * bands * (1.0 - 0.5 * plane) * (1.0 - 0.6 * joint) * (0.9 + 0.2 * lsN(vec2(along * 7.0, vY * 7.0)));',
+        '  c = mix(c, rc, rock);',
         '  float stone = smoothstep(0.72, 0.8, lsN(vec2(along * 1.6, vY * 1.6) + 3.0)) * smoothstep(0.6, 3.0, dd);',
         '  c = mix(c, vec3(0.52, 0.5, 0.46) * (0.8 + 0.4 * lsN(vec2(along * 9.0, vY * 9.0))), stone);',
+        // Boulders in the soil, lit on top and dark round their lower rims.
+        '  float bn = lsN(vec2(along * 0.42, vY * 0.5) + 7.0);',
+        '  float boulder = smoothstep(0.8, 0.83, bn) * smoothstep(1.2, 2.6, dd) * (1.0 - rock);',
+        '  float rim = smoothstep(0.79, 0.81, bn) - smoothstep(0.81, 0.86, bn);',
+        '  float lit = lsN(vec2(along * 0.42, vY * 0.5 + 0.35) + 7.0) - bn;',
+        '  c = mix(c, vec3(0.5, 0.48, 0.44) * (0.85 + 2.5 * lit) * (0.85 + 0.3 * lsN(vec2(along * 6.0, vY * 6.0))), boulder);',
+        '  c *= 1.0 - 0.45 * rim * smoothstep(1.2, 2.6, dd) * (1.0 - rock);',
         // Roots: thin dark threads hanging down through the top metre.
         '  float rx = along * 7.0 + lsN(vec2(along * 2.0, vY * 1.5)) * 3.0;',
         '  float root = smoothstep(0.93, 0.99, lsN(vec2(rx, vY * 0.6))) * (1.0 - smoothstep(0.3, 2.6, d));',
@@ -702,7 +895,7 @@ export function buildLand (seed: number, assets: TreeAssets): Land {
   const flow = keep(flowTexture(seed + 30))
   const waterGeo = keep(waterGeometry(seed))
   const waterMat = keep(new MeshStandardMaterial({ color: '#1c2826', roughness: 0.2, metalness: 0.1, transparent: true, opacity: 0.92, envMapIntensity: 0 }))
-  const waterU = { uFlood: { value: 1 } }
+  const waterU = { uFlood: { value: 1 }, uCanopy: { value: 0 } }
   waterMat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = wind.uTime
     shader.uniforms.uFlow = { value: flow }
@@ -713,10 +906,10 @@ export function buildLand (seed: number, assets: TreeAssets): Land {
       .replace('#include <common>', '#include <common>\nvarying vec2 vFlow;\nattribute float aPaddy;\nvarying float vPaddy;\nvarying vec3 vWw;')
       .replace('#include <uv_vertex>', '#include <uv_vertex>\nvFlow = uv; vPaddy = aPaddy; vWw = (modelMatrix * vec4(position, 1.0)).xyz;')
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime; uniform sampler2D uFlow; uniform vec3 uSky; uniform vec3 uZen; uniform float uFlood; varying vec2 vFlow; varying float vPaddy; varying vec3 vWw;')
+      .replace('#include <common>', '#include <common>\nuniform float uTime; uniform sampler2D uFlow; uniform vec3 uSky; uniform vec3 uZen; uniform float uFlood; uniform float uCanopy; varying vec2 vFlow; varying float vPaddy; varying vec3 vWw;')
       .replace('#include <opaque_fragment>', [
         // Still water in a field: the mud under it, the sky in it, no glare of its own.
-        'if (vPaddy > 0.5) { float fr2 = pow(1.0 - abs(dot(normalize(vViewPosition), vec3(0.0, 1.0, 0.0))), 3.0); outgoingLight = mix(vec3(0.045, 0.04, 0.03), mix(uSky, uZen, 0.5) * 0.85, 0.18 + 0.62 * fr2); }',
+        'if (vPaddy > 0.5) { float fr2 = pow(1.0 - abs(dot(normalize(vViewPosition), vec3(0.0, 1.0, 0.0))), 4.0); outgoingLight = mix(vec3(0.03, 0.028, 0.022), mix(uSky, uZen, 0.6) * 0.62, 0.08 + 0.55 * fr2); outgoingLight = mix(outgoingLight, vec3(0.018, 0.034, 0.026), uCanopy * (1.0 - fr2) * 0.75); }',
         '#include <opaque_fragment>'
       ].join('\n'))
       .replace('#include <emissivemap_fragment>', [
@@ -899,6 +1092,17 @@ export function buildLand (seed: number, assets: TreeAssets): Land {
     shadeU.uShadeDepth.value = next === 'winter' ? 0.3 : 0.72
     // The paddies: flooded in spring and summer, drained in autumn, a few puddles in winter.
     waterU.uFlood.value = next === 'spring' || next === 'summer' ? 1 : next === 'winter' ? 0.12 : 0
+    // Under the summer's rice the water between the hills is in shade, and shows little of the sky.
+    waterU.uCanopy.value = next === 'summer' ? 1 : 0
+    // The rice: seedlings standing apart in the water in spring, a dense carpet in summer, gold and bowed in autumn with the top field cut, stubble in winter.
+    const rice = {
+      spring: { h: 0.9, s: 0.42, bend: 0, a: '#3a5e24', b: '#7a9a46', t: '#a6be78', cut: [0, 0, 0] },
+      summer: { h: 2.6, s: 1, bend: 0, a: '#0c2318', b: '#2c5634', t: '#7c9e62', cut: [0, 0, 0] },
+      autumn: { h: 2.4, s: 1, bend: 0.45, a: '#5a4c22', b: '#b89a46', t: '#d2b868', cut: [1, 0, 0] },
+      winter: { h: 0.3, s: 0.3, bend: 0, a: '#6a5a3a', b: '#9a8a5a', t: '#b0a070', cut: [1, 1, 1] }
+    }[next]
+    groundU.uRiceH.value = rice.h; groundU.uRiceS.value = rice.s; groundU.uBend.value = rice.bend
+    groundU.uRiceA.value.set(rice.a); groundU.uRiceB.value.set(rice.b); groundU.uRiceT.value.set(rice.t); groundU.uCut.value.set(...(rice.cut as [number, number, number]))
     lastSun.set(0, 0, 0)
     castShade()
     paintGround()
@@ -968,7 +1172,8 @@ export function buildLand (seed: number, assets: TreeAssets): Land {
     setView (next) {
       // From the room only the south can be seen.
       const room = next === 'room'
-      groundGeo.setDrawRange(0, room ? southCols * NZ * 6 : Infinity)
+      view = next
+      groundGeo.setDrawRange(0, room ? southCols * NZ * 6 : indoors ? baseIdx : Infinity)
       void southIdx
       garden.setView(next)
       house.setView(next)
@@ -977,7 +1182,14 @@ export function buildLand (seed: number, assets: TreeAssets): Land {
     treeStats: () => garden.stats(),
     update (time: number, dt: number, camera: Camera) {
       garden.update(camera)
-      forest.update(camera)
+      // Inside the house (its walls, houseShell.ts) the land is seen only through windows and over the garden wall: nothing small or near is worth building.
+      camera.getWorldPosition(eyeW)
+      const inHouse = eyeW.x > -5.3 && eyeW.x < 17.8 && Math.abs(eyeW.z) < 5.3 && eyeW.y < 6
+      if (inHouse !== indoors) {
+        indoors = inHouse
+        if (view !== 'room') { groundGeo.setDrawRange(0, indoors ? baseIdx : Infinity) }
+      }
+      forest.update(camera, indoors)
       house.update(time, dt, camera)
       vehicles.update(camera)
     },

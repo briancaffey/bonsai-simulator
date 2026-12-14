@@ -87,6 +87,9 @@ class Mesher {
   pos: number[] = []; nor: number[] = []; uv: number[] = []; col: number[] = []; idx: number[] = []
   /** The colour multiplied into every vertex added. */
   rgb: [number, number, number] = [1, 1, 1]
+  /** Runs of the index by what they are (ask.ts): `mark` starts one; '' goes back to the mesh's own name. */
+  private runs: Array<{ start: number, count: number, info: string }> = []
+  mark (info: string) { this.runs.push({ start: this.idx.length, count: 0, info }) }
   private v = new Vector3(); private n = new Vector3()
   vert (p: Vector3, n: Vector3, u: number, v: number, c = 1) {
     this.pos.push(p.x, p.y, p.z); this.nor.push(n.x, n.y, n.z); this.uv.push(u, v); this.col.push(c * this.rgb[0], c * this.rgb[1], c * this.rgb[2])
@@ -183,6 +186,9 @@ class Mesher {
     g.setAttribute('uv', new Float32BufferAttribute(this.uv, 2))
     g.setAttribute('color', new Float32BufferAttribute(this.col, 3))
     g.setIndex(this.idx)
+    this.runs.forEach((r, i) => { r.count = (this.runs[i + 1]?.start ?? this.idx.length) - r.start })
+    const runs = this.runs.filter(r => r.info && r.count > 0)
+    if (runs.length) { g.userData.infoRanges = runs }
     return g
   }
 }
@@ -348,6 +354,7 @@ export function buildHouseShell (seed: number, wind: Wind, shade: LandShade): Ho
   {
     const vx0 = VENT.x - VENT.len / 2; const vx1 = VENT.x + VENT.len / 2
     const y0 = ridgeAt(VENT.x) - 0.3
+    timberM.mark('kemuridashi'); boardM.mark('kemuridashi')
     for (const sz of [1, -1]) {
       for (let i = 0; i < 5; i++) {
         const y = y0 + 0.4 + i * 0.13
@@ -356,6 +363,7 @@ export function buildHouseShell (seed: number, wind: Wind, shade: LandShade): Ho
       for (const x of [vx0, vx1]) { timberM.box(at(x, (y0 + vy) / 2, sz * VENT.half), 0.08, vy - y0, 0.08, 1, 0.7, false) }
     }
     for (const x of [vx0, vx1]) { boardM.box(at(x, (y0 + vy) / 2, 0), 0.04, vy - y0, VENT.half * 2, 0.6, 0.45, false) }
+    timberM.mark(''); boardM.mark('')
     const ve = 0.85; const vs = 0.6; const vc = 1 / Math.hypot(1, vs)
     for (const sz of [1, -1]) {
       laySlope(field, {
@@ -434,6 +442,7 @@ export function buildHouseShell (seed: number, wind: Wind, shade: LandShade): Ho
     // The gutter: hung level a little under the lowest eave tile, falling toward the north-west corner where it drains.
     const gy = YE - 0.22
     const go = 0.16
+    copperM.mark('toi')
     copperM.rgb = [1, 1, 1]
     const ring = [V3(X0 - go, gy + 0.03, -W - go), V3(X1 + go, gy + 0.01, -W - go), V3(X1 + go, gy, W + go), V3(X0 - go, gy + 0.02, W + go)]
     for (let i = 0; i < 4; i++) {
@@ -457,6 +466,7 @@ export function buildHouseShell (seed: number, wind: Wind, shade: LandShade): Ho
       }
     }
     // The drain: from the gutter at the north-west, back to the kitchen's wall and down it.
+    copperM.mark('tatedoi')
     copperM.rgb = patinaRGB(0.3, 9, 0.7)
     const foot = heightAt(17.0, WALLS.z + 0.12)
     const pipe = [V3(X1 - 0.9, gy - 0.12, W + go), V3(X1 - 0.9, gy - 0.45, W + go - 0.1), V3(17.0, gy - 1.3, WALLS.z + 0.14), V3(17.0, gy - 1.6, WALLS.z + 0.14), V3(17.0, foot + 0.25, WALLS.z + 0.14), V3(17.0, foot + 0.12, WALLS.z + 0.32)]
@@ -484,6 +494,7 @@ export function buildHouseShell (seed: number, wind: Wind, shade: LandShade): Ho
       { name: 'west', pt: (u, run) => V3(u, hy(run), -H.x0 - run), u0: H.x0, u1: PENT.xw, runMax: u => Math.min(span, u - H.x0), wetLine: p => smooth(-0.05, 0.25, p.z - W) }
     ]
     const c = new Color()
+    copperM.mark('doban')
     for (const pn of panels) {
       const n = Math.ceil((pn.u1 - pn.u0) / 0.15); const rows = 6
       const idx: number[][] = []
@@ -537,6 +548,7 @@ export function buildHouseShell (seed: number, wind: Wind, shade: LandShade): Ho
     // The gutter round both pents, falling to the rain chain; the chain into a stone basin.
     const gy = hy(0) - 0.24; const go = 0.12
     const ga = V3(H.x0 - go, gy + 0.02, -7.1); const gc = V3(H.x0 - go, gy + 0.03, -H.x0 + go); const gb = V3(PENT.xw + 0.1, gy + 0.02, -H.x0 + go)
+    copperM.mark('toi')
     copperM.rgb = patinaRGB(0.6, 21, 0.75)
     copperM.gutter(ga, gc.clone().add(V3(0, 0, 0.13)), 0.11)
     copperM.gutter(gc.clone().add(V3(-0.13, 0, 0)), gb, 0.11)
@@ -546,6 +558,7 @@ export function buildHouseShell (seed: number, wind: Wind, shade: LandShade): Ho
     const cz = -H.x0 + go; const cx = PENT.chain
     const ground = GARDEN_BOUNDS.y
     const basinTop = ground + 0.32
+    copperM.mark('kusaritoi'); stoneM.mark('kusaritoi')
     copperM.rgb = patinaRGB(0.5, 23, 0.7)
     let k = 0
     const link = new LatheGeometry([0, 1, 2, 3, 4, 5, 6].map(i => new Vector2(0.045 + 0.009 * Math.cos(i / 6 * Math.PI * 2), 0.009 * Math.sin(i / 6 * Math.PI * 2))), 8)
@@ -560,6 +573,7 @@ export function buildHouseShell (seed: number, wind: Wind, shade: LandShade): Ho
     stoneM.add(basin, at(cx, ground, cz), 0.8); basin.dispose()
     const water = new CircleGeometry(0.31, 14); water.rotateX(-Math.PI / 2)
     stoneM.add(water, at(cx, basinTop - 0.04, cz), 0.18); water.dispose()
+    stoneM.mark('')
   }
 
   // ------------------------------------------------------------ the tiled pent on the north-east
@@ -583,6 +597,7 @@ export function buildHouseShell (seed: number, wind: Wind, shade: LandShade): Ho
     })
     layRidge(field, { path: (t, out) => out.set(lerp(WALLS.x1, ex, t), lerp(NE.top, ye, t) + 0.03, lerp(-WALLS.z, ez, t)), layers: 1, cap: 0.11, seed: seed + 152, drop: 0.35, scale: 0.8, bed: false, shadow })
     // Flashing against the wall over the top course.
+    copperM.mark('doban')
     copperM.rgb = [0.4, 0.29, 0.19]
     beam(copperM, V3(NE.xs - 0.05, NE.top + 0.18, -WALLS.z - 0.04), V3(WALLS.x1 + 0.04, NE.top + 0.18, -WALLS.z - 0.04), 0.03, 0.3)
     beam(copperM, V3(WALLS.x1 + 0.04, NE.top + 0.18, -WALLS.z - 0.04), V3(WALLS.x1 + 0.04, NE.top + 0.18, NE.zn + 0.05), 0.03, 0.3)
@@ -820,12 +835,12 @@ export function buildHouseShell (seed: number, wind: Wind, shade: LandShade): Ho
     return mesh
   }
   add(plasterM, mats.plaster as Material, 'plaster')
-  add(boardM, mats.board as Material, 'house')
-  add(timberM, mats.timber as Material, 'house')
-  add(stoneM, mats.stone as Material, 'house')
-  add(copperM, copper, 'house')
-  add(soffitM, mats.soffit as Material, 'house')
-  add(oniM, oniMat, 'kawara')
+  add(boardM, mats.board as Material, 'shitamiita')
+  add(timberM, mats.timber as Material, 'hisashi')
+  add(stoneM, mats.stone as Material, 'soseki')
+  add(copperM, copper, 'doban')
+  add(soffitM, mats.soffit as Material, 'hisashi')
+  add(oniM, oniMat, 'onigawara')
   for (const o of onis) { o.dispose() }
   g.add(field.build(V3(6, 20, -30)))
   const shell = shadow.build()

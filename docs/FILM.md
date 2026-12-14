@@ -165,3 +165,23 @@ npm run film:cut -- --film scripts/film/films/sumi.mjs
 
 Generated results are not the same twice; what was kept is noted beside
 each prompt.
+
+## Where finished films go
+
+Films are made on the desktop and watched from iCloud Drive, which only the
+laptop can write to. So:
+
+- On the desktop, a finished film (the `.mp4`, its `-nomusic` twin, both
+  `.srt` files and `contact.png`) is copied to `~/bonsai-films/<film>/`.
+  Working frames and caches stay in `film-out/`.
+- On the laptop, one command brings everything new across (it is small
+  work: a copy, no rendering). `BONSAI_FILM_HOST` is the laptop's SSH name
+  for the desktop, kept out of this repository:
+
+  ```sh
+  rsync -a --partial "$BONSAI_FILM_HOST":bonsai-films/ \
+    "$HOME/Library/Mobile Documents/com~apple~CloudDocs/Bonsai Simulator/films/"
+  ```
+
+Tested on 14 December 2026 with a two-second clip. The desktop cannot reach
+iCloud itself; when a film is ready there, say so, and the laptop fetches it.

@@ -348,6 +348,8 @@ export function buildKoi (shape: PondShape, mats: Outdoor, keep: <T extends { di
   // Near, the full body; from the rooms or from above, a lighter one (no more than the old fish had).
   const geo = keep(fishGeometry(34, 18))
   const far = keep(fishGeometry(14, 10))
+  // From afar the fins are too fine to see: the body alone, one draw.
+  far.groups.splice(1)
   const map = keep(koiTexture(seed))
   const attr = new InstancedBufferAttribute(new Float32Array(ROWS * 4), 4)
   const attr2 = new InstancedBufferAttribute(new Float32Array(ROWS * 4), 4)
@@ -523,7 +525,7 @@ export function buildKoi (shape: PondShape, mats: Outdoor, keep: <T extends { di
       // The fish notice one by one, the nearest and boldest first.
       for (const f of fish) {
         const d = Math.hypot(f.x - x, f.z - z)
-        if (f.notice < 0 && f.mode !== 'feed') { f.notice = now + rand(r, 0.4, 1.6) + d * rand(r, 0.06, 0.16) }
+        if (f.notice < 0 && f.mode !== 'feed') { f.notice = now + rand(r, 1.4, 2.6) + d * rand(r, 0.08, 0.14) }
       }
     },
     rise (x: number, z: number) {
@@ -583,7 +585,7 @@ export function buildKoi (shape: PondShape, mats: Outdoor, keep: <T extends { di
             f.cx = best.x; f.cz = best.z
             ;[tx, tz] = toward(f, best.x, best.z)
             // Come steadily, slower as it nears, up to the surface for it.
-            cruise = (cold ? 0.24 : 0.62) * smooth(0.15, 1.6, bd) + 0.07
+            cruise = (cold ? 0.28 : 0.72) * smooth(0.15, 1.3, bd) + 0.08
             goal = bd < 1.2 ? 0.03 : 0.16
             tight = 2.2
             f.beat = 1

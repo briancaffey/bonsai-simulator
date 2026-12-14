@@ -88,6 +88,9 @@ try {
   await still('veranda-noon', NOON, veranda)
   await still('veranda-overcast', { day: 40, hour: 11, weather: 'overcast' }, veranda)
   await still('veranda-rain', { day: 40, hour: 14, weather: 'rain', wet: 1 }, veranda)
+  await still('veranda-morning', { day: 40, hour: 8, weather: 'clear' }, veranda)
+  // Low across the water from the near bank, the eye a hand above it.
+  await still('grazing', { day: 40, hour: 12, weather: 'clear' }, { eye: [5.0, -1.27, 11.6], at: [6.0, -1.45, 17.0], lens: 30 })
   await still('veranda-dusk', { day: 40, hour: 18.9, weather: 'clear' }, veranda)
   await still('veranda-winter', { day: 100, hour: 12, weather: 'clear', snow: 0.5 }, veranda)
   await still('veranda-autumn', { day: 74, hour: 15.5, weather: 'fair' }, veranda)

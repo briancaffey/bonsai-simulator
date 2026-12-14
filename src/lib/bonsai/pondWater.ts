@@ -1,6 +1,22 @@
 // The pond's water: what moves on it, what it reflects, and what it does to
 // whatever is under it.
 //
+// What a clear garden pond looks like by day from standing height (from
+// photographs of koi and garden ponds, from pond keepers' notes, and from the
+// optics): a well-kept pond is clear enough to see the bottom at 75 cm (the
+// trade's own test), tinted tea-green by tannin and algae. A person sees it
+// as water by its edges and its surface, not by any colour of its own: a
+// bright thread of meniscus where it meets each stone, a dark wet band just
+// above, stones greener and darker below with algae on their tops; the bed's
+// pebbles bent and swimming as ripples pass, nearer than they are; a moving
+// net of sunlight on the bed and on the fish, sharp in the shallows; sparks
+// of the sun on ripple facets on the sun's side; the sky's sheen growing
+// across the far third, the bed fading under it; dark reflections of wall
+// and trees with clouds between; floating leaves, each with its shadow on
+// the bed a little apart; pollen and dust gathered in the lee. Photographers
+// use a polariser to take the sheen off and see in: without one, the far
+// water is mostly sky. Midday sun gives glare on the surface.
+//
 // A pond is nearly clear looking straight down and nearly a mirror at a
 // grazing angle (Fresnel: about 2 % reflected head on, all of it along the
 // surface). So the surface itself draws only what it reflects: the sky and
@@ -117,6 +133,20 @@ const GLSL_SIM = [
   'float simLap(vec2 p) { vec2 e = vec2(uSimH, 0.0); return (simH(p + e.xy) + simH(p - e.xy) + simH(p + e.yx) + simH(p - e.yx) - 4.0 * simH(p)) / (uSimH * uSimH); }'
 ].join('\n')
 
+/** GLSL for a vertex under the water: the surface's slope over it, as far as it bends what is seen through it. */
+const GLSL_BEND = [
+  'uniform float uWaterY; uniform float uTime; uniform float uWind; uniform vec2 uWindDir;',
+  GLSL_SIM,
+  'vec2 uwBend(vec2 p) {',
+  `  vec2 g = simGrad(p) * ${SIM_TILT.toFixed(2)};`,
+  '  g += vec2(cos(dot(p, vec2(0.8, 0.6)) * 2.3 + uTime * 0.7), cos(dot(p, vec2(-0.5, 0.86)) * 3.1 + uTime * 0.9)) * 0.004;',
+  // The wind's small waves, a slow shiver even when it is still.
+  '  vec2 q = p * 5.0 - uWindDir * uTime * 1.3;',
+  '  g += vec2(sin(q.x + 1.7 * sin(q.y * 0.7)), sin(q.y * 1.2 + 1.3 * sin(q.x * 0.8))) * (0.006 + 0.03 * uWind);',
+  '  return g;',
+  '}'
+].join('\n')
+
 /** GLSL for what lies under the water: absorption and haze toward the eye, refraction and caustics. */
 const GLSL_UNDER = [
   'uniform float uWaterY; uniform vec3 uSigmaA; uniform float uSigmaS; uniform vec3 uBody; uniform vec3 uSunW; uniform float uTime; uniform float uWind; uniform vec2 uWindDir;',
@@ -132,15 +162,20 @@ const GLSL_UNDER = [
   '  float T = exp(-uSigmaS * up);',
   '  return c * exp(-uSigmaA * (up + down)) * T + uBody * (1.0 - T);',
   '}',
-  // The sun through a moving surface: lines where it is curved, and the wind's fine web when it blows.
+  // The sun through a moving surface: bright where the rings and the swell focus it, and the ever-moving net of the
+  // small ripples, two layers drifting across each other; sharp in the shallows, broader and fainter in the deep.
+  'float uwNet(vec2 cp, float t) {',
+  '  return abs(sin(cp.x + sin(cp.y * 1.3 + t * 0.6) + t * 0.35) * sin(cp.y * 1.1 + sin(cp.x * 0.9 - t * 0.5)));',
+  '}',
   'float uwCaustic(vec3 P) {',
   '  float d = uWaterY - P.y;',
   '  if (d <= 0.0) return 1.0;',
-  '  float c = 1.0 - clamp(simLap(P.xz) * d * 0.9, -1.4, 0.75);',
-  '  vec2 cp = P.xz * 2.7 + uWindDir * uTime * 0.5;',
-  '  float a = abs(sin(cp.x + sin(cp.y * 1.3 + uTime * 0.6) + uTime * 0.35) * sin(cp.y * 1.1 + sin(cp.x * 0.9 - uTime * 0.5)));',
-  '  float web = pow(1.0 - a, 7.0) * (0.25 + 1.4 * uWind) * smoothstep(0.0, 0.12, d) * exp(-d * 0.9);',
-  '  return max(c, 0.0) * (1.0 - 0.15 * (0.25 + uWind)) + web * 1.3;',
+  `  float c = 1.0 - clamp(simLap(P.xz) * d * 0.9 * ${SIM_TILT.toFixed(2)}, -1.4, 0.75);`,
+  '  float sharp = mix(12.0, 5.0, smoothstep(0.05, 1.2, d));',
+  '  float a1 = uwNet(P.xz * 3.1 + uWindDir * uTime * 0.3, uTime * 0.9);',
+  '  float a2 = uwNet(P.xz * 4.3 + vec2(3.7, 1.9) - uWindDir.yx * uTime * 0.22, uTime * 0.7 + 2.0);',
+  '  float web = (pow(1.0 - a1, sharp) + pow(1.0 - a2, sharp)) * (0.7 + 0.8 * uWind) * smoothstep(0.0, 0.06, d) * mix(1.0, 0.5, smoothstep(0.3, 1.4, d));',
+  '  return max(c, 0.0) * 0.82 + web * 1.0;',
   '}'
 ].join('\n')
 
@@ -152,14 +187,24 @@ const GLSL_UNDER = [
 export function underwater (shader: Shader, under: Record<string, IUniform>, o: { caustics?: boolean } = {}) {
   Object.assign(shader.uniforms, under)
   shader.vertexShader = shader.vertexShader
-    .replace('#include <common>', '#include <common>\nvarying vec3 vUWP;')
+    .replace('#include <common>', `#include <common>\nvarying vec3 vUWP;\n${GLSL_BEND}`)
     .replace('#include <project_vertex>', [
       '#include <project_vertex>',
       'vec4 uwp = vec4(transformed, 1.0);',
       '#ifdef USE_INSTANCING',
       'uwp = instanceMatrix * uwp;',
       '#endif',
-      'vUWP = (modelMatrix * uwp).xyz;'
+      'vUWP = (modelMatrix * uwp).xyz;',
+      // Seen through the surface, what is under it is nearer than it is (about by the index, 1.33) and swims as the
+      // ripples pass over it; lit, shaded and coloured where it really is.
+      '{',
+      '  float uwd = uWaterY - vUWP.y;',
+      '  if (uwd > 0.0) {',
+      '    vec3 seen = vUWP + vec3(0.0, uwd * 0.25, 0.0);',
+      '    seen.xz -= uwBend(vUWP.xz) * uwd * 0.7;',
+      '    gl_Position = projectionMatrix * viewMatrix * vec4(seen, 1.0);',
+      '  }',
+      '}'
     ].join('\n'))
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', `#include <common>\nvarying vec3 vUWP;\n${GLSL_UNDER}`)
@@ -328,7 +373,7 @@ export function buildPondWater (shape: WaterShape, geo: BufferGeometry, keep: <T
         '  }',
         '  return g;',
         '}',
-        'float pondF = 0.0; float pondCrown = 0.0; float pondHaze = 0.0; vec2 pondBend = vec2(0.0);'
+        'float pondF = 0.0; float pondCrown = 0.0; float pondHaze = 0.0; vec2 pondBend = vec2(0.0); float pondSheen = 0.0; float pondFilm = 0.0; vec3 pondRad = vec3(0.0);'
       ].join('\n'))
       .replace('#include <normal_fragment_maps>', [
         'vec2 wp = vWP.xz;',
@@ -351,7 +396,20 @@ export function buildPondWater (shape: WaterShape, geo: BufferGeometry, keep: <T
         'vec3 Vw = normalize(cameraPosition - vWP);',
         'float cv = max(dot(Nw, Vw), 0.0);',
         'pondF = 0.02 + 0.98 * pow(1.0 - cv, 5.0);',
-        'pondHaze = smoothstep(0.0, 0.015, bedDepth(wp));'
+        // Seen at a slant, the small waves turn more of their faces toward the eye than away: the water's reflectance, taken
+        // over them, is higher than a flat surface's, and grows with distance (the sky's sheen over the far water).
+        'float cvs = max(dot(normalize(vec3(-pondBend.x, 1.0, -pondBend.y)), Vw), 0.0);',
+        'pondSheen = max(0.02 + 0.98 * pow(1.0 - cvs * 0.82, 5.0) - pondF, 0.0) + gust * 0.35;',
+        // A film of dust and pollen in the lee of the bank, where the wind leaves it: dulls the water, a little paler.
+        'pondFilm = smoothstep(-1.4, -0.15, pondSdf(wp + uWindDir * 0.9)) * smoothstep(0.3, 0.75, vnoise(wp * 1.7)) * 0.6;',
+        'pondSheen += pondFilm * 0.08;',
+        'roughnessFactor = min(1.0, roughnessFactor + pondFilm * 0.25);',
+        'pondHaze = smoothstep(0.0, 0.015, bedDepth(wp));',
+        // Facets too small to see one by one, always there: on the sun's side they break its image into sparks (the sun's own
+        // highlight only; what the water reflects and lets through goes by the waves the eye resolves).
+        'vec2 fq = wp * 11.0 + vec2(uTime * 0.9, uTime * 0.6);',
+        'vec2 fine = vec2(sin(fq.x + 2.0 * sin(fq.y * 0.63)), sin(fq.y * 1.17 + 2.0 * sin(fq.x * 0.71))) * (0.03 + 0.05 * uWind) * smoothstep(0.35, 0.8, vnoise(wp * 0.9 + uTime * 0.05));',
+        'normal = normalize((viewMatrix * vec4(normalize(vec3(-slope.x - fine.x, 1.0, -slope.y - fine.y)), 0.0)).xyz);'
       ].join('\n'))
       .replace('#include <lights_fragment_maps>', [
         '#include <lights_fragment_maps>',
@@ -372,12 +430,13 @@ export function buildPondWater (shape: WaterShape, geo: BufferGeometry, keep: <T
         '  radiance = mix(radiance, m.rgb, m.a * step(0.0, rp.w));',
         '}',
         // In a gust the little facets face every way: the patch shows the sky at large more than any one thing in it.
-        'radiance = mix(radiance, envR, clamp(gust * 0.6, 0.0, 0.4));'
+        'radiance = mix(radiance, envR, clamp(gust * 0.6, 0.0, 0.4));',
+        'pondRad = mix(radiance, envR, 0.35);'
       ].join('\n'))
       .replace('#include <opaque_fragment>', [
         // Only what it reflects, and what the eye sees through it by the rest: the bed and the fish draw themselves, seen through water.
-        'float pondA = clamp(pondF * pondHaze + pondCrown * 0.6, 0.0, 1.0);',
-        'vec3 pondC = outgoingLight + vec3(0.8, 0.82, 0.85) * pondCrown * 0.6 * (ambientLightColor + 0.2);',
+        'float pondA = clamp((pondF + pondSheen) * pondHaze + pondCrown * 0.6, 0.0, 1.0);',
+        'vec3 pondC = outgoingLight + pondRad * pondSheen * pondHaze + vec3(0.8, 0.82, 0.85) * pondCrown * 0.6 * (ambientLightColor + 0.2);',
         'outgoingLight = pondC / max(pondA, 1e-3);',
         'diffuseColor.a = pondA;',
         '#include <opaque_fragment>'

@@ -3572,6 +3572,10 @@ export class BonsaiGame {
     const shown = this.house.shown
     const here = this.house.here
     const indoors = !aloft && here !== 'south' && here !== 'west' && here !== 'north'
+    // From the air only the big things cast, and nothing under the roof is drawn.
+    this.house.setAerial(!!aloft)
+    // The can is shown again by its own step each frame (simulate) once the eye comes down.
+    if (aloft && !this.filming) { this.can.group.visible = false }
     // Indoors with nothing outside in view, no land; in the bonsai room seeing only the dry garden, only the south of it.
     if (indoors && !shown.includes('south') && !shown.includes('west') && !shown.includes('north')) { land.group.visible = false; return }
     const inside = indoors && this.house.here === 'zashiki' && !shown.includes('west') && !shown.includes('chanoma')

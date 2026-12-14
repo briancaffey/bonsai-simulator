@@ -500,6 +500,14 @@ export interface Slope {
   at (u: number, v: number, out: Vector3): Vector3
   /** Where, along the eave, the course whose middle is `v` up the slope starts and ends. */
   range (v: number): [number, number]
+  /**
+   * Where a slope is cut (at a valley, where another roof runs into it), a
+   * course may be laid in more than one run: these, low to high, instead of
+   * `range`. Sleeves hang only at the first run's low end and the last's high
+   * end; tiles at a cut are trimmed to it like a hip's. (The shadow shell
+   * still reads `range`.)
+   */
+  ranges? (v: number): Array<[number, number]>
   /** Slope length from the eave to the ridge. */
   vTop: number
   /** A column line, and the column width (default a 53A's 265 mm). */
@@ -563,48 +571,53 @@ export function laySlope (f: TileField, s: Slope) {
     if (v > s.vTop - 0.08) { break }
     const lz = Math.min(1, (s.vTop + 0.04 - v) / TL)
     if (lz < 0.2) { break }
-    const [lo, hi] = s.range(v + Math.min(TILE.expose, s.vTop - v) * 0.5)
-    if (hi - lo < 0.1) { continue }
-    const i0 = Math.floor((lo - s.u0) / pitch); const i1 = Math.ceil((hi - s.u0) / pitch)
-    for (let i = i0; i < i1; i++) {
-      const eaveRow = c === 0 && s.eave !== false
-      const a = Math.max(lo, s.u0 + i * pitch); const b = Math.min(hi, s.u0 + (i + 1) * pitch)
-      // A tile cut along a hip; narrow cuts are left out, the hip's ridge covering the gap.
-      const wf = (b - a) / pitch
-      if (wf < 0.45) { continue }
-      const id = c * 4096 + i + 2048
-      const uc = (a + b) / 2
-      frameAt(s, uc, v, P, X, N, Z)
-      settle(st, seed + c * 31, i, 3 * MM, 4, 0.002)
-      // A tile here and there has slipped or been knocked out of line.
-      const stray = unit(seed, id, 12) < 0.015
-      const off = varyN(seed, id, 2 * MM, 1)
-      const dz = 4 * MM * rowNoise(seed + 9 + c, i, 5) + varyN(seed, id, 2 * MM, 3) - (stray ? 0.03 * unit(seed, id, 14) : 0)
-      const lift = TT + st[0] + 3 * MM * Math.pow(unit(seed, id, 2), 3)
-      P.addScaledVector(X, off).addScaledVector(Z, dz).addScaledVector(N, lift)
-      const eave = eaveRow
-      placed(m, P, X, N, Z, tip + varyN(seed, id, 0.004, 4) + (eave ? -tip * 0.6 : 0), varyN(seed, id, 0.005, 5) + (stray ? vary(seed, id, 0.05, 13) : 0), st[1] * 0.6 + varyN(seed, id, 0.004, 6), wf, 1, lz)
-      // Each tile its own grey: smoked tiles come out of the kiln from silver to near black.
-      tint(_c, base, seed, id, { l: 0.05, c: 0.3, h: 0.05 })
-      const replaced = unit(seed, id, 7) < 0.03
-      if (replaced) { _c.multiplyScalar(0.8); _c.b *= 1.05 }
-      const nearEave = Math.exp(-v / (s.mossReach ?? 1.2))
-      const patch = Math.max(0, rowNoise(seed + 77, i + c * 0.7, 3))
-      const cut = wf < 0.98 ? 0.25 : 0
-      f.put(eave ? 'eave' : 'tile', m, _c,
-        [0.1 * nearEave + 0.1 * cut, 0.55 * nearEave * patch + 0.15 * patch + cut + (s.damp ?? 0), 0, 0],
-        [unit(seed, id, 8) * 5, unit(seed, id, 9) * 5, varyN(seed, id, 0.15, 10), replaced ? 0.2 : 0.7 + 0.3 * unit(seed, id, 11)])
-      // A sleeve tile's wing hangs over the verge.
-      const high = v >= (s.vergeFrom ?? 0)
-      const atLo = high && s.verge?.[0] && i === i0 && a === lo; const atHi = high && s.verge?.[1] && i === i1 - 1 && b === hi
-      if (atLo || atHi) {
-        const ue = atLo ? lo : hi; const sg = atLo ? -1 : 1
-        frameAt(s, ue, v + 0.32 * lz, P, X, N, Z)
-        s.at(ue + sg * 0.05, v + 0.32 * lz, O).sub(P).normalize()
-        P.addScaledVector(O, 0.02).addScaledVector(N, -0.035)
-        const Y = N.clone().cross(O).dot(Z) > 0 ? O : O.clone().negate()
-        placed(m, P, N, Y, Z, 0, 0, 0, 0.75, 0.6, lz)
-        f.put('slab', m, _c, [0.15, 0.2, 0.1, 0], [0, 0, 0, 0.8])
+    const vm = v + Math.min(TILE.expose, s.vTop - v) * 0.5
+    const runs = s.ranges ? s.ranges(vm) : [s.range(vm)]
+    for (let k = 0; k < runs.length; k++) {
+      const [lo, hi] = runs[k] as [number, number]
+      if (hi - lo < 0.1) { continue }
+      const outerLo = k === 0; const outerHi = k === runs.length - 1
+      const i0 = Math.floor((lo - s.u0) / pitch); const i1 = Math.ceil((hi - s.u0) / pitch)
+      for (let i = i0; i < i1; i++) {
+        const eaveRow = c === 0 && s.eave !== false
+        const a = Math.max(lo, s.u0 + i * pitch); const b = Math.min(hi, s.u0 + (i + 1) * pitch)
+        // A tile cut along a hip; narrow cuts are left out, the hip's ridge covering the gap.
+        const wf = (b - a) / pitch
+        if (wf < 0.45) { continue }
+        const id = c * 4096 + i + 2048
+        const uc = (a + b) / 2
+        frameAt(s, uc, v, P, X, N, Z)
+        settle(st, seed + c * 31, i, 3 * MM, 4, 0.002)
+        // A tile here and there has slipped or been knocked out of line.
+        const stray = unit(seed, id, 12) < 0.015
+        const off = varyN(seed, id, 2 * MM, 1)
+        const dz = 4 * MM * rowNoise(seed + 9 + c, i, 5) + varyN(seed, id, 2 * MM, 3) - (stray ? 0.03 * unit(seed, id, 14) : 0)
+        const lift = TT + st[0] + 3 * MM * Math.pow(unit(seed, id, 2), 3)
+        P.addScaledVector(X, off).addScaledVector(Z, dz).addScaledVector(N, lift)
+        const eave = eaveRow
+        placed(m, P, X, N, Z, tip + varyN(seed, id, 0.004, 4) + (eave ? -tip * 0.6 : 0), varyN(seed, id, 0.005, 5) + (stray ? vary(seed, id, 0.05, 13) : 0), st[1] * 0.6 + varyN(seed, id, 0.004, 6), wf, 1, lz)
+        // Each tile its own grey: smoked tiles come out of the kiln from silver to near black.
+        tint(_c, base, seed, id, { l: 0.05, c: 0.3, h: 0.05 })
+        const replaced = unit(seed, id, 7) < 0.03
+        if (replaced) { _c.multiplyScalar(0.8); _c.b *= 1.05 }
+        const nearEave = Math.exp(-v / (s.mossReach ?? 1.2))
+        const patch = Math.max(0, rowNoise(seed + 77, i + c * 0.7, 3))
+        const cut = wf < 0.98 ? 0.25 : 0
+        f.put(eave ? 'eave' : 'tile', m, _c,
+          [0.1 * nearEave + 0.1 * cut, 0.55 * nearEave * patch + 0.15 * patch + cut + (s.damp ?? 0), 0, 0],
+          [unit(seed, id, 8) * 5, unit(seed, id, 9) * 5, varyN(seed, id, 0.15, 10), replaced ? 0.2 : 0.7 + 0.3 * unit(seed, id, 11)])
+        // A sleeve tile's wing hangs over the verge.
+        const high = v >= (s.vergeFrom ?? 0)
+        const atLo = high && outerLo && s.verge?.[0] && i === i0 && a === lo; const atHi = high && outerHi && s.verge?.[1] && i === i1 - 1 && b === hi
+        if (atLo || atHi) {
+          const ue = atLo ? lo : hi; const sg = atLo ? -1 : 1
+          frameAt(s, ue, v + 0.32 * lz, P, X, N, Z)
+          s.at(ue + sg * 0.05, v + 0.32 * lz, O).sub(P).normalize()
+          P.addScaledVector(O, 0.02).addScaledVector(N, -0.035)
+          const Y = N.clone().cross(O).dot(Z) > 0 ? O : O.clone().negate()
+          placed(m, P, N, Y, Z, 0, 0, 0, 0.75, 0.6, lz)
+          f.put('slab', m, _c, [0.15, 0.2, 0.1, 0], [0, 0, 0, 0.8])
+        }
       }
     }
   }

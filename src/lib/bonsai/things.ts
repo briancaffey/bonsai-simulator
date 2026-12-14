@@ -235,7 +235,12 @@ const en: Record<string, Thing> = {
   sashiki: { name: 'Cuttings', native: '挿し木', text: 'Pieces of this year\'s shoots, cut in early summer, their leaves halved, stuck in a tray of fine akadama and kept moist in the shade. Junipers, elms and azaleas root easily; pines hardly ever.' },
   toriki: { name: 'Air layer', native: '取り木', text: 'A ring of bark is stripped from a branch, and the wound is wrapped in wet sphagnum moss and clear film. Roots grow into the moss over a summer; then the branch is cut off below them and potted as a new tree.' },
   kokedama: { name: 'Moss ball', native: '苔玉', text: 'A small plant whose roots are packed in a ball of clay and peat, wrapped in moss and bound with thread, and set on a dish. It is watered by dipping the whole ball in a bowl.' },
-  kusamono: { name: 'Accent planting', native: '草物', text: 'Grass, a fern or a wild flower in a small pot, set beside a tree when it is shown. It says the season and the place: a clump of grass is a meadow, and the tree above it is a tree in that meadow.' }
+  kusamono: { name: 'Accent planting', native: '草物', text: 'Grass, a fern or a wild flower in a small pot, set beside a tree when it is shown. It says the season and the place: a clump of grass is a meadow, and the tree above it is a tree in that meadow.' },
+  // The house's enlargement seen from outside (houseWing.ts, houseShell.ts).
+  amado: { name: 'Storm shutters', native: '雨戸', text: 'Board shutters that slide out of a box at the end of the run and close the whole face of the house at night, in storms and when nobody is home. Every opening of the new wing is still behind them: the rooms inside are not finished.' },
+  geya: { name: 'Lean-to', native: '下屋', text: 'A low roof leaning on the wall of the main block, under its eave, over the corridor, the bath and the workroom. Painted sheet over wooden battens: cheaper and lighter than tile, the way additions were roofed after the war. The paint has chalked from red to brown, and the gutters are galvanised, not copper.' },
+  tanidoi: { name: 'Valley', native: '谷樋', text: 'Where two roofs meet in an inside corner, the water of both runs down one line. A trough of copper is laid under the tiles there, and the tiles are cut back to leave it open, so leaves wash through instead of damming it.' },
+  entotsu: { name: 'Boiler chimney', native: '煙突', text: 'A galvanised flue from the kerosene boiler that heats the bath, up the wall and through the eave under a rain hat. The water is heated outside so the fumes never enter the house.' }
 }
 
 const ja: Record<string, Thing> = {
@@ -463,7 +468,12 @@ const ja: Record<string, Thing> = {
   sashiki: { name: '挿し木', text: '初夏に切ったその年の枝。葉を半分に切り、細かい赤玉土のトレーに挿し、日陰で湿らせておきます。真柏やニレ、さつきはよく根付き、松はめったに付きません。' },
   toriki: { name: '取り木', text: '枝の皮を輪に剥ぎ、湿らせた水苔で包んで透明なフィルムで巻いたもの。夏のあいだに苔の中へ根が出たら、その下で枝を切り、新しい木として鉢に植えます。' },
   kokedama: { name: '苔玉', text: '小さな草木の根を土の玉に包み、苔を巻いて糸で縛り、皿に載せたもの。水は玉ごと鉢の水に浸けてやります。' },
-  kusamono: { name: '草物', text: '草やしだ、山野草を小さな鉢に植えたもの。木を飾るときに添えます。季節と場所を語り、草の一株は野原を、その上の木は野原に立つ一本の木を思わせます。' }
+  kusamono: { name: '草物', text: '草やしだ、山野草を小さな鉢に植えたもの。木を飾るときに添えます。季節と場所を語り、草の一株は野原を、その上の木は野原に立つ一本の木を思わせます。' },
+  // 増築部の外まわり(houseWing.ts、houseShell.ts)。
+  amado: { name: '雨戸', text: '戸袋から引き出して、夜や嵐、留守の時に家の正面をすべて閉じる板戸。新しい棟の開口はまだすべて雨戸の中です。中の部屋ができていません。' },
+  geya: { name: '下屋', text: '母屋の壁に寄せて、その軒下に架けた低い屋根。廊下と風呂と作業場を覆います。木の瓦棒に塗装鉄板を巻いた瓦棒葺きで、瓦より安く軽く、戦後の増築はこう葺かれました。塗装は赤から茶に褪せ、樋は銅でなく亜鉛引きです。' },
+  tanidoi: { name: '谷樋', text: '二つの屋根が入隅で出会う所では、両方の水が一本の線を流れ下ります。そこの瓦の下に銅の樋を敷き、瓦を切り詰めて樋を見せておくと、落ち葉も詰まらずに流れます。' },
+  entotsu: { name: '煙突', text: '風呂を沸かす灯油ボイラーの亜鉛引きの煙突。壁を伝って軒を抜け、雨よけの笠をかぶっています。湯は外で沸かすので、煙が家に入りません。' }
 }
 
 const zh: Record<string, Thing> = {
@@ -691,7 +701,12 @@ const zh: Record<string, Thing> = {
   sashiki: { name: '扦插', native: '挿し木', text: '初夏剪下的当年生枝条,叶子剪去一半,插在细赤玉土的苗盘里,放在阴处保持湿润。真柏、榆和杜鹃容易生根;松几乎插不活。' },
   toriki: { name: '高压', native: '取り木', text: '在枝条上环剥一圈树皮,用湿水苔包住伤口,外面裹上透明膜。一个夏天后根长进水苔,就在根下截断枝条,作为一棵新树上盆。' },
   kokedama: { name: '苔玉', native: '苔玉', text: '小植物的根裹在一团泥炭和黏土里,外面包上苔藓,用线缠紧,放在碟子上。浇水时把整个球浸进一盆水里。' },
-  kusamono: { name: '配草', native: '草物', text: '种在小盆里的草、蕨或山野草,陈列盆景时摆在一旁。它点出季节和地方:一丛草就是一片草地,上面的树便是草地上的一棵树。' }
+  kusamono: { name: '配草', native: '草物', text: '种在小盆里的草、蕨或山野草,陈列盆景时摆在一旁。它点出季节和地方:一丛草就是一片草地,上面的树便是草地上的一棵树。' },
+  // 扩建部分的外观(houseWing.ts、houseShell.ts)。
+  amado: { name: '防雨板窗', native: '雨戸', text: '从一端的戸袋里拉出来的木板窗,夜里、风雨天和没人在家时把整面房子关起来。新厢房的每个开口都还关在它后面:里面的房间还没建好。' },
+  geya: { name: '偏厦', native: '下屋', text: '靠在主屋墙上、在它檐下的低矮屋顶,盖着走廊、浴室和工作间。木条上包涂漆铁皮,比瓦便宜也轻,战后的扩建多这样盖。漆已从红褪成褐色,檐沟是镀锌的,不是铜的。' },
+  tanidoi: { name: '天沟', native: '谷樋', text: '两片屋顶在阴角相交处,两边的雨水沿同一条线流下。瓦下铺一条铜槽,瓦切短把槽露出来,落叶就能冲走而不会堵住。' },
+  entotsu: { name: '锅炉烟囱', native: '煙突', text: '烧洗澡水的煤油锅炉的镀锌烟道,顺墙而上穿过屋檐,顶上戴着防雨帽。水在屋外烧,烟气就不进屋。' }
 }
 
 export const THINGS: Record<Lang, Record<string, Thing>> = { en, ja, zh }

@@ -133,15 +133,16 @@ function tileTexture (seed: number) {
   const W = 512; const n = 8; const s = W / n
   const { c, ctx } = canvas(W, W)
   const r = makeRng(seed)
-  ctx.fillStyle = '#3a3632'; ctx.fillRect(0, 0, W, W)
+  // The grout: a few millimetres of cement, gone grey-brown.
+  ctx.fillStyle = '#7a7268'; ctx.fillRect(0, 0, W, W)
   for (let i = 0; i < n; i++) {
     for (let j = 0; j < n; j++) {
       const l = 84 + r() * 7
       ctx.fillStyle = `hsl(${36 + r() * 10}, ${16 + r() * 12}%, ${l}%)`
-      ctx.fillRect(i * s + 4, j * s + 4, s - 8, s - 8)
+      ctx.fillRect(i * s + 1.5, j * s + 1.5, s - 3, s - 3)
       const g = ctx.createRadialGradient(i * s + s / 2, j * s + s / 2, s * 0.2, i * s + s / 2, j * s + s / 2, s * 0.7)
       g.addColorStop(0, 'rgba(255,255,255,0.08)'); g.addColorStop(1, 'rgba(90,70,40,0.12)')
-      ctx.fillStyle = g; ctx.fillRect(i * s + 3, j * s + 3, s - 6, s - 6)
+      ctx.fillStyle = g; ctx.fillRect(i * s + 1.5, j * s + 1.5, s - 3, s - 3)
     }
   }
   return tex(c)

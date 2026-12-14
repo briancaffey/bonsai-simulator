@@ -175,13 +175,16 @@ export function easedBox (w: number, h: number, d: number, o: EasedOpts = {}): B
   const span = (a: number, n: number, sn: number) => [-(H[a] as number) + er(n, sn, a, -1), ...(cuts[a] as number[]), (H[a] as number) - er(n, sn, a, 1)]
   const B = new Builder()
   const P = [0, 0, 0]
+  // Texture coordinates run on round the section, the same on both sides of
+  // each arris (u: across, the sum of the two coordinates square to the
+  // grain; v: along the grain), so nothing jumps across an eased edge. On the
+  // end grain v is skewed a little so that it changes across the face too
+  // (a frame taken from screen derivatives needs both to change).
+  const [ga, gb] = [0, 1, 2].filter(a => a !== grain) as [number, number]
   const uvOf = (n: number): [number, number] => {
-    if (n !== grain) {
-      const t = 3 - n - grain
-      return [(P[t] as number) + uo, (P[grain] as number) + vo]
-    }
-    const s = n === 0 ? 1 : 0; const t = n === 2 ? 1 : 2
-    return [(P[s] as number) + uo, (P[t] as number) + vo]
+    const across = (P[ga] as number) + (P[gb] as number)
+    if (n !== grain) { return [across + uo, (P[grain] as number) + vo] }
+    return [across + uo, (P[grain] as number) + 0.5 * ((P[ga] as number) - (P[gb] as number)) + vo]
   }
   const put = (n: number, nx: number, ny: number, nz: number, wear: number) => {
     const [u, v] = uvOf(n)
@@ -543,13 +546,17 @@ export function lashing (caneR: number, railR: number, gap: number, lod: Lod = '
 // ---------------------------------------------------------------- merging
 
 /** A piece to merge: its matrix, and a colour (multiplied with the material's) if it differs from the rest. */
-export interface Piece { geo: BufferGeometry, m?: Matrix4, tint?: [number, number, number] }
+export interface Piece { geo: BufferGeometry, m?: Matrix4, tint?: [number, number, number], vary?: [number, number, number, number] }
 
 /**
  * Join pieces into one geometry (one draw call), keeping position, normal,
  * uv and weather (a piece without weather gets 0, 0, 0, 1). If any piece
  * has a `tint`, a colour attribute is written (white for the rest): give
- * the material vertexColors. Indexed. The pieces are disposed.
+ * the material vertexColors. If any piece has a `surfVar` attribute or a
+ * `vary` (0..1 each, as the shelf's `variation: 'attribute'` reads them),
+ * `surfVar` is written, and a piece with neither gets its own from a hash
+ * of where it stands, so merged pieces still differ from each other as
+ * separate ones would. Indexed. The pieces are disposed.
  */
 export function mergePieces (pieces: Piece[]): BufferGeometry {
   let nv = 0; let ni = 0
@@ -561,11 +568,24 @@ export function mergePieces (pieces: Piece[]): BufferGeometry {
   const pos = new Float32Array(nv * 3); const nor = new Float32Array(nv * 3); const uv = new Float32Array(nv * 2); const w = new Float32Array(nv * 4)
   const idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni)
   const col = tinted ? new Float32Array(nv * 3).fill(1) : null
+  const varied = pieces.some(q => q.vary || q.geo.getAttribute('surfVar'))
+  const sv = varied ? new Float32Array(nv * 4) : null
   const v = new Vector3(); const nm = new Matrix3()
   let o = 0; let oi = 0
-  for (const { geo, m, tint } of pieces) {
+  for (const { geo, m, tint, vary } of pieces) {
     const p = geo.getAttribute('position'); const n = geo.getAttribute('normal'); const t = geo.getAttribute('uv'); const wa = geo.getAttribute(WEATHER)
     if (col && tint) { for (let i = 0; i < p.count; i++) { col.set(tint, (o + i) * 3) } }
+    if (sv) {
+      const own = geo.getAttribute('surfVar')
+      if (own && !vary) {
+        for (let i = 0; i < p.count; i++) { sv.set([own.getX(i), own.getY(i), own.getZ(i), own.getW(i)], (o + i) * 4) }
+      } else {
+        v.set(0, 0, 0); if (m) { v.applyMatrix4(m) }
+        const qx = Math.round(v.x * 50); const qy = Math.round(v.y * 50); const qz = Math.round(v.z * 50)
+        const h = vary ?? [hash3(qx, qy, qz, 11), hash3(qx, qy, qz, 12), hash3(qx, qy, qz, 13), hash3(qx, qy, qz, 14)]
+        for (let i = 0; i < p.count; i++) { sv.set(h, (o + i) * 4) }
+      }
+    }
     if (m) { nm.getNormalMatrix(m) }
     for (let i = 0; i < p.count; i++) {
       v.fromBufferAttribute(p, i); if (m) { v.applyMatrix4(m) }
@@ -593,6 +613,7 @@ export function mergePieces (pieces: Piece[]): BufferGeometry {
   g.setAttribute('uv', new BufferAttribute(uv, 2))
   g.setAttribute(WEATHER, new BufferAttribute(w, 4))
   if (col) { g.setAttribute('color', new BufferAttribute(col, 3)) }
+  if (sv) { g.setAttribute('surfVar', new BufferAttribute(sv, 4)) }
   g.setIndex(new BufferAttribute(idx, 1))
   g.computeBoundingSphere()
   return g

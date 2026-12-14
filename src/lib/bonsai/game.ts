@@ -421,6 +421,8 @@ export class BonsaiGame {
   private treeSnow: TreeSnow = buildTreeSnow()
   /** The spot of the tree the camera circles, when it stands away from the bonsai room's table and shelf. */
   private viewSpot: Spot | null = null
+  /** The view the eye rose into the air from, to come down to again. */
+  private below: { target: Vector3, pos: Vector3, spot: Spot | null, tree: number } | null = null
   /** A film playing (film.ts): the shot, where in it, and everything to put back when it stops. Null in normal play. */
   private filming: Filming | null = null
   /** The measure (perf.ts): the debug counter and `scripts/measure.mjs` read it. */
@@ -951,6 +953,8 @@ export class BonsaiGame {
   viewAerial () {
     if (this.state.aerial || !this.land) { return }
     if (this.state.walk) { this.setWalk(false) }
+    const goal = this.camGoal
+    this.below = { target: (goal?.target ?? this.controls.target).clone(), pos: (goal?.pos ?? this.camera.position).clone(), spot: this.viewSpot, tree: this.camTree }
     this.state.aerial = true
     this.camTree = -1
     this.camGoal = null
@@ -967,11 +971,11 @@ export class BonsaiGame {
     this.pushState()
   }
 
-  /** Come back down to the table. With `fly`, by the way the camera went up. */
+  /** Come back down to the view the camera went up from. With `fly`, by the way it went up. */
   leaveAerial (fly = true) {
     if (!this.state.aerial) { return }
     if (fly) {
-      const back = this.tableView()
+      const back = this.below ?? this.tableView()
       this.flight = { t: 0, up: false, from: this.controls.target.clone(), to: back.target, pts: [this.camera.position.clone(), new Vector3(-70, 140, -40), new Vector3(-34, -14, -2), back.pos] }
       this.controls.enabled = false
       this.controls.autoRotate = false
@@ -991,7 +995,9 @@ export class BonsaiGame {
     this.state.aerial = false
     this.setAerialLook(false)
     this.controls.enabled = !this.state.walk
-    this.frameAll(false)
+    const b = this.below
+    this.below = null
+    if (b) { this.goTo(b.target, b.pos, b.spot, false); this.camTree = b.tree } else { this.frameAll(false) }
     this.pushState()
   }
 
@@ -1012,7 +1018,9 @@ export class BonsaiGame {
     // The bonsai and the things on the table are not seen from up here.
     for (const t of this.trees) { t.group.visible = !on }
     for (const p of this.pieces) { p.group.visible = !on }
-    for (const o of [this.kit.hand, this.kit.roll, this.kit.sawdust, this.marker, this.can.group, this.can.spray]) { o.visible = !on }
+    for (const o of [this.kit.hand, this.kit.roll, this.kit.sawdust, this.can.group, this.can.spray]) { o.visible = !on }
+    // The cut marker comes back with the next branch pointed at, not before.
+    this.marker.visible = false
   }
 
   private stepFlight (dt: number) {
@@ -2112,7 +2120,11 @@ export class BonsaiGame {
     if (fog) { fog.far = 0 }
     this.scene.environmentIntensity = 0.25
     let env: WebGLRenderTarget | null = null
+    // The tool roll is on the table, whether or not the room is drawn from where the eye is.
+    const roll = this.kit.roll.visible
+    this.kit.roll.visible = true
     this.house.asAtTable(() => { env = this.pmrem.fromScene(this.scene, 0.035, 0.1, 60, { size: 128, position: new Vector3(0, 1.5, 0.4) }) })
+    this.kit.roll.visible = roll
     this.env = env as unknown as WebGLRenderTarget
     hidden.forEach((o, i) => { o.visible = was[i] as boolean })
     this.roomStale = false
@@ -2743,7 +2755,7 @@ export class BonsaiGame {
     this.closeLook()
     this.asked = a
     this.state.about = a?.key ?? null
-    this.state.aboutAt = a ? whereIs(a.point) : null
+    this.state.aboutAt = a ? whereIs(a.point, a.key) : null
     const v = a ? a.point.clone().project(this.camera) : null
     this.state.aboutXY = v ? [(v.x + 1) / 2, (1 - v.y) / 2] : null
     if (a) { this.audio.click() }
@@ -3706,6 +3718,10 @@ export class BonsaiGame {
     this.house.setAerial(!!aloft)
     // The can is shown again by its own step each frame (simulate) once the eye comes down.
     if (aloft && !this.filming) { this.can.group.visible = false }
+    // The tool roll, and the can at rest, lie in the bonsai room: not drawn through its walls when the room is not.
+    const room = !aloft && shown.includes('zashiki')
+    this.kit.roll.visible = room
+    if (!room && this.can.idle) { this.can.group.visible = false }
     // Indoors with nothing outside in view, no land; in the bonsai room seeing only the dry garden, only the south of it.
     if (indoors && !shown.includes('south') && !shown.includes('west') && !shown.includes('north')) { land.group.visible = false; return }
     const inside = indoors && this.house.here === 'zashiki' && !shown.includes('west') && !shown.includes('chanoma')

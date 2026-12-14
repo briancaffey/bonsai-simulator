@@ -210,7 +210,13 @@ const en: Record<string, Thing> = {
   mado: { name: 'Kitchen window', native: '窓', text: 'A window over the sink, barred outside with bamboo. It lets the steam out and the light of the north side in, which stays even all day: the light to see what you are cutting by.' },
   manaita: { name: 'Chopping board', native: 'まな板', text: 'A board of soft wood that is kind to the knife\'s edge. It is wetted before use, so that smells and stains do not soak in. Half a daikon and the knife lie on it as they were left.' },
   ikezoko: { name: 'Pond bed', native: '池底', text: 'Gravel and stones on the bottom of the pond, fallen from the bank or set there. The water is kept clear enough to see them, and the koi nose among them for food.' },
-  karikomi: { name: 'Clipped shrubs', native: '刈り込み', text: 'Evergreen shrubs sheared into low mounds along the approach. Clipped after the spring growth and again in autumn, they stay dense down to the ground.' }
+  karikomi: { name: 'Clipped shrubs', native: '刈り込み', text: 'Evergreen shrubs sheared into low mounds along the approach. Clipped after the spring growth and again in autumn, they stay dense down to the ground.' },
+  crown: { name: 'Toyota Crown', native: 'クラウン', text: 'A Crown four-door hardtop of the mid 1980s, the seventh of the name. Its advertisements said "itsuka wa Crown": some day, a Crown. A man bought one when he had arrived, and kept it washed for twenty years. The door glass has no frames, and the steering wheel is on the right, as Japan drives on the left.' },
+  keitora: { name: 'Kei truck', native: '軽トラ', text: 'A Suzuki Carry, the smallest class of truck: under the rules of its day no more than 3.2 m long, 1.4 m wide and 550 cc. The cab sits over the front wheels, so the bed is long for the size. Its three sides drop flat for loading. Every farm had one.' },
+  fendermirror: { name: 'Fender mirror', native: 'フェンダーミラー', text: 'Mirrors out on the front wings. Until 1983 the rules allowed no other place. The driver sees them without turning his head, so taxis and some large saloons kept them long after.' },
+  numberplate: { name: 'Number plate', native: 'ナンバープレート', text: 'The place it is registered, a class number, a kana and up to four figures. White with green letters for a private car; yellow with black for a kei. An aluminium seal over the rear plate\'s left bolt shows it was fixed by the transport office.' },
+  lace: { name: 'Lace covers', native: 'レースのカバー', text: 'White lace over the headrests and the seat backs, and a lace cover on the box of tissues on the shelf. In the Showa years a kept car, like a taxi, wore them.' },
+  crates: { name: 'Crates', native: '木箱', text: 'Slatted wooden crates for pots and for vegetables, roped to the truck\'s hooks when it goes on the road.' }
 }
 
 const ja: Record<string, Thing> = {
@@ -414,7 +420,13 @@ const ja: Record<string, Thing> = {
   mado: { name: '台所の窓', text: '流しの上の窓。外に竹の格子。湯気を逃がし、北の庭の光を入れます。北の光は一日中むらがなく、手元を見るのにいちばんです。' },
   manaita: { name: 'まな板', text: '刃に優しい柔らかい木の板。使う前に水で濡らすと、においや色が染み込みません。半分の大根と包丁が、置いたときのままです。' },
   ikezoko: { name: '池底', text: '池の底の砂利と石。岸から落ちたものも、据えたものもあります。水はそれが見えるほど澄ませておき、鯉はその間をつついて餌を探します。' },
-  karikomi: { name: '刈り込み', text: '門までの道沿いに、常緑の低木を低い丸に刈り込んだもの。春の伸びのあとと秋に刈ると、根元まで葉が詰まります。' }
+  karikomi: { name: '刈り込み', text: '門までの道沿いに、常緑の低木を低い丸に刈り込んだもの。春の伸びのあとと秋に刈ると、根元まで葉が詰まります。' },
+  crown: { name: 'クラウン', text: '1980年代半ばの4ドアハードトップ、7代目。広告の言葉は「いつかはクラウン」。ひと仕事を終えた人が買い、二十年洗って乗り続けました。ドアガラスに枠がなく、ハンドルは右。' },
+  keitora: { name: '軽トラ', text: 'スズキ・キャリイ。いちばん小さな区分のトラックで、当時の規格は長さ3.2m、幅1.4m、550ccまで。運転席が前輪の上にあるので、荷台が長くとれます。三方の煽りが倒れて荷を積みやすい。どの農家にも一台ありました。' },
+  fendermirror: { name: 'フェンダーミラー', text: '前のフェンダーに立つミラー。1983年までは、ほかの場所は認められていませんでした。首を回さずに見えるので、タクシーや大きな車は長く使い続けました。' },
+  numberplate: { name: 'ナンバープレート', text: '地名、分類番号、ひらがな、四桁までの数字。自家用は白地に緑、軽は黄色地に黒。後ろのプレートの左のボルトには、陸運局のアルミの封印が掛かっています。' },
+  lace: { name: 'レースのカバー', text: 'ヘッドレストと背もたれに白いレース、棚のティッシュの箱にもレースのカバー。昭和の大事にされた車は、タクシーのようにこれを掛けていました。' },
+  crates: { name: '木箱', text: '鉢や野菜を運ぶ板の木箱。道を走るときは、荷台のフックにロープで縛ります。' }
 }
 
 const zh: Record<string, Thing> = {
@@ -618,7 +630,13 @@ const zh: Record<string, Thing> = {
   mado: { name: '厨房窗', native: '窓', text: '水槽上方的窗,外面装着竹栅。散出蒸汽,引进北面庭院的光;北光整天均匀,最适合看清手里切的东西。' },
   manaita: { name: '砧板', native: 'まな板', text: '软木做的板,不伤刀刃。用前先打湿,气味和颜色就不会渗进去。半根萝卜和菜刀还照原样放着。' },
   ikezoko: { name: '池底', native: '池底', text: '池底的砾石和石头,有的从岸上落下,有的是特意放的。池水保持清澈到看得见它们,锦鲤在其间翻找食物。' },
-  karikomi: { name: '修剪灌木', native: '刈り込み', text: '门前小路两旁,常绿灌木修剪成低矮的圆丘。春梢长出后和秋天各剪一次,枝叶便一直密到根部。' }
+  karikomi: { name: '修剪灌木', native: '刈り込み', text: '门前小路两旁,常绿灌木修剪成低矮的圆丘。春梢长出后和秋天各剪一次,枝叶便一直密到根部。' },
+  crown: { name: '丰田皇冠', native: 'クラウン', text: '1980年代中期的四门硬顶轿车,第七代皇冠。当年的广告语是“总有一天开上皇冠”。人到了这个位置才买一辆,洗洗擦擦开二十年。车门玻璃没有窗框;日本靠左行驶,方向盘在右边。' },
+  keitora: { name: '轻型卡车', native: '軽トラ', text: '铃木Carry,最小一级的卡车:当时的规定是长不过3.2米、宽不过1.4米、排量不过550毫升。驾驶室压在前轮上方,所以车斗显得很长。三面栏板都能放平装货。家家农户都有一辆。' },
+  fendermirror: { name: '翼子板后视镜', native: 'フェンダーミラー', text: '立在前翼子板上的后视镜。1983年以前,日本只允许装在这里。司机不用转头就能看到,所以出租车和一些大轿车一直沿用了很久。' },
+  numberplate: { name: '车牌', native: 'ナンバープレート', text: '登记地名、分类号、一个假名和最多四位数字。私家车白底绿字,轻型车黄底黑字。后牌左边的螺栓上压着运输局的铝封。' },
+  lace: { name: '蕾丝座套', native: 'レースのカバー', text: '头枕和靠背上罩着白色蕾丝,后窗台上的纸巾盒也套着蕾丝。昭和年代用心保养的车,像出租车一样都这样装点。' },
+  crates: { name: '木箱', native: '木箱', text: '装花盆和蔬菜的板条木箱,上路时用绳子绑在车斗的挂钩上。' }
 }
 
 export const THINGS: Record<Lang, Record<string, Thing>> = { en, ja, zh }

@@ -1855,6 +1855,7 @@ export class BonsaiGame {
     /** How many of the cards' small renderers are alive: 0 with no card open, never more than 1. */
     lookLive: () => lookLive(),
     /** The card's view: its centre pixel, a fingerprint of its picture, and its own draw calls and triangles. */
+    vehicles: () => this.land?.group.getObjectByName('vehicles')?.children.map(o => o.userData.vehicle).filter(Boolean),
     look: () => this.look?.sample() ?? null,
     tree: () => this.spec(this.state.focus)?.tree,
     spec: (id?: number) => this.spec(id ?? this.state.focus),

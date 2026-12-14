@@ -27,6 +27,7 @@ import {
 } from './landform'
 import { buildForest, type Forest, type Stand, type Kind } from './forest'
 import { buildRoad, type Road } from './road'
+import { buildVehicles } from './vehicles'
 import { buildHouseShell, type HouseShell } from './houseShell'
 import { makeLandShade } from './landShade'
 import { SkyFog } from './light'
@@ -1076,6 +1077,9 @@ export function buildLand (seed: number, assets: TreeAssets): Land {
   g.add(house.group)
 
   g.traverse((o) => { o.castShadow = false; o.receiveShadow = false })
+  // The owner's car and his kei truck in the yard (vehicles.ts); they settle their own shadows.
+  const vehicles = buildVehicles(seed + 90)
+  g.add(vehicles.group)
   // The road's surfaces show the sun's shadows; its poles cast theirs through a stand-in.
   road.group.traverse((o) => {
     const m = o as Mesh
@@ -1173,6 +1177,7 @@ export function buildLand (seed: number, assets: TreeAssets): Land {
       void southIdx
       garden.setView(next)
       house.setView(next)
+      vehicles.setView(next)
     },
     treeStats: () => garden.stats(),
     update (time: number, dt: number, camera: Camera) {
@@ -1186,9 +1191,10 @@ export function buildLand (seed: number, assets: TreeAssets): Land {
       }
       forest.update(camera, indoors)
       house.update(time, dt, camera)
+      vehicles.update(camera)
     },
     dispose () {
-      forest.dispose(); garden.dispose(); house.dispose(); road.dispose()
+      forest.dispose(); garden.dispose(); house.dispose(); road.dispose(); vehicles.dispose()
       for (const d of disposables) { d.dispose() }
       stones.dispose()
     }

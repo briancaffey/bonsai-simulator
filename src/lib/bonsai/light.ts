@@ -155,7 +155,8 @@ const KITCHEN = { x0: 12.44, x1: 17.62, z0: -0.02, z1: 5.06, top: CEIL + 1.0 }
 export const KITCHEN_LAMP = { x: 15.95, y: 3.15, z: 2.4, r: 0.28, color: [1.0, 0.97, 0.9] as const, power: 12 }
 /** What stands between the lamp and the room: [x0, y0, z0, x1, y1, z1]. */
 const KITCHEN_BLOCKS: ReadonlyArray<readonly [number, number, number, number, number, number]> = [
-  [16.72, 0.58, 2.5, 17.53, 0.67, 4.1], // the sink's top
+  // The sink's top, round its bowl (daidokoro.ts: the bowl from x 16.39 to 17.35, z 3.2 to 4.01).
+  [16.25, 0.58, 2.5, 17.53, 0.67, 3.2], [16.25, 0.58, 4.01, 17.53, 0.67, 4.1], [16.25, 0.58, 3.2, 16.39, 0.67, 4.01], [17.35, 0.58, 3.2, 17.53, 0.67, 4.01],
   [16.1, -1.3, 0.1, 17.5, 0.0, 2.42], // the stove
   [12.62, -0.82, 4.42, 14.42, 1.1, 4.97], // the cupboard
   [12.62, 1.9, 4.6, 14.42, 1.96, 4.97], // the shelves

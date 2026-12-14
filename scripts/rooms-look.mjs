@@ -41,7 +41,7 @@ const VIEWS = {
   'hearth-close': { cam: [[10.6, 0.7, -2.9], [8.9, -0.6, -1.1], 34], doors: { chanomaWest: 1 } },
   'living-table': { cam: [[11.4, 0.9, 4.6], [9.5, -0.2, 2.6], 34], doors: { chanomaWest: 1 } },
   // The kitchen.
-  'kitchen-door': { stand: [11.9, 2.4, -PI / 2, -0.12], doors: ALL_DOORS },
+  'kitchen-door': { stand: [12.95, 0.9, -PI / 2 - 0.3, -0.1], doors: ALL_DOORS },
   'kitchen-n': { stand: [13.3, 2.4, -PI / 2, 0.05], doors: {} },
   'kitchen-w': { stand: [15.3, 0.6, PI, -0.05], doors: {} },
   'kitchen-s': { stand: [16.6, 3.4, PI / 2 - 0.3, 0.0], doors: {} },
@@ -99,13 +99,30 @@ try {
   await page.waitForFunction(() => !!window.__bonsai?.debug.land(), null, { timeout: 120_000 })
   await page.waitForTimeout(2500)
 
+  if (flag('nan')) {
+    // Every mesh whose positions hold a NaN, by its label.
+    const bad = await page.evaluate(() => {
+      const out = []
+      window.__bonsai.scene.traverse(o => {
+        const a = o.geometry?.getAttribute?.('position'); if (!a) { return }
+        for (let i = 0; i < a.array.length; i++) { if (!Number.isFinite(a.array[i])) { const n = []; for (let p = o; p; p = p.parent) { if (p.userData?.info) { n.push(p.userData.info) } } out.push(`${n.join('<') || '(none)'} ${o.type} ${a.count}`); break } }
+      })
+      return out
+    })
+    console.log(bad.join('\n') || 'no NaN')
+  }
   if (flag('calls')) {
     // Count the table view's draw calls by the labelled group each object belongs to.
     // --at living, --at veranda: the measure's living-room or veranda-pond viewpoint instead of the table.
     const at = opt('at', 'table')
     await page.evaluate((at) => {
       const g = window.__bonsai; const d = g.debug
-      if (at === 'living') {
+      if (at === 'gate') {
+        // The measure's gate viewpoint.
+        g.setSpeed(0); d.quality(true)
+        d.sky({ day: 66, hour: 16.3, weather: 'fair' }); d.door('mon', 1)
+        d.stand(25.7, -2.6, Math.PI / 2, 0.02)
+      } else if (at === 'living') {
         g.setSpeed(0); d.quality(true)
         d.sky({ day: 74, hour: 15.5, weather: 'clear' }); d.door('chanomaWest', 1); d.door('fusuma', 1)
         d.stand(9.2, -2.8, Math.PI + 0.08, -0.12, true)

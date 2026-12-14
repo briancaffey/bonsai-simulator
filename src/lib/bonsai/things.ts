@@ -170,7 +170,24 @@ const en: Record<string, Thing> = {
   mizukiri: { name: 'Draining rack', native: '水切りかご', text: 'A rack of white-coated wire on the drainer, where the morning\'s bowls are left upside down to dry.' },
   otama: { name: 'Ladles', native: 'お玉', text: 'A bar on the wall by the stove with the ladles on S-hooks: the soup ladle, the skimmer, the fish slice, the wooden rice paddle.' },
   jaguchi: { name: 'Tap', native: '蛇口', text: 'A single brass tap from the wall, cold water only. The name means a snake\'s mouth: early public taps were cast as dragons.' },
-  goban: { name: 'Go board', native: '碁盤', text: 'A thick block of kaya wood on four legs, with a game left half played. The legs are carved like gardenia fruit, kuchinashi: "no mouth", for the onlooker who must not comment.' }
+  goban: { name: 'Go board', native: '碁盤', text: 'A thick block of kaya wood on four legs, with a game left half played. The legs are carved like gardenia fruit, kuchinashi: "no mouth", for the onlooker who must not comment.' },
+  terebi: { name: 'Television', native: 'テレビ', text: 'A colour set in a case of wood-grain veneer on its own low stand, the video deck on the shelf beneath, a lace cloth on top and a kokeshi doll standing on it. Turned on for the news at seven and the evening drama.' },
+  honbako: { name: 'Bookcase', native: '本箱', text: 'A low bookcase of paperbacks, a dictionary, the children\'s school books, magazines in a pile and the thick red photograph album.' },
+  shinbunkake: { name: 'Newspaper rack', native: '新聞入れ', text: 'A cane-sided rack where the week\'s newspapers wait to be tied up for the paper collector.' },
+  zaisu: { name: 'Floor chair', native: '座椅子', text: 'A chair without legs: a lacquered seat and a bent back on the mats, for sitting long at the table without tiring. The father\'s place.' },
+  chabon: { name: 'Tea tray', native: '茶盆', text: 'A round tray of red lacquer with the tin caddy of green tea and cups turned down, ready for whoever calls.' },
+  haizara: { name: 'Ashtray', native: '灰皿', text: 'A heavy ashtray of cut glass, a cigarette left in its notch. Most men smoked, and every room had one.' },
+  butsudan: { name: 'Family altar', native: '仏壇', text: 'A small cabinet of black lacquer on the tea chest, its doors open on the gilt inside: the tablets of the dead, candle stands, the incense bowl and a bell. Rice and tea are offered each morning.' },
+  senpuki: { name: 'Electric fan', native: '扇風機', text: 'A pale blue fan on a stem, turning its head slowly from side to side. Children speak into it to hear their voices shake.' },
+  katoributa: { name: 'Mosquito-coil pig', native: '蚊遣り豚', text: 'A pottery pig that holds a green coil of insect incense; the smoke drifts out of its mouth all through a summer evening.' },
+  sutobu: { name: 'Paraffin stove', native: '石油ストーブ', text: 'A round stove of enamel and chrome, the flame glowing orange in its cage, a kettle on top singing. It is lit when the frosts begin.' },
+  denwa: { name: 'Telephone', native: '電話', text: 'The house telephone, cream, on a crocheted mat on the shoe cupboard, with the notepad and pencil beside it. It is answered with the family name.' },
+  surippa: { name: 'Slippers', native: 'スリッパ', text: 'Slippers for guests set in a row on the boards, toes toward the house, so a visitor steps up out of their shoes and straight into them.' },
+  shojo: { name: 'Certificate', native: '賞状', text: 'A certificate of merit in a gilt frame: a prize from school or a prize for the best rice of the year, hung where visitors will see it.' },
+  hashitate: { name: 'Chopsticks', native: '箸立て', text: 'A lacquered tube of the family\'s chopsticks, each person\'s own pair, and spare ones for guests.' },
+  fukin: { name: 'Dish cloth', native: '布巾', text: 'A cotton cloth with a blue stripe drying over the rail at the front of the sink.' },
+  baketsu: { name: 'Bucket', native: 'バケツ', text: 'A galvanised bucket under the sink, for the rinsing water that goes on the garden.' },
+  komebukuro: { name: 'Rice sack', native: '米袋', text: 'A paper sack of this year\'s rice from the family\'s own fields, its top folded over, leaning by the step.' }
 }
 
 const ja: Record<string, Thing> = {
@@ -336,7 +353,24 @@ const ja: Record<string, Thing> = {
   mizukiri: { name: '水切りかご', text: '水切り台の上の白いビニール被覆の針金のかご。朝の茶碗を伏せて乾かします。' },
   otama: { name: 'お玉', text: 'かまど脇の壁の横木に、S字の鉤で掛けた台所道具。お玉、網じゃくし、フライ返し、木のしゃもじ。' },
   jaguchi: { name: '蛇口', text: '壁から出た真鍮の蛇口一つ。水だけです。昔の共用水栓が竜の口の形だったので、この名があります。' },
-  goban: { name: '碁盤', text: '榧の厚い盤に四つの脚。打ちかけの碁がそのままに。脚は梔子の実の形、口無し:見ている者は口を出すなということ。' }
+  goban: { name: '碁盤', text: '榧の厚い盤に四つの脚。打ちかけの碁がそのままに。脚は梔子の実の形、口無し:見ている者は口を出すなということ。' },
+  terebi: { name: 'テレビ', text: '木目調の箱のカラーテレビ。専用の低い台の下の段にビデオデッキ、上にレースの敷物とこけし。七時のニュースと夜のドラマに点けます。' },
+  honbako: { name: '本箱', text: '文庫本、辞書、子どもの教科書、積んだ雑誌、それに厚い赤いアルバムの入った低い本箱。' },
+  shinbunkake: { name: '新聞入れ', text: '籐を張った新聞入れ。一週間分の新聞が、ちり紙交換に出すまでここに溜まります。' },
+  zaisu: { name: '座椅子', text: '脚のない椅子。漆塗りの座と曲げた背で、卓に長く座っても疲れません。父の席です。' },
+  chabon: { name: '茶盆', text: '朱塗りの丸盆に、緑茶の茶筒と伏せた湯呑み。誰が来てもすぐ出せます。' },
+  haizara: { name: '灰皿', text: '切子の重いガラスの灰皿。溝に煙草が一本。男はたいてい吸い、どの部屋にもありました。' },
+  butsudan: { name: '仏壇', text: '茶箪笥の上の小さな黒塗りの仏壇。扉を開けると内は金色で、位牌、燭台、香炉、りん。毎朝ご飯とお茶を供えます。' },
+  senpuki: { name: '扇風機', text: '首をゆっくり振る水色の扇風機。子どもは前で声を出して、震える声を聞きます。' },
+  katoributa: { name: '蚊遣り豚', text: '緑の蚊取り線香を入れる焼き物の豚。夏の夕方じゅう、口から煙が流れます。' },
+  sutobu: { name: '石油ストーブ', text: 'ほうろうとクロームの丸い石油ストーブ。籠の中で炎が橙に光り、上のやかんが鳴ります。霜が降りはじめると点けます。' },
+  denwa: { name: '電話', text: '下駄箱の上のレース編みの敷物に置いたクリーム色の家の電話。横にメモ帳と鉛筆。名字で出ます。' },
+  surippa: { name: 'スリッパ', text: '板の間につま先を家の方へ向けて並べた来客用のスリッパ。靴を脱いで上がると、そのまま履けます。' },
+  shojo: { name: '賞状', text: '金の額に入った賞状。学校の賞か、その年いちばんの米の賞。客の目に入る所に掛けます。' },
+  hashitate: { name: '箸立て', text: '塗りの筒に家族それぞれの箸と、客用の箸。' },
+  fukin: { name: '布巾', text: '流しの前の横棒に掛けて干した、青い縞の木綿の布巾。' },
+  baketsu: { name: 'バケツ', text: '流しの下のトタンのバケツ。すすぎの水を庭に撒きます。' },
+  komebukuro: { name: '米袋', text: '自分の田でとれた今年の米の紙袋。口を折って、上がり口のそばに立て掛けてあります。' }
 }
 
 const zh: Record<string, Thing> = {
@@ -502,7 +536,24 @@ const zh: Record<string, Thing> = {
   mizukiri: { name: '沥水架', native: '水切りかご', text: '沥水台上白色塑包铁丝的架子,早上的碗倒扣在里面晾干。' },
   otama: { name: '汤勺', native: 'お玉', text: '灶旁墙上一根横木,用S形钩挂着厨具:汤勺、漏勺、锅铲、木饭勺。' },
   jaguchi: { name: '水龙头', native: '蛇口', text: '墙上伸出的一个黄铜水龙头,只有冷水。日文名意为“蛇口”:早年的公共水栓铸成龙头的样子。' },
-  goban: { name: '棋盘', native: '碁盤', text: '厚厚的榧木棋盘,四只脚,一盘下到一半的棋。脚雕成栀子果的样子,"栀子"谐音"无口":观棋不语。' }
+  goban: { name: '棋盘', native: '碁盤', text: '厚厚的榧木棋盘,四只脚,一盘下到一半的棋。脚雕成栀子果的样子,"栀子"谐音"无口":观棋不语。' },
+  terebi: { name: '电视机', native: 'テレビ', text: '木纹外壳的彩色电视,放在专用的矮台上,下层是录像机,顶上铺着蕾丝垫,立着一个木芥子娃娃。七点新闻和晚间连续剧时打开。' },
+  honbako: { name: '书架', native: '本箱', text: '矮书架:文库本、字典、孩子的课本、一摞杂志,还有厚厚的红色相册。' },
+  shinbunkake: { name: '报纸架', native: '新聞入れ', text: '藤编侧板的报纸架,一周的报纸放在这里,等着捆好交给收废纸的人。' },
+  zaisu: { name: '和室椅', native: '座椅子', text: '没有腿的椅子:漆面座板和弯曲的靠背,在桌边久坐也不累。是父亲的位置。' },
+  chabon: { name: '茶盘', native: '茶盆', text: '红漆圆茶盘,放着绿茶罐和倒扣的茶杯,谁来都能马上上茶。' },
+  haizara: { name: '烟灰缸', native: '灰皿', text: '沉甸甸的雕花玻璃烟灰缸,槽里搁着一支烟。男人大多抽烟,每个房间都有一个。' },
+  butsudan: { name: '佛龛', native: '仏壇', text: '茶柜上的小黑漆佛龛,门开着,里面是金色的:牌位、烛台、香炉和磬。每天早上供饭和茶。' },
+  senpuki: { name: '电风扇', native: '扇風機', text: '淡蓝色的电风扇,慢慢左右摇头。孩子们对着它说话,听自己发颤的声音。' },
+  katoributa: { name: '蚊香猪', native: '蚊遣り豚', text: '放绿色蚊香的陶猪,整个夏夜烟都从它嘴里飘出来。' },
+  sutobu: { name: '煤油炉', native: '石油ストーブ', text: '搪瓷和镀铬的圆形煤油炉,火焰在罩里发出橙光,顶上的水壶在响。开始下霜时点起来。' },
+  denwa: { name: '电话', native: '電話', text: '家里的奶油色电话,放在鞋柜上的钩针垫上,旁边是便笺和铅笔。接电话时报上姓氏。' },
+  surippa: { name: '拖鞋', native: 'スリッパ', text: '给客人的拖鞋在地板上排成一行,鞋尖朝里,客人脱了鞋上来就能穿上。' },
+  shojo: { name: '奖状', native: '賞状', text: '金框里的奖状:学校的奖,或那年最好的稻米奖,挂在客人看得见的地方。' },
+  hashitate: { name: '筷筒', native: '箸立て', text: '漆筒里插着家里每个人自己的筷子,还有给客人的。' },
+  fukin: { name: '抹布', native: '布巾', text: '搭在水槽前横杆上晾着的蓝条棉布。' },
+  baketsu: { name: '水桶', native: 'バケツ', text: '水槽下的镀锌铁桶,涮洗的水拿去浇园子。' },
+  komebukuro: { name: '米袋', native: '米袋', text: '自家田里今年的新米,纸袋口折着,靠在台阶旁。' }
 }
 
 export const THINGS: Record<Lang, Record<string, Thing>> = { en, ja, zh }

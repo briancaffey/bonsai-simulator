@@ -10,10 +10,17 @@
 // What is drawn is the scene's own geometry and materials, not copies of
 // them, in fresh meshes at the thing's place in the world: so the season,
 // the snow and the wet on it are as they are now, and shaders that read the
-// world position see the same place. The wind is held still while the view
-// draws, and given back after. The scene's environment belongs to the main
-// context and cannot be shared with this one: the view has a neutral room
-// of its own to reflect.
+// world position see the same place. A thing held up to be looked at is
+// still: every value its shaders take from the world (the wind, the land's
+// clock, the wet, the snow) is held as it was when the card opened while the
+// view draws, and given back after; what moves by its instances (snow
+// settling on a tree) is copied as it was. The scene's environment belongs
+// to the main context and cannot be shared with this one: the view has a
+// neutral room of its own to reflect.
+//
+// Beside anything larger than a person can hold stands a surveyor's ranging
+// pole, two metres in bands of twenty centimetres: the only way, in an empty
+// card, to tell a tree in a pot from a tree on a hill.
 //
 // What is a thing (ask.ts): a merged piece is its run of the merged
 // geometry; an instance is that one instance; a group with a name is the
@@ -26,7 +33,7 @@ import {
   WebGLRenderer, Scene, PerspectiveCamera, Mesh, InstancedMesh, BatchedMesh, Group, Object3D, BufferGeometry, BufferAttribute,
   HemisphereLight, DirectionalLight, Color, Vector3, Vector4, Box3, Sphere, Matrix4, Plane, CanvasTexture, PlaneGeometry,
   MeshBasicMaterial, PMREMGenerator, InstancedBufferAttribute, NeutralToneMapping, SRGBColorSpace, DataTexture, RGBAFormat, UnsignedByteType, HalfFloatType, FloatType,
-  LinearMipmapLinearFilter,
+  LinearMipmapLinearFilter, CylinderGeometry, MeshStandardMaterial, NearestFilter, ShaderLib,
   type Material, type IUniform, type WebGLRenderTarget, type Texture
 } from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
@@ -39,6 +46,35 @@ const GROUND = '#ddd0b6'
 const WHOLE = 16
 /** How far round the point asked about the piece of a large thing reaches. */
 const PATCH = 2.4
+/** World units to the metre. */
+const M = 2.5
+/** Past this size (its height or its breadth) a thing is more than a person can hold, and the pole stands beside it. */
+const HOLD = 1.2 * M
+/** The ranging pole: two metres, ten bands. */
+const POLE = { h: 2 * M, bands: 10, red: [150, 72, 58], white: [232, 226, 212] }
+
+/** Which of three's own shaders a built-in material is drawn with: its uniforms are three's, set from the material each frame. */
+const OWN: Record<string, string> = {
+  MeshDepthMaterial: 'depth', MeshDistanceMaterial: 'distance', MeshNormalMaterial: 'normal', MeshBasicMaterial: 'basic', MeshLambertMaterial: 'lambert',
+  MeshPhongMaterial: 'phong', MeshToonMaterial: 'toon', MeshStandardMaterial: 'physical', MeshPhysicalMaterial: 'physical', MeshMatcapMaterial: 'matcap',
+  LineBasicMaterial: 'basic', LineDashedMaterial: 'dashed', PointsMaterial: 'points', ShadowMaterial: 'shadow', SpriteMaterial: 'sprite'
+}
+
+/** What the world changes on a material as it goes (wet darkens and glosses, frost and dust pale): held as it was when the card opened. */
+const PROPS = ['color', 'emissive', 'roughness', 'metalness', 'emissiveIntensity', 'opacity', 'envMapIntensity'] as const
+
+/** A copy of a uniform's value to hold, or undefined for what is not held (textures, which are swapped instead; nothing). */
+function hold (v: unknown): unknown {
+  if (typeof v === 'number' || typeof v === 'boolean') { return v }
+  if (!v || typeof v !== 'object' || (v as Texture).isTexture) { return undefined }
+  if (Array.isArray(v)) {
+    if (v.some(x => x && typeof x === 'object' && ((x as Texture).isTexture || typeof (x as { clone?: unknown }).clone !== 'function'))) { return undefined }
+    return v.map(x => (x && typeof x === 'object') ? (x as { clone(): unknown }).clone() : x)
+  }
+  if (ArrayBuffer.isView(v)) { return (v as Float32Array).slice() }
+  const c = v as { clone?: () => unknown }
+  return typeof c.clone === 'function' ? c.clone() : undefined
+}
 
 let live = 0
 /** How many of these views are alive: the test that a closed card lets its renderer go reads it. */
@@ -76,10 +112,17 @@ export class LookView {
   private sunDir = new Vector3()
   private key: DirectionalLight
   private aim = new Object3D()
-  private still: number[]
+  /** The world's uniforms the borrowed shaders read, and the values they had when the card opened. */
+  private held = new Map<IUniform, unknown>()
+  private was: unknown[] = []
+  /** And the materials' own values, likewise. */
+  private props = new Map<Record<string, unknown>, Array<[string, unknown]>>()
+  private propsWas: unknown[] = []
   /** Textures drawn into by the main renderer, read back once into textures of this context; put in place only while this view draws. */
   private copies = new Map<Texture, Texture | null>()
   private swaps: Swap[] = []
+  /** Whether the ranging pole stands beside the thing. */
+  private scaled = false
 
   constructor (private canvas: HTMLCanvasElement, a: Answer, private world: LookWorld, from?: Vector3) {
     const r = this.renderer = new WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'low-power', preserveDrawingBuffer: false })
@@ -106,8 +149,10 @@ export class LookView {
     this.scene.add(this.camera, this.aim)
 
     // The thing, and where to look at it from.
-    const { root, sphere, crop } = this.subject(a)
+    const { root, sphere, crop, box } = this.subject(a)
     this.scene.add(root)
+    const foot = !crop && !box.isEmpty() ? this.pole(box, sphere, from) : null
+    this.scaled = !!foot
     if (crop) {
       const p = a.point
       r.clippingPlanes = [
@@ -116,7 +161,7 @@ export class LookView {
         new Plane(new Vector3(0, 0, 1), -(p.z - PATCH)), new Plane(new Vector3(0, 0, -1), p.z + PATCH)
       ]
     } else {
-      this.ground(root, sphere)
+      this.ground(root, sphere, foot)
     }
     this.aim.position.copy(sphere.center)
     const c = this.controls = new OrbitControls(this.camera, canvas)
@@ -145,7 +190,7 @@ export class LookView {
     // Every drag and wheel that begins here is the view's alone.
     canvas.addEventListener('wheel', this.swallow, { passive: false })
     canvas.addEventListener('pointerdown', this.hold)
-    this.still = this.world.wind.map(u => u.value as number)
+    for (const u of this.world.wind) { this.keep(u) }
 
     this.ro = new ResizeObserver(() => this.fit())
     this.ro.observe(canvas)
@@ -173,6 +218,15 @@ export class LookView {
       // Uniforms a material's own shader patch made (onBeforeCompile) are known only now.
       const own = (this.renderer.properties.get(m) as { uniforms?: Record<string, IUniform> }).uniforms
       if (own) { for (const u of Object.values(own)) { this.borrow(u as unknown as Record<string, unknown>, ['value']) } }
+      // The world's own inputs to its shaders (not three's, which it sets from the material each frame): held as they are now.
+      // (A shader material of the world's own may take three's lights and fog too: those are three's, as on a built-in.)
+      const lib = (ShaderLib as Record<string, { uniforms: Record<string, IUniform> }>)[OWN[m.type] ?? 'physical']?.uniforms ?? {}
+      const all = own ?? (m as unknown as { uniforms?: Record<string, IUniform> }).uniforms
+      if (all) { for (const [k, u] of Object.entries(all)) { if (!(k in lib)) { this.keep(u) } } }
+      const mp = m as unknown as Record<string, unknown>
+      const kept: Array<[string, unknown]> = []
+      for (const k of PROPS) { const v = hold(mp[k]); if (v !== undefined) { kept.push([k, v]) } }
+      this.props.set(mp, kept)
     }
     this.swapOut()
     try { await done } catch { /* drawn when it can be */ }
@@ -204,13 +258,23 @@ export class LookView {
     if (this.controls.update(dt) || this.dirty) { this.draw() }
   }
 
-  /** One picture, with the wind held where it was when the card opened and the sun where this view's light is. */
+  /** Hold a uniform of the world's at its value now, for as long as the view lives; the sun is this view's own. */
+  private keep (u: IUniform | undefined) {
+    if (!u || typeof u !== 'object' || this.held.has(u) || u === this.world.sunDir || u === this.world.sun) { return }
+    const v = hold(u.value)
+    if (v !== undefined) { this.held.set(u, v) }
+  }
+
+  /** One picture, with the world held as it was when the card opened and the sun where this view's light is. */
   private draw () {
     this.dirty = false
     const w = this.world
-    const was = w.wind.map(u => u.value as number)
     const dirWas = w.sunDir.value.clone(); const sunWas = w.sun.value
-    w.wind.forEach((u, i) => { u.value = this.still[i] })
+    // Put by reference and given back by reference: what the world wrote meanwhile is untouched.
+    let i = 0
+    for (const [u, v] of this.held) { this.was[i++] = u.value; u.value = v }
+    let j = 0
+    for (const [m, kept] of this.props) { for (const [k, v] of kept) { this.propsWas[j++] = m[k]; m[k] = v } }
     this.camera.updateMatrixWorld()
     this.key.getWorldPosition(this.sunDir).sub(this.aim.position).normalize().transformDirection(this.camera.matrixWorldInverse)
     w.sunDir.value.copy(this.sunDir)
@@ -218,7 +282,10 @@ export class LookView {
     this.swapIn()
     this.renderer.render(this.scene, this.camera)
     this.swapOut()
-    w.wind.forEach((u, i) => { u.value = was[i] })
+    i = 0
+    for (const u of this.held.keys()) { u.value = this.was[i++] }
+    j = 0
+    for (const [m, kept] of this.props) { for (const [k] of kept) { m[k] = this.propsWas[j++] } }
     w.sunDir.value.copy(dirWas); w.sun.value = sunWas
   }
 
@@ -276,7 +343,7 @@ export class LookView {
     this.dirty = true
   }
 
-  /** For checks: draw now and read the centre pixel, the background, a fingerprint of the picture, and what the drawing cost. */
+  /** For checks: draw now and read the centre pixel, the background, a fingerprint of the picture, what the drawing cost and holds, and whether the pole stands. */
   sample () {
     if (!this.ready) { return { ready: false } }
     this.draw()
@@ -289,7 +356,7 @@ export class LookView {
     const at = (x: number, y: number) => Array.from(px.subarray((y * W + x) * 4, (y * W + x) * 4 + 3))
     const info = this.renderer.info.render
     const p = this.camera.position.clone().sub(this.controls.target)
-    return { ready: true, centre: at(W >> 1, H >> 1), corner: at(2, H - 3), print, calls: info.calls, triangles: info.triangles, size: [W, H], turning: this.controls.autoRotate, round: Math.round(Math.atan2(p.x, p.z) * 1000), up: Math.round(p.y * 1000 / p.length()) }
+    return { ready: true, centre: at(W >> 1, H >> 1), corner: at(2, H - 3), print, calls: info.calls, triangles: info.triangles, size: [W, H], turning: this.controls.autoRotate, pole: this.scaled, memory: { ...this.renderer.info.memory }, round: Math.round(Math.atan2(p.x, p.z) * 1000), up: Math.round(p.y * 1000 / p.length()) }
   }
 
   dispose () {
@@ -314,13 +381,13 @@ export class LookView {
     this.env.dispose()
     this.renderer.forceContextLoss()
     this.scene.clear()
-    this.borrowed.clear(); this.mine.clear()
+    this.borrowed.clear(); this.mine.clear(); this.held.clear(); this.was.length = 0; this.props.clear(); this.propsWas.length = 0
   }
 
   // ---------------------------------------------------------------- the thing
 
   /** The meshes to draw, at their places in the world; the sphere to frame; whether it is a piece cut from something larger. */
-  private subject (a: Answer): { root: Group, sphere: Sphere, crop: boolean } {
+  private subject (a: Answer): { root: Group, sphere: Sphere, crop: boolean, box: Box3 } {
     const root = new Group()
     const put = (o: Mesh, m: Matrix4) => {
       o.matrixAutoUpdate = false
@@ -356,16 +423,18 @@ export class LookView {
       if (ownerFits) {
         a.owner.traverseVisible((o) => {
           const m = o as Mesh & { isMesh?: boolean, isBatchedMesh?: boolean, isInstancedMesh?: boolean }
-          if (!m.isMesh || m.isBatchedMesh || !solid(m, skip)) { return }
+          // What is drawn only into the sun's shadow (on a layer of its own) is not drawn here.
+          if (!m.isMesh || m.isBatchedMesh || !solid(m, skip) || !(m.layers.mask & 1)) { return }
           const pos = m.geometry.getAttribute('position')
           if (!pos || pos.count === 0) { return }
           if (m.isInstancedMesh) {
             const src = m as unknown as InstancedMesh
             if (!src.count) { return }
             const im = new InstancedMesh(src.geometry, src.material, src.count)
-            // The scene's own instance buffers: not disposed here (InstancedMesh.dispose would dispose them).
-            im.instanceMatrix = src.instanceMatrix
-            im.instanceColor = src.instanceColor
+            // Its instances as they are now: snow that settles or slides on the tree in the world does not move here.
+            im.instanceMatrix = new InstancedBufferAttribute((src.instanceMatrix.array as Float32Array).slice(0, src.count * 16), 16)
+            if (src.instanceColor) { im.instanceColor = new InstancedBufferAttribute((src.instanceColor.array as Float32Array).slice(0, src.count * 3), 3) }
+            this.made.objs.push(im)
             put(im, src.matrixWorld)
             src.computeBoundingBox()
             box.union((src.boundingBox as Box3).clone().applyMatrix4(src.matrixWorld))
@@ -407,9 +476,9 @@ export class LookView {
     }
     root.updateMatrixWorld(true)
     const sphere = box.isEmpty() ? new Sphere(a.point.clone(), 0.5) : box.getBoundingSphere(new Sphere())
-    if (sphere.radius > WHOLE && !single) { return { root, sphere: new Sphere(a.point.clone(), PATCH * 1.2), crop: true } }
+    if (sphere.radius > WHOLE && !single) { return { root, sphere: new Sphere(a.point.clone(), PATCH * 1.2), crop: true, box } }
     sphere.radius = Math.max(sphere.radius, 0.02)
-    return { root, sphere, crop: false }
+    return { root, sphere, crop: false, box }
   }
 
   /** One instance of the forest's batch: its shape copied out, in a batch of its own, so its own shader draws it. */
@@ -444,8 +513,45 @@ export class LookView {
     box.copy(g.boundingBox as Box3).applyMatrix4(m4).applyMatrix4(b.matrixWorld)
   }
 
+  /**
+   * A ranging pole standing on the ground beside a thing larger than a person
+   * can hold, to the right of it as first seen, a little clear of it; the
+   * sphere framed keeps its middle and grows to take it in. Drawn true to size, but never thinner
+   * than the eye can find at the card's scale.
+   */
+  private pole (box: Box3, sphere: Sphere, from?: Vector3): { at: Vector3, r: number } | null {
+    const size = box.getSize(new Vector3())
+    if (Math.max(size.x, size.y, size.z) < HOLD) { return null }
+    const look = (from ? sphere.center.clone().sub(from) : new Vector3(-0.6, 0, -1)).setY(0)
+    if (look.lengthSq() < 1e-6) { look.set(0, 0, -1) }
+    look.normalize()
+    const right = new Vector3(-look.z, 0, look.x)
+    // Clear of the thing's footprint along that side, by a little more than the pole's own height would make it crowd.
+    const half = Math.abs(right.x) * size.x / 2 + Math.abs(right.z) * size.z / 2
+    const at = box.getCenter(new Vector3()).addScaledVector(right, half + Math.max(0.35 * M, Math.min(size.x, size.z) * 0.12))
+    at.y = box.min.y
+    const r = Math.max(0.015 * M, sphere.radius * 0.008)
+    const geo = new CylinderGeometry(r, r, POLE.h, 10, 1).translate(0, POLE.h / 2, 0)
+    const n = POLE.bands
+    const px = new Uint8Array(n * 4)
+    for (let i = 0; i < n; i++) { const c = i % 2 ? POLE.white : POLE.red; px.set([c[0] as number, c[1] as number, c[2] as number, 255], i * 4) }
+    const tex = new DataTexture(px, 1, n, RGBAFormat, UnsignedByteType)
+    tex.magFilter = tex.minFilter = NearestFilter
+    tex.colorSpace = SRGBColorSpace
+    tex.needsUpdate = true
+    const mat = new MeshStandardMaterial({ map: tex, roughness: 0.7, metalness: 0 })
+    const mesh = new Mesh(geo, mat)
+    mesh.position.copy(at)
+    this.made.geos.push(geo); this.made.mats.push(mat); this.made.texs.push(tex)
+    this.scene.add(mesh)
+    // The thing stays in the middle of the view; the view widens to take the pole in beside it.
+    const c = sphere.center
+    sphere.radius = Math.max(sphere.radius, c.distanceTo(at) + r, c.distanceTo(at.clone().setY(at.y + POLE.h)) + r)
+    return { at, r }
+  }
+
   /** A soft shadow on a plain ground under the thing. */
-  private ground (root: Group, s: Sphere) {
+  private ground (root: Group, s: Sphere, pole: { at: Vector3, r: number } | null) {
     const box = new Box3().setFromObject(root)
     const c = document.createElement('canvas')
     c.width = c.height = 128
@@ -467,6 +573,14 @@ export class LookView {
     shadow.renderOrder = -1
     this.made.geos.push(geo); this.made.mats.push(mat); this.made.texs.push(tex)
     this.scene.add(shadow)
+    if (pole) {
+      // The pole stands on the same ground: a little shade at its foot.
+      const at = new Mesh(geo, mat)
+      at.scale.set(pole.r * 9, 1, pole.r * 9)
+      at.position.copy(pole.at).setY(shadow.position.y)
+      at.renderOrder = -1
+      this.scene.add(at)
+    }
   }
 }
 

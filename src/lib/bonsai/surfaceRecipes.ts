@@ -1200,7 +1200,7 @@ void surface (vec2 uv, inout S s) {
 }
 `,
     mat: { anisotropy: 0.55, anisotropyRotation: 1.5708 },
-    run: { hex: 0, porosity: 0.6, macro: [0.9, 0.06, 0.05, 0.05], vary: [0.06, 0.04, 0.04], worn: '#f2dcb4', detail: 0.4 },
+    run: { hex: 0, porosity: 0.6, macro: [0.9, 0.06, 0.05, 0.05], vary: [0.06, 0.04, 0.04], worn: '#ebe7dd', detail: 0.4 },
     shelf: { pose: 'flat' }
   },
 

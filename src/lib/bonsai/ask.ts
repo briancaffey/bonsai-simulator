@@ -8,14 +8,15 @@
 //   the run of its index that each named piece occupies: the triangle hit
 //   says which;
 // - an instanced mesh is one kind of thing many times: the instance hit is
-//   the one shown;
+//   the one shown (unless it is a part of a named whole with a body of its
+//   own, as a tree's leaves are of the tree: then the whole);
 // - the forest's single batched draw hands back, for the instance hit, a
 //   stand-in mesh that is never drawn and carries the kind's key.
 //
 // Nothing here imports Vue.
 
 import type { BufferGeometry, Intersection, Material, Mesh, Object3D, Scene } from 'three'
-import { Sphere, Vector3 } from 'three'
+import { Matrix4, Sphere, Vector3 } from 'three'
 import { zoneAt } from './plan'
 import { CEIL } from './room'
 
@@ -98,6 +99,13 @@ export function answerOf (hit: Intersection): Answer | null {
     if (typeof o.userData.info === 'string') { key = o.userData.info; owner = o }
   }
   if (!key || !owner) { return null }
+  // A mesh named as a part of a named whole (a tree's trunk, its leaves; a book's cover) is the whole,
+  // unless the whole is only many alike (stones, tiles), where the one hit is the one shown.
+  const up = owner.parent
+  if (owner === mesh && up && up.userData.info === key) {
+    const same = up.children.filter(c => c.userData.info === key)
+    if (!same.every(c => (c as Mesh & { isInstancedMesh?: boolean }).isInstancedMesh)) { owner = up }
+  }
   const out: Answer = { key, mesh, owner, point }
   if (hit.instanceId !== undefined && (mesh as unknown as { isInstancedMesh?: boolean }).isInstancedMesh) { out.instanceId = hit.instanceId }
   const batchId = (hit as Intersection & { batchId?: number }).batchId
@@ -118,11 +126,11 @@ export type Where = 'zashiki' | 'chanoma' | 'genkan' | 'daidokoro' | 'north' | '
 const ROOMS = new Set<Where>(['zashiki', 'chanoma', 'genkan', 'daidokoro'])
 /**
  * The house's own fabric, and the verandas' (posts, rails, sills, boards,
- * eaves, gutters, walls, foundation stones, the doors and windows in the
+ * ceilings, eaves, gutters, walls, foundation stones, the doors and windows in the
  * outer wall): out under the eaves it belongs to the room it stands against,
  * not to the garden or the approach it stands in.
  */
-const FABRIC = new Set(['engawa', 'hashira', 'kamoi', 'shikii', 'nageshi', 'beams', 'hisashi', 'soseki', 'plaster', 'shitamiita', 'doban', 'toi', 'tatedoi', 'kusaritoi', 'shoji', 'fusuma', 'hikido', 'itado', 'koshido', 'mado', 'katteguchi', 'kutsunugi'])
+const FABRIC = new Set(['engawa', 'tenjo', 'hashira', 'kamoi', 'shikii', 'nageshi', 'beams', 'hisashi', 'soseki', 'plaster', 'shitamiita', 'doban', 'toi', 'tatedoi', 'kusaritoi', 'shoji', 'fusuma', 'hikido', 'itado', 'koshido', 'mado', 'katteguchi', 'kutsunugi'])
 /** The house's roof tiles, wherever over the eaves they are hit. */
 const ROOFING = new Set(['kawara', 'munagawara', 'onigawara', 'kemuridashi'])
 
@@ -134,9 +142,10 @@ const ROOFING = new Set(['kawara', 'munagawara', 'onigawara', 'kemuridashi'])
 export function whereIs (p: Vector3, key?: string): Where {
   const z = zoneAt(p.x, p.z, 'valley' as never) as unknown as Where
   if (Math.hypot(p.x - 6, p.z) > 46) { return 'valley' }
-  // Under the roofs' drip lines; the eaves' own edges and gutters reach a little past them.
+  // Under the roofs' drip lines; the eaves' own edges and gutters reach a little past them
+  // (the gutter round the bonsai room's lower roofs hangs out to 8.35 m, its outer lip past that).
   const eaves = p.x > -7.4 && p.x < 19.9 && p.z > -7.4 && p.z < 7.4
-  const edge = p.x > -8.2 && p.x < 20.5 && p.z > -8.2 && p.z < 8.2
+  const edge = p.x > -8.6 && p.x < 20.5 && p.z > -8.6 && p.z < 8.6
   if (edge && key && ROOFING.has(key)) { return 'roof' }
   if (edge && key && FABRIC.has(key) && !ROOMS.has(z)) {
     // The room it stands against: the nearest point inside the house's walls.
@@ -151,7 +160,11 @@ export function whereIs (p: Vector3, key?: string): Where {
 // ---------------------------------------------------------------- the audit
 
 /** One mesh, or one run of a merged mesh, and what it answers to. */
-export interface AuditRow { id: number, hint: string, name: string, path: string, where: Where, key: string | null, tris: number, kind: 'mesh' | 'instanced' | 'batched' | 'range' }
+export interface AuditRow {
+  id: number, hint: string, name: string, path: string, where: Where, key: string | null, tris: number, kind: 'mesh' | 'instanced' | 'batched' | 'range'
+  /** The places its triangles (or instances) answer to, with how many of those sampled answer each: a piece that says two places is worth a look. */
+  places?: Partial<Record<Where, number>>
+}
 
 const pathOf = (o: Object3D): string => {
   const names: string[] = []
@@ -159,7 +172,38 @@ const pathOf = (o: Object3D): string => {
   return names.join('/')
 }
 
-const _s = new Sphere(); const _c = new Vector3()
+const _s = new Sphere(); const _c = new Vector3(); const _v = new Vector3(); const _m = new Matrix4()
+
+/** The places a run of triangles answers to, from up to `most` of them evenly spread, each at its middle in the world. */
+function placesOf (m: Mesh, key: string | null, start: number, count: number, most = 240): Partial<Record<Where, number>> {
+  const out: Partial<Record<Where, number>> = {}
+  const geo = m.geometry
+  const pos = geo.getAttribute('position'); const idx = geo.index
+  const tris = Math.floor(count / 3)
+  if (!pos || !tris) { return out }
+  const step = Math.max(1, Math.floor(tris / most))
+  const inst = m as Mesh & { isInstancedMesh?: boolean, count?: number, getMatrixAt?: (i: number, m: Matrix4) => void }
+  if (inst.isInstancedMesh && inst.getMatrixAt) {
+    // One place for each instance: where it stands.
+    const n = Math.min(inst.count ?? 0, 4000)
+    for (let i = 0; i < n; i += Math.max(1, Math.floor(n / most))) {
+      inst.getMatrixAt(i, _m)
+      const w = whereIs(_v.setFromMatrixPosition(_m).applyMatrix4(m.matrixWorld), key ?? undefined)
+      out[w] = (out[w] ?? 0) + 1
+    }
+    return out
+  }
+  for (let t = 0; t < tris; t += step) {
+    _c.set(0, 0, 0)
+    for (let k = 0; k < 3; k++) {
+      const i = start + t * 3 + k
+      _c.add(_v.fromBufferAttribute(pos, idx ? idx.getX(i) : i))
+    }
+    const w = whereIs(_c.multiplyScalar(1 / 3).applyMatrix4(m.matrixWorld), key ?? undefined)
+    out[w] = (out[w] ?? 0) + 1
+  }
+  return out
+}
 
 /**
  * Every visible mesh in the scene and what asking about it would say. A
@@ -205,14 +249,14 @@ export function audit (scene: Scene, skip: ReadonlySet<Object3D>): AuditRow[] {
       let at = 0
       const n = geo.index.count
       for (const r of ranges) {
-        if (r.start > at) { rows.push({ id: m.id, hint, name: m.name, path: pathOf(m) + ` [${at}..${r.start})`, where, key, tris: (r.start - at) / 3, kind: 'range' }) }
-        rows.push({ id: m.id, hint, name: m.name, path: pathOf(m) + ` [${r.start}..${r.start + r.count})`, where, key: r.info, tris: r.count / 3, kind: 'range' })
+        if (r.start > at) { rows.push({ id: m.id, hint, name: m.name, path: pathOf(m) + ` [${at}..${r.start})`, where, key, tris: (r.start - at) / 3, kind: 'range', places: placesOf(m, key, at, r.start - at) }) }
+        rows.push({ id: m.id, hint, name: m.name, path: pathOf(m) + ` [${r.start}..${r.start + r.count})`, where, key: r.info, tris: r.count / 3, kind: 'range', places: placesOf(m, r.info, r.start, r.count) })
         at = r.start + r.count
       }
-      if (at < n) { rows.push({ id: m.id, hint, name: m.name, path: pathOf(m) + ` [${at}..${n})`, where, key, tris: (n - at) / 3, kind: 'range' }) }
+      if (at < n) { rows.push({ id: m.id, hint, name: m.name, path: pathOf(m) + ` [${at}..${n})`, where, key, tris: (n - at) / 3, kind: 'range', places: placesOf(m, key, at, n - at) }) }
       return
     }
-    rows.push({ id: m.id, hint, name: m.name, path: pathOf(m), where, key, tris, kind })
+    rows.push({ id: m.id, hint, name: m.name, path: pathOf(m), where, key, tris, kind, places: placesOf(m, key, 0, geo.index ? geo.index.count : pos.count) })
   })
   return rows
 }

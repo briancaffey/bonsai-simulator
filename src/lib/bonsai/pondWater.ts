@@ -32,8 +32,8 @@
 
 import {
   Mesh, MeshPhysicalMaterial, DataTexture, RedFormat, FloatType, LinearFilter, NearestFilter, ClampToEdgeWrapping,
-  WebGLRenderTarget, HalfFloatType, PerspectiveCamera, Matrix4, Vector2, Vector3, Vector4, Plane, Color, Light,
-  type BufferGeometry, type Camera, type Object3D, type Scene, type WebGLRenderer, type IUniform, type InstancedMesh, type BoxGeometry
+  WebGLRenderTarget, HalfFloatType, MeshLambertMaterial, DoubleSide, InstancedMesh, InstancedBufferAttribute, PerspectiveCamera, Matrix4, Vector2, Vector3, Vector4, Plane, Color, Light,
+  type BufferGeometry, type Camera, type Object3D, type Scene, type WebGLRenderer, type IUniform, type BoxGeometry, type MeshStandardMaterial
 } from 'three'
 import { makeRng, type Rng } from './rng'
 import { GLSL_NOISE, type Shader } from './outdoor'
@@ -55,16 +55,21 @@ const EDGE_LOSS = 2.2
 const MIRROR_SCALE = 0.5
 /** The mirror is drawn every this many frames. */
 const MIRROR_EVERY = 2
+/** In the mirror, one leaf cluster in this many stands for them all. */
+const LEAF_STRIDE = 6
 
 /**
- * Water's colour, per unit of depth (40 cm): absorption (red and blue taken
- * by the tannin and algae of a garden pond, green least), and scattering by
- * what floats in it. About a metre of visibility.
+ * Water's colour, per unit of depth (40 cm): absorption (blue taken by the
+ * tannin of a garden pond, red by the water itself, green least: a tea-green
+ * tint), and scattering by what floats in it. Clear to the bottom at 57 cm,
+ * a metre and more of visibility; a fish 30 cm down is greener and dimmer.
  */
-const SIGMA_A = new Vector3(0.5, 0.32, 1.1)
-const SIGMA_S = 0.45
-/** The water's own colour lit from above (single scattering): a dull olive. */
-const BODY_ALBEDO = new Color(0.012, 0.019, 0.009)
+const SIGMA_A = new Vector3(0.3, 0.12, 0.45)
+const SIGMA_S = 0.3
+/** The water's own colour lit from above (single scattering): a green haze. */
+const BODY_ALBEDO = new Color(0.022, 0.034, 0.026)
+/** The grid cannot hold ripples shorter than about 10 cm; the slopes it does hold are steepened by this much to stand for them. */
+const SIM_TILT = 2.2
 
 export interface WaterShape {
   /** Signed distance to the water's edge, negative over the water. */
@@ -91,6 +96,8 @@ export interface PondWater {
   setSun (v: number): void
   /** Winter: the water is cold and still; nothing changes in the material but the wind's hold on it. */
   setCold (cold: boolean): void
+  /** After dark: the lit screens of the house are worth seeing in the water. */
+  setNight (night: boolean): void
   update (time: number, dt: number, sunDir: Vector3): void
   /** The wind's direction over the water, a unit vector in x, z. */
   wind (): [number, number]
@@ -321,14 +328,21 @@ export function buildPondWater (shape: WaterShape, geo: BufferGeometry, keep: <T
         '  }',
         '  return g;',
         '}',
-        'float pondF = 0.0; float pondCrown = 0.0; float pondHaze = 0.0;'
+        'float pondF = 0.0; float pondCrown = 0.0; float pondHaze = 0.0; vec2 pondBend = vec2(0.0);'
       ].join('\n'))
       .replace('#include <normal_fragment_maps>', [
         'vec2 wp = vWP.xz;',
         'float gust; float crown;',
-        'vec2 slope = simGrad(wp) + windGrad(wp, gust) + rainGrad(wp, crown);',
-        // Still water is never quite still: a breath of long, low swell.
+        `vec2 slope = simGrad(wp) * ${SIM_TILT.toFixed(2)};`,
+        // Still water is never quite still: a breath of long, low swell, and over it a faint wandering shiver.
         'slope += vec2(cos(dot(wp, vec2(0.8, 0.6)) * 2.3 + uTime * 0.7), cos(dot(wp, vec2(-0.5, 0.86)) * 3.1 + uTime * 0.9)) * 0.004;',
+        'vec2 mq = wp * 2.3 + vec2(uTime * 0.05, -uTime * 0.04);',
+        'float m0 = vnoise(mq);',
+        'slope += vec2(vnoise(mq + vec2(0.05, 0.0)) - m0, vnoise(mq + vec2(0.0, 0.05)) - m0) * 0.09;',
+        // What is big enough to move the reflection about; the wind's ripples and the rain's are finer than the eye
+        // resolves across the pond, and blur it instead (below).
+        'pondBend = slope;',
+        'slope += windGrad(wp, gust) + rainGrad(wp, crown);',
         'vec3 Nw = normalize(vec3(-slope.x, 1.0, -slope.y));',
         'normal = normalize((viewMatrix * vec4(Nw, 0.0)).xyz);',
         'pondCrown = crown;',
@@ -342,13 +356,23 @@ export function buildPondWater (shape: WaterShape, geo: BufferGeometry, keep: <T
       .replace('#include <lights_fragment_maps>', [
         '#include <lights_fragment_maps>',
         // The mirror: what it caught, where it caught anything; the environment map elsewhere.
+        'vec3 envR = radiance;',
         'if (uReflOn > 0.5) {',
-        // A facet tilted by s turns the reflected ray by 2s: seen from the eye, the image moves by about 2s times the distance.
-        '  vec2 off = clamp(slope * 2.0 * length(cameraPosition - vWP), -0.8, 0.8);',
+        // A facet tilted by s turns the reflected ray by 2s: seen from the eye, the image moves by about 2s times the distance
+        // across the line of sight, and by that over the sine of the grazing angle along it: at a low angle every ripple
+        // draws the reflection out toward the eye in streaks.
+        '  vec3 toP = vWP - cameraPosition; float D = length(toP);',
+        '  vec2 vh = normalize(toP.xz + vec2(1e-5));',
+        '  float graze = max(abs(toP.y) / D, 0.25);',
+        '  float al = dot(pondBend, vh);',
+        '  vec2 off = 2.0 * D * (pondBend - al * vh + vh * al / graze);',
+        '  off *= min(1.0, 0.9 / max(length(off), 1e-4));',
         '  vec4 rp = uReflMat * vec4(vWP.x + off.x, vWP.y, vWP.z + off.y, 1.0);',
         '  vec4 m = texture2DProj(uRefl, rp);',
         '  radiance = mix(radiance, m.rgb, m.a * step(0.0, rp.w));',
-        '}'
+        '}',
+        // In a gust the little facets face every way: the patch shows the sky at large more than any one thing in it.
+        'radiance = mix(radiance, envR, clamp(gust * 0.6, 0.0, 0.4));'
       ].join('\n'))
       .replace('#include <opaque_fragment>', [
         // Only what it reflects, and what the eye sees through it by the rest: the bed and the fish draw themselves, seen through water.
@@ -377,17 +401,55 @@ export function buildPondWater (shape: WaterShape, geo: BufferGeometry, keep: <T
   /** Things from elsewhere in the scene worth seeing in the water, found once (and again after a season changes the trees). */
   let found = false
   const own: Object3D[] = []
-  /** Garden trees: drawn in the water at their coarse level, a third of the leaf clusters standing for all of them. */
-  const trees: Array<{ hi: Mesh, lo: Mesh, leaves: InstancedMesh | null }> = []
+  /** Garden trees, by stand-ins drawn only in the mirror. */
+  const screens: Mesh[] = []
+  let night = false
+  const trees: Array<{ group: Object3D, wood: Mesh, src: InstancedMesh | null, crown: InstancedMesh | null, version: number }> = []
+  const woodMat = keep(new MeshLambertMaterial({ color: '#5a4a3c' }))
+  const leafMat = keep(new MeshLambertMaterial({ alphaTest: 0.42, side: DoubleSide }))
+  // Each card stands for six: larger.
+  leafMat.onBeforeCompile = (sh) => { sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed *= 2.0;') }
+  leafMat.customProgramCacheKey = () => 'pondMirrorLeaf'
+  /** A tree's leaves as the eye sees them (not the copy drawn only for the sun's shadow). */
+  const leavesOf = (g: Object3D) => (g.children.find(c => (c as InstancedMesh).isInstancedMesh && c.layers.isEnabled(0) && !c.userData.mirrorOnly && !!(c as InstancedMesh).geometry.getAttribute('aLoS')) ?? null) as InstancedMesh | null
+  /** Keep the stand-ins in step with their trees: the season's leaves, their colours, whether they show. */
+  const syncTrees = () => {
+    for (const t of trees) {
+      const now = leavesOf(t.group)
+      if (now !== t.src) { t.src = now; t.version = -1 }
+      const src = t.src; const crown = t.crown
+      t.wood.visible = t.group.visible
+      if (!src || !crown) { continue }
+      const mt = (src.material as MeshStandardMaterial)
+      if (leafMat.map !== mt.map) { leafMat.map = mt.map; leafMat.needsUpdate = true }
+      crown.visible = t.group.visible && src.visible && src.instanceMatrix.count > 0
+      if (t.version === src.instanceMatrix.version) { continue }
+      t.version = src.instanceMatrix.version
+      const a = src.instanceMatrix.array; const b = crown.instanceMatrix.array
+      const ca = src.instanceColor?.array; const cb = crown.instanceColor?.array
+      let n = 0
+      for (let k = 0; k < src.instanceMatrix.count && n < crown.instanceMatrix.count; k += LEAF_STRIDE, n++) {
+        for (let e = 0; e < 16; e++) { b[n * 16 + e] = a[k * 16 + e] as number }
+        if (ca && cb) { for (let e = 0; e < 3; e++) { cb[n * 3 + e] = ca[k * 3 + e] as number } }
+      }
+      crown.count = n
+      crown.instanceMatrix.needsUpdate = true
+      if (crown.instanceColor) { crown.instanceColor.needsUpdate = true }
+    }
+  }
   const tag = (o: Object3D) => o.traverse(c => c.layers.enable(REFLECT_LAYER))
   const find = (scene: Scene) => {
     found = true
-    trees.length = 0
     scene.traverse((o) => {
       if (o instanceof Light) { o.layers.enable(REFLECT_LAYER); return }
       const info = o.userData.info as string | undefined
       if (!info) { return }
       if (info === 'sky' && (o as Mesh).isMesh) { o.layers.enable(REFLECT_LAYER); return }
+      // The house's west screens, facing the garden: in the water only after dark, when they glow and the house round them does not show.
+      if (info === 'shoji' && o.getWorldPosition(new Vector3()).z > 4) {
+        o.traverse((c) => { if ((c as Mesh).isMesh && !screens.includes(c as Mesh)) { screens.push(c as Mesh) } })
+        return
+      }
       if (info === 'gardenwall') {
         // Of the plot walls only the far west run, across the water from the house, and its posts.
         o.traverse((c) => {
@@ -407,17 +469,29 @@ export function buildPondWater (shape: WaterShape, geo: BufferGeometry, keep: <T
         })
         return
       }
-      // The garden's own maple, nearest the water and the only tree over it, at its distant level of detail.
-      if (info === 'momiji' && !(o as Mesh).isMesh && o.children.length && Math.abs(o.position.x - 10.75) < 2 && Math.abs(o.position.z - 10.45) < 2) {
-        const meshes = o.children.filter((c): c is Mesh => (c as Mesh).isMesh && !(c as InstancedMesh).isInstancedMesh)
-        const leaves = (o.children.find(c => (c as InstancedMesh).isInstancedMesh && !!(c as InstancedMesh).geometry.getAttribute('aLoS')) ?? null) as InstancedMesh | null
+      // The garden's own maple, nearest the water and the only tree over it: a stand-in of its own, drawn only in the
+      // mirror (the coarse wood, a sixth of the leaf clusters larger, plain matte materials), so its own materials are left alone.
+      if (info === 'momiji' && !(o as Mesh).isMesh && o.children.length && Math.abs(o.position.x - 10.75) < 2 && Math.abs(o.position.z - 10.45) < 2 && !trees.some(t => t.group === o)) {
+        const meshes = o.children.filter((c): c is Mesh => (c as Mesh).isMesh && !(c as InstancedMesh).isInstancedMesh && !c.userData.mirrorOnly)
+        const leaves = leavesOf(o)
         if (meshes.length !== 2) { return }
         const tri = (m: Mesh) => m.geometry.index?.count ?? 0
-        const [lo, hi] = meshes.sort((a, b) => tri(a) - tri(b)) as [Mesh, Mesh]
-        lo.layers.enable(REFLECT_LAYER)
-        hi.layers.disable(REFLECT_LAYER)
-        if (leaves) { leaves.layers.enable(REFLECT_LAYER) }
-        trees.push({ hi, lo, leaves })
+        const lo = meshes.sort((a, b) => tri(a) - tri(b))[0] as Mesh
+        const wood = new Mesh(lo.geometry, woodMat)
+        wood.matrixAutoUpdate = false; wood.matrix.copy(lo.matrix)
+        let crown: InstancedMesh | null = null
+        if (leaves) {
+          crown = new InstancedMesh(leaves.geometry, leafMat, Math.ceil(leaves.instanceMatrix.count / LEAF_STRIDE))
+          crown.matrixAutoUpdate = false; crown.matrix.copy(leaves.matrix)
+          crown.frustumCulled = false
+          if (leaves.instanceColor) { crown.instanceColor = new InstancedBufferAttribute(new Float32Array(crown.count * 3), 3) }
+        }
+        for (const m of [wood, crown]) {
+          if (!m) { continue }
+          m.layers.set(REFLECT_LAYER); m.userData.mirrorOnly = true
+          o.add(m)
+        }
+        trees.push({ group: o, wood, src: leaves, crown, version: -1 })
       }
     })
     for (const o of own) { tag(o) }
@@ -455,22 +529,13 @@ export function buildPondWater (shape: WaterShape, geo: BufferGeometry, keep: <T
     const w = Math.max(64, Math.round(size.x * MIRROR_SCALE)); const h = Math.max(64, Math.round(size.y * MIRROR_SCALE))
     if (mirror.width !== w || mirror.height !== h) { mirror.setSize(w, h) }
 
-    // Everything as it was, after: target, clear colour, background, shadows, the trees' level of detail.
+    // Everything as it was, after: target, clear colour, background, shadows.
     const face = renderer.getActiveCubeFace(); const mip = renderer.getActiveMipmapLevel()
     renderer.getClearColor(clearC); const clearA = renderer.getClearAlpha()
     const bg = scene.background
     const auto = renderer.shadowMap.autoUpdate; const need = renderer.shadowMap.needsUpdate
-    const swapped: Array<{ t: typeof trees[number], count: number, lo: IUniform<number> | null, loWas: number }> = []
-    for (const t of trees) {
-      if (!t.hi.visible || !t.hi.parent?.visible) { continue }
-      const leaves = t.leaves
-      const props = leaves ? (renderer.properties.get(leaves.material) as { uniforms?: Record<string, IUniform<number>> }) : null
-      const lo = props?.uniforms?.uLo ?? null
-      swapped.push({ t, count: leaves?.count ?? 0, lo, loWas: lo?.value ?? 0 })
-      t.lo.visible = true
-      if (leaves) { leaves.count = Math.ceil(leaves.instanceMatrix.count / 3) }
-      if (lo) { lo.value = 1 }
-    }
+    syncTrees()
+    for (const m of screens) { if (night) { m.layers.enable(REFLECT_LAYER) } else { m.layers.disable(REFLECT_LAYER) } }
     renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = false
     scene.background = null
     renderer.setClearColor(0x000000, 0)
@@ -480,11 +545,6 @@ export function buildPondWater (shape: WaterShape, geo: BufferGeometry, keep: <T
     busy = true
     renderer.render(scene, vcam)
     busy = false
-    for (const s of swapped) {
-      s.t.lo.visible = false
-      if (s.t.leaves) { s.t.leaves.count = s.count }
-      if (s.lo) { s.lo.value = s.loWas }
-    }
     renderer.setRenderTarget(into, face, mip)
     renderer.setClearColor(clearC, clearA)
     scene.background = bg
@@ -541,6 +601,7 @@ export function buildPondWater (shape: WaterShape, geo: BufferGeometry, keep: <T
     setWeather (rn, wn) { rain = rn; windAmt = wn },
     setSun (v) { sun = v },
     setCold (c) { cold = c },
+    setNight (n) { night = n },
     wind () { const a = windHeading(uTime.value); return [Math.sin(a), Math.cos(a)] },
     get reflections () { return reflections },
     set reflections (on: boolean) { reflections = on; if (!on) { reflOn.value = 0 } },

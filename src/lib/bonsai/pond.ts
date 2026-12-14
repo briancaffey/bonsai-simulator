@@ -22,11 +22,18 @@
 // simulated surface that rings spread over, and the bed, the stones and the
 // fish seen through it, coloured by its depth. The koi are `koi.ts`.
 //
+// To appear in the pond's mirror, enable layer 3 (`REFLECT_LAYER` in
+// pondWater.ts): `object.layers.enable(REFLECT_LAYER)`. The mirror is drawn
+// small every second frame from below the water, so give it the coarse
+// version of a thing: a stand-in with `layers.set(REFLECT_LAYER)` is drawn
+// only there (the banks and stones here do this). Only what stands at the
+// water's edge or across it from the house is worth its cost.
+//
 // Scale: a unit is 40 cm. -x is south, +x north, +z west, -z east.
 
 import {
   Group, Mesh, InstancedMesh, BufferGeometry, Float32BufferAttribute, PlaneGeometry, CylinderGeometry, ShapeGeometry, Shape,
-  MeshBasicMaterial, PointsMaterial, Points, Matrix4, Quaternion, Euler, Vector2, Vector3, Color, DoubleSide, Object3D,
+  MeshBasicMaterial, MeshLambertMaterial, PointsMaterial, Points, Matrix4, Quaternion, Euler, Vector2, Vector3, Color, DoubleSide, Object3D,
   Sprite, SpriteMaterial, AdditiveBlending,
   type Material, type Texture
 } from 'three'
@@ -39,7 +46,7 @@ import { merge, at, tube, lathe, type Part } from './roomParts'
 import { outdoors, type Shader } from './outdoor'
 import { fernTexture, leafTexture } from './westTextures'
 import { buildKoi, type Koi } from './koi'
-import { buildPondWater, underwater, type PondWater } from './pondWater'
+import { buildPondWater, underwater, REFLECT_LAYER, type PondWater } from './pondWater'
 import { buildWestBenches } from './bench'
 import { buildPotting, POTTING } from './potting'
 import type { HouseKit } from './room'
@@ -354,13 +361,13 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
     1 - smooth(2.0, MOUND.r + 0.4, Math.hypot(x - MOUND.x, z - MOUND.z)),
     1 - smooth(0.9, 2.0, Math.hypot(x - PLUM.x, z - PLUM.z)))
   const gpos: number[] = []; const guv: number[] = []; const gcol: number[] = []; const gkind: number[] = []; const gidx: number[] = []
-  for (const z of zs) {
-    for (const x of xs) {
-      let y = groundY(x, z)
-      // Under the dry garden's wall and gravel, and under the veranda, the sheet is tucked away.
-      if (x < -4.95 && z < 8.8) { y = GY - 0.4 }
-      if (x < 12.45 && z < 6.85) { y = GY - 0.3 }
-      gpos.push(x, y, z); guv.push(x * 0.75, z * 0.75)
+  /** The ground's height and colour at a point (into `col`), and how bare it is. */
+  const groundAt = (x: number, z: number): [number, number] => {
+    let y = groundY(x, z)
+    // Under the dry garden's wall and gravel, and under the veranda, the sheet is tucked away.
+    if (x < -4.95 && z < 8.8) { y = GY - 0.4 }
+    if (x < 12.45 && z < 6.85) { y = GY - 0.3 }
+    {
       const s = pondSdf(x, z); const b = beachK(x, z); const d = pondDepth(x, z)
       const n = noise3(x * 0.55, 3, z * 0.55, 21) * 0.5 + noise3(x * 2.1, 4, z * 2.1, 22) * 0.25
       // Moss, light where it is open, deeper and darker under the trees and toward the walls.
@@ -375,7 +382,8 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
       // darker where leaves have rotted in the deep; the water's own colour is the water's (pondWater.ts).
       if (s < 0.4) { col.multiplyScalar(lerp(0.55, 1, smooth(0, 0.4, s))) }
       if (s < 0) {
-        col.setHSL(0.09 + n * 0.02, 0.2, lerp(0.27, 0.13, smooth(0, 1.2, d)) + n * 0.05)
+        // Gravel and sand, pale, a little greener and darker where silt has settled in the deep.
+        col.setHSL(0.1 + n * 0.02 + smooth(0.4, 1.3, d) * 0.03, 0.17, lerp(0.5, 0.36, smooth(0, 1.3, d)) + n * 0.06)
         kind = 1
       }
       // The beach: pale pebbles, under the water too.
@@ -384,6 +392,13 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
         col.lerp(new Color().setHSL(0.1, 0.1, lerp(0.62, 0.78, n + 0.5)), k)
         kind = Math.max(kind, k)
       }
+      return [y, kind]
+    }
+  }
+  for (const z of zs) {
+    for (const x of xs) {
+      const [y, kind] = groundAt(x, z)
+      gpos.push(x, y, z); guv.push(x * 0.75, z * 0.75)
       gcol.push(col.r, col.g, col.b); gkind.push(kind)
     }
   }
@@ -423,11 +438,56 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
           'diffuseColor *= sampledDiffuseColor;',
           // Grit where the ground is bare, the beach and the mud; finer, and less green.
           'vec3 gritC = texture2D(uGrit, muv * 2.3).rgb;',
-          'diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * gritC * 1.15, vKind);'
+          'diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * gritC * 1.15, vKind);',
+          // The bed: pebbles a few centimetres across over the sand, and in the deep the leaves of past autumns, brown and soft.
+          'if (bedD > 0.0) {',
+          '  vec2 pc = (vUWP.xz + (muv - vMapUv) / 0.75) * 10.0; vec2 ci = floor(pc); float best = 9.0; float pid = 0.0;',
+          '  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {',
+          '    vec2 c = ci + vec2(float(i), float(j));',
+          '    float dd = length((pc - c - vec2(hash2(c), hash2(c + 7.3))) * vec2(1.0, 1.0 + 0.5 * hash2(c + 1.9)));',
+          '    if (dd < best) { best = dd; pid = hash2(c + 3.1); }',
+          '  }',
+          '  float peb = smoothstep(0.5, 0.34, best) * step(0.55, pid) * smoothstep(0.3, 0.7, vnoise(vUWP.xz * 1.3));',
+          '  vec3 pebC = diffuseColor.rgb * mix(vec3(1.2, 1.15, 1.05), vec3(0.65, 0.63, 0.6), fract(pid * 7.13)) * (0.9 + 0.2 * smoothstep(0.5, 0.0, best));',
+          '  diffuseColor.rgb = mix(diffuseColor.rgb, pebC, peb * smoothstep(0.0, 0.08, bedD));',
+          '  vec2 lq = vUWP.xz * 2.4;',
+          '  float lit = smoothstep(0.6, 0.78, vnoise(lq) * 0.7 + vnoise(lq * 3.7 + 5.0) * 0.3) * smoothstep(0.25, 0.9, bedD);',
+          '  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.24, 0.14, 0.07) * (0.7 + 0.6 * vnoise(lq * 9.0)), lit * 0.75);',
+          '}'
         ].join('\n'))
     }
   })
-  const groundMesh = mesh(groundGeo, mossMat, ground)
+  mesh(groundGeo, mossMat, ground)
+  // For the mirror only: the banks round the water, coarse and matte, coloured as the moss and the beach look from afar.
+  {
+    const pos: number[] = []; const cols: number[] = []; const idx: number[] = []
+    const mx: number[] = []; const mz: number[] = []
+    for (let x = -5.2; x <= 13.6; x += 0.5) { mx.push(x) }
+    for (let z = 8.6; z <= WEST_WALL.z1 + 0.1; z += 0.5) { mz.push(z) }
+    const tint = new Color(); const mossT = new Color(0.33, 0.42, 0.2); const gritT = new Color(0.7, 0.68, 0.62)
+    for (const z of mz) {
+      for (const x of mx) {
+        const [y, kind] = groundAt(x, z)
+        pos.push(x, y, z)
+        col.multiply(tint.copy(mossT).lerp(gritT, kind))
+        cols.push(col.r, col.g, col.b)
+      }
+    }
+    for (let j = 0; j < mz.length - 1; j++) {
+      for (let i = 0; i < mx.length - 1; i++) {
+        const a = j * mx.length + i; const b = a + 1; const c = a + mx.length; const d = c + 1
+        idx.push(a, c, b, b, c, d)
+      }
+    }
+    const geo = keep(new BufferGeometry())
+    geo.setAttribute('position', new Float32BufferAttribute(pos, 3))
+    geo.setAttribute('color', new Float32BufferAttribute(cols, 3))
+    geo.setIndex(idx)
+    geo.computeVertexNormals()
+    const m = new Mesh(geo, keep(new MeshLambertMaterial({ vertexColors: true })))
+    m.layers.set(REFLECT_LAYER)
+    ground.add(m)
+  }
 
   // The surface, and the koi in it (below).
   const pond = part('ike')
@@ -502,6 +562,27 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
   const standing = [...big, ...flat].map(b => b.build(stones))
   for (const b of steps) { b.build(stones) }
   const shoreMesh = shore.build(stones)
+  // Stones on the bed, fallen from the bank or set there, half in the gravel.
+  const bedStones = batch(keep(boulder(1, 0.22, kit.seed + 560)), rockMat, 'ikezoko')
+  for (let n = 0, tries = 0; n < 26 && tries < 400; tries++) {
+    const x = rand(r, -3.8, 11.4); const z = rand(r, 10.8, 18.4)
+    const d = pondDepth(x, z)
+    if (d < 0.2 || pondSdf(x, z) > -0.3) { continue }
+    const sz = rand(r, 0.1, 0.3) * (r() < 0.2 ? 1.6 : 1)
+    bedStones.at(x, WATER_Y - d + sz * 0.15, z, sz, sz * rand(r, 0.45, 0.7), sz * rand(r, 0.7, 1.0), rand(r, 0, TAU), tone(0.85, 1.05))
+    n++
+  }
+  bedStones.build(stones)
+  // For the mirror only: the same stones in the same places, coarse and matte.
+  const mirrorRockMat = keep(new MeshLambertMaterial({ color: '#a9a79c', vertexColors: true }))
+  const coarse = [...[0, 1].map(i => keep(boulder(1, 0.15, kit.seed + 510 + i))), ...[0, 1].map(i => keep(boulder(1, 0.1, kit.seed + 520 + i, 0.34))), keep(boulder(1, 0.18, kit.seed + 530))]
+  ;[...standing, shoreMesh].forEach((src, i) => {
+    const m = new InstancedMesh(coarse[i] as BufferGeometry, mirrorRockMat, src.count)
+    m.instanceMatrix = src.instanceMatrix; m.instanceColor = src.instanceColor
+    m.count = src.count; m.frustumCulled = false
+    m.layers.set(REFLECT_LAYER)
+    stones.add(m)
+  })
 
   // The beach: pebbles, from dry on the bank down into the shallows.
   const pebbleGeo = keep(lump(0, 0.25, kit.seed + 540))
@@ -558,7 +639,7 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
   lp.push({ geo: prism([[0, 1.22], [0.32, 1.22], [0.98, 1.33], [1.02, 1.36], [0.99, 1.41], [0.55, 1.53], [0.25, 1.63], [0.12, 1.68], [0, 1.69]], 6, 0.3, 8, 0.07) })
   lp.push({ geo: lathe([[0, 1.66], [0.09, 1.66], [0.1, 1.7], [0.065, 1.74], [0.09, 1.79], [0.115, 1.86], [0.085, 1.94], [0.03, 1.99], [0, 2.0]], 14) })
   const lanternMat = out.mat({ ...tiled(stone, 1.2), color: '#bdbcb1', roughness: 0.9, normalScale: new Vector2(1.4, 1.4) }, 0.14, 'lantern', { snow: true })
-  const lanternMesh = mesh(merge(lp), lanternMat, lantern)
+  mesh(merge(lp), lanternMat, lantern)
   // Its windows: dark by day, the fire box open on three sides; at dusk a candle in it, and a little of its light in the air.
   const holeMat = keep(new MeshBasicMaterial({ color: '#100f0c' }))
   const flameLit = new Color('#ffa850').multiplyScalar(2.4); const holeDark = new Color('#100f0c')
@@ -569,7 +650,7 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
   const haloTex = keep(tex(hc.c))
   const haloMat = keep(new SpriteMaterial({ map: haloTex, color: '#ffb066', blending: AdditiveBlending, depthWrite: false, transparent: true, opacity: 0 }))
   const halo = new Sprite(haloMat)
-  halo.position.set(0, 1.07, 0); halo.scale.setScalar(1.3); halo.raycast = () => {}; halo.visible = false
+  halo.position.set(0, 1.07, 0); halo.scale.setScalar(0.8); halo.raycast = () => {}; halo.visible = false
   lantern.add(halo)
   const holes: Part[] = []
   for (let i = 0; i < 6; i += 2) {
@@ -918,7 +999,7 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
   pond.add(koi.mesh, koi.food, koi.shadows, floatMesh, pollenPts)
 
   // What the water mirrors, of the garden's own: the bank, the stones that stand at it, the bridge, the lantern, and what grows at the edge.
-  water.reflect(groundMesh, ...standing, shoreMesh, slabMesh, lanternMesh, halo, fernMesh, sedgeMesh, shrubMesh)
+  water.reflect(slabMesh, lantern, shrubMesh)
 
   g.traverse((o) => { o.castShadow = false; o.receiveShadow = false })
   gateGroup.traverse((o) => { o.castShadow = false; o.receiveShadow = false })
@@ -956,9 +1037,10 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
       benches.setSun(v)
       const lit = smooth(0.32, 0.06, v)
       holeMat.color.copy(holeDark).lerp(flameLit, lit)
-      haloMat.opacity = 0.35 * lit; halo.visible = lit > 0.01
+      haloMat.opacity = 0.25 * lit; halo.visible = lit > 0.01
       sunAmt = v
       water.setSun(v)
+      water.setNight(lit > 0.3)
       bloomMat.color.setScalar(lerp(0.12, 1, v))
       pollenMat.color.set('#cfc27a').multiplyScalar(lerp(0.08, 1, v))
     },

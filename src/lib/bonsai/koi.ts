@@ -34,15 +34,15 @@ import {
   Matrix4, Quaternion, Euler, Vector3, CanvasTexture, SRGBColorSpace, LinearFilter, LinearMipmapLinearFilter, ShaderMaterial, type IUniform
 } from 'three'
 import { makeRng, rand, lerp, smooth, noise3, type Rng } from './rng'
-import type { Outdoor } from './outdoor'
+import type { Outdoor, Shader } from './outdoor'
 import type { Season } from './species'
 import { underwater } from './pondWater'
 
 type Variety = 'kohaku' | 'tancho' | 'sanke' | 'showa' | 'ogon' | 'platinum' | 'asagi' | 'chagoi'
 const FISH: Array<{ kind: Variety, size: number }> = [
-  { kind: 'kohaku', size: 1.15 }, { kind: 'showa', size: 1.05 }, { kind: 'ogon', size: 0.95 }, { kind: 'sanke', size: 1.0 },
-  { kind: 'tancho', size: 0.9 }, { kind: 'asagi', size: 1.1 }, { kind: 'kohaku', size: 0.8 }, { kind: 'sanke', size: 0.85 },
-  { kind: 'platinum', size: 0.75 }, { kind: 'chagoi', size: 1.2 }
+  { kind: 'kohaku', size: 1.4 }, { kind: 'showa', size: 1.3 }, { kind: 'ogon', size: 1.15 }, { kind: 'sanke', size: 1.25 },
+  { kind: 'tancho', size: 1.1 }, { kind: 'asagi', size: 1.35 }, { kind: 'kohaku', size: 0.95 }, { kind: 'sanke', size: 1.05 },
+  { kind: 'platinum', size: 0.9 }, { kind: 'chagoi', size: 1.5 }
 ]
 const ROWS = FISH.length
 const TAU = Math.PI * 2
@@ -143,6 +143,7 @@ function fishGeometry (NL: number, NA: number): BufferGeometry {
       }
     }
   }
+  const bodyCount = idx.length
   /** A fin as a grid of `nu` by `nv` points from `fn(u, v)`, its colour at `u0..u1` of the texture. */
   const sheet = (nu: number, nv: number, fn: (u: number, v: number) => [number, number, number, number], u0: number, u1: number, kind: number) => {
     const base = pos.length / 3
@@ -196,6 +197,9 @@ function fishGeometry (NL: number, NA: number): BufferGeometry {
   geo.setAttribute('fin', new Float32BufferAttribute(fin, 1))
   geo.setIndex(idx)
   geo.computeVertexNormals()
+  // The body opaque, the fins (seen through) after.
+  geo.addGroup(0, bodyCount, 0)
+  geo.addGroup(bodyCount, idx.length - bodyCount, 1)
   return geo
 }
 
@@ -210,7 +214,7 @@ function koiTexture (seed: number): CanvasTexture {
   c.width = W; c.height = H * ROWS
   const ctx = c.getContext('2d') as CanvasRenderingContext2D
   const img = ctx.createImageData(W, H * ROWS)
-  const white = hex('#f4f1ea'); const red = hex('#d2401c'); const sumi = hex('#141316'); const belly = hex('#ece8de')
+  const white = hex('#ebe2cc'); const red = hex('#bf3a16'); const sumi = hex('#211e1f'); const belly = hex('#e0d9c8')
   const col = new Color()
   FISH.forEach((f, row) => {
     const r = makeRng(seed + row * 17)
@@ -251,6 +255,7 @@ function koiTexture (seed: number): CanvasTexture {
       const side = Math.abs(a)
       for (let x = 0; x < W; x++) {
         const u = x / (W - 1)
+        let alpha = 1
         if (u < 0.8) {
           const t = u / 0.8 * BODY
           // The scales: each a cell, its back edge a rim; the colours keep to scales at their edges.
@@ -279,12 +284,14 @@ function koiTexture (seed: number): CanvasTexture {
                 const k = front ? smooth(-0.15, 0.2, m + (scaleN - 0.5) * 0.25 - rim * 0.15) : smooth(-0.03, 0.03, m)
                 col.lerp(red, k * (1 - smooth(0.55, 0.78, side)))
               }
-              if (f.kind === 'showa' && field(sumiBlobs, t, a * 0.8) + rag > 0) { col.copy(sumi) }
-              if (f.kind === 'sanke' && side < 0.62 && t > 0.2 && field(sumiBlobs, t, a) + rag * 0.6 > 0) { col.copy(sumi) }
+              // Sumi lies under the scales: its edges soft, greyer where it thins.
+              if (f.kind === 'showa') { col.lerp(sumi, smooth(-0.12, 0.22, field(sumiBlobs, t, a * 0.8) + rag)) }
+              if (f.kind === 'sanke' && side < 0.62 && t > 0.2) { col.lerp(sumi, smooth(-0.1, 0.2, field(sumiBlobs, t, a) + rag * 0.6)) }
               col.lerp(belly, low * 0.4)
             }
           }
-          col.multiplyScalar(1 - 0.06 * rim + 0.03 * (scaleN - 0.5))
+          // Each scale's edge a little darker: a soft net over the back (fukurin), fainter on white.
+          col.multiplyScalar(1 - (0.07 + 0.08 * smooth(0.6, 0.1, col.r + col.g + col.b - 1.6)) * rim + 0.03 * (scaleN - 0.5))
           // The head smooth, a little darker at the lips.
           if (t < 0.025) { col.multiplyScalar(0.82 + 7 * t) }
         } else {
@@ -296,11 +303,13 @@ function koiTexture (seed: number): CanvasTexture {
           if (f.kind === 'sanke' && Math.sin(k * 30 + v * 4) > 0.55) { col.lerp(sumi, 0.85) }
           if (f.kind === 'asagi') { col.lerp(hex('#d36a36'), 1 - smooth(0.3, 0.9, k)) }
           if (!fins && (f.kind === 'kohaku' || f.kind === 'sanke') && k < 0.2) { col.lerp(red, 0.4) }
-          // Rays.
-          col.multiplyScalar(0.9 + 0.1 * Math.sin(v * 60))
+          // Fine rays, the membrane between them clearer; the edge paler and clearest of all.
+          const ray = Math.pow(0.5 + 0.5 * Math.sin(v * 70), 3)
+          col.multiplyScalar(0.92 + 0.12 * ray).lerp(hex('#f3efe6'), smooth(0.7, 1, k) * 0.6)
+          alpha = Math.min(1, (0.78 - 0.42 * smooth(0.1, 1, k)) * (0.6 + 0.4 * ray) + (col.r + col.g + col.b < 1 ? 0.2 : 0))
         }
         const o = ((row * H + y) * W + x) * 4
-        img.data[o] = Math.round(Math.min(1, col.r) * 255); img.data[o + 1] = Math.round(Math.min(1, col.g) * 255); img.data[o + 2] = Math.round(Math.min(1, col.b) * 255); img.data[o + 3] = 255
+        img.data[o] = Math.round(Math.min(1, col.r) * 255); img.data[o + 1] = Math.round(Math.min(1, col.g) * 255); img.data[o + 2] = Math.round(Math.min(1, col.b) * 255); img.data[o + 3] = Math.round(alpha * 255)
       }
     }
   })
@@ -344,54 +353,59 @@ export function buildKoi (shape: PondShape, mats: Outdoor, keep: <T extends { di
   const attr2 = new InstancedBufferAttribute(new Float32Array(ROWS * 4), 4)
   geo.setAttribute('aKoi', attr)
   geo.setAttribute('aKoi2', attr2)
-  const mat = mats.mat({ map, roughness: 0.34, side: DoubleSide }, 0.1, 'koi', {
-    extra: (shader) => {
-      underwater(shader, under)
-      shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute vec4 aKoi;\nattribute vec4 aKoi2;\nattribute float along;\nattribute float fin;\nvarying float vMetal;\nvarying float vFin;\nvarying vec2 vKoiUv;')
-        .replace('#include <uv_vertex>', [
-          '#include <uv_vertex>',
-          `vMapUv = vec2(uv.x, (aKoi.z + 0.02 + uv.y * 0.96) / ${ROWS.toFixed(1)});`,
-          'vKoiUv = uv;',
-          'vMetal = aKoi2.z;',
-          'vFin = fin;'
-        ].join('\n'))
-        .replace('#include <begin_vertex>', [
-          '#include <begin_vertex>',
-          // aKoi: tail phase, the body's bend into a turn, the row, the tail's sweep. aKoi2: the pectorals' phase, how far they fold, metal.
-          'float t = along;',
-          // The wave runs from head to tail, about a body length long, growing toward the tail; the head recoils a little.
-          'float env = 0.035 + 0.965 * pow(smoothstep(0.08, 1.0, t), 1.6);',
-          'float lag = fin > 0.5 && fin < 1.5 ? (t - 0.78) * 2.0 : 0.0;',
-          'float sw = sin(aKoi.x - t * 6.6 - lag) * env * aKoi.w;',
-          'transformed.x += sw + aKoi.y * (t - 0.3) * (t - 0.3) * 1.4;',
-          // The pectorals: sculling slowly about their roots, folded back against the body when it goes quickly.
-          'if (fin > 1.5 && fin < 2.5) {',
-          '  float o = max(abs(position.x) - 0.07, 0.0);',
-          '  transformed.y += sin(aKoi2.x + sign(position.x) * 0.8) * o * 0.55;',
-          '  transformed.z -= o * aKoi2.y * 0.9; transformed.x -= sign(position.x) * o * aKoi2.y * 0.55;',
-          '}',
-          // The dorsal folds a little when it goes quickly.
-          'if (fin > 2.5 && fin < 3.5) { transformed.y -= (transformed.y - 0.1) * aKoi2.y * 0.3; }'
-        ].join('\n'))
-      shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying float vMetal;\nvarying float vFin;\nvarying vec2 vKoiUv;')
-        .replace('#include <roughnessmap_fragment>', [
-          '#include <roughnessmap_fragment>',
-          // The scales: their rims catch the light a little differently from their faces.
-          'float sRim = 0.0;',
-          'if (vFin < 0.5) {',
-          '  float su = vKoiUv.x / 0.8 * 0.8 * 46.0; float sv = (vKoiUv.y - 0.5) * 28.0 + mod(floor(su), 2.0) * 0.5;',
-          '  vec2 f = vec2(fract(su), fract(sv));',
-          '  sRim = smoothstep(0.62, 0.95, length((f - vec2(0.3, 0.5)) * vec2(1.0, 1.25)) * 1.2);',
-          '}',
-          'roughnessFactor = mix(0.28 + 0.14 * sRim, 0.2 + 0.08 * sRim, vMetal);',
-          'if (vFin > 0.5) roughnessFactor = 0.5;'
-        ].join('\n'))
-        .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = vMetal * (0.75 - 0.25 * sRim);')
-    }
-  })
-  const mesh = keep(new InstancedMesh(geo, mat, ROWS))
+  /** The fish's shader: its swimming, its scales, and the water it is seen through and lit through. */
+  const koiShader = (shader: Shader) => {
+    underwater(shader, under, { caustics: true })
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec4 aKoi;\nattribute vec4 aKoi2;\nattribute float along;\nattribute float fin;\nvarying float vMetal;\nvarying float vFin;\nvarying vec2 vKoiUv;')
+      .replace('#include <uv_vertex>', [
+        '#include <uv_vertex>',
+        `vMapUv = vec2(uv.x, (aKoi.z + 0.02 + uv.y * 0.96) / ${ROWS.toFixed(1)});`,
+        'vKoiUv = uv;',
+        'vMetal = aKoi2.z;',
+        'vFin = fin;'
+      ].join('\n'))
+      .replace('#include <begin_vertex>', [
+        '#include <begin_vertex>',
+        // aKoi: tail phase, the body's bend into a turn, the row, the tail's sweep. aKoi2: the pectorals' phase, how far they fold, metal.
+        'float t = along;',
+        // The wave runs from head to tail, about a body length long, growing toward the tail; the head recoils a little.
+        'float env = 0.035 + 0.965 * pow(smoothstep(0.08, 1.0, t), 1.6);',
+        'float lag = fin > 0.5 && fin < 1.5 ? (t - 0.78) * 2.0 : 0.0;',
+        'float sw = sin(aKoi.x - t * 6.6 - lag) * env * aKoi.w;',
+        'transformed.x += sw + aKoi.y * (t - 0.3) * (t - 0.3) * 1.4;',
+        // The pectorals: sculling slowly about their roots, folded back against the body when it goes quickly.
+        'if (fin > 1.5 && fin < 2.5) {',
+        '  float o = max(abs(position.x) - 0.07, 0.0);',
+        '  transformed.y += sin(aKoi2.x + sign(position.x) * 0.8) * o * 0.55;',
+        '  transformed.z -= o * aKoi2.y * 0.9; transformed.x -= sign(position.x) * o * aKoi2.y * 0.55;',
+        '}',
+        // The dorsal folds a little when it goes quickly.
+        'if (fin > 2.5 && fin < 3.5) { transformed.y -= (transformed.y - 0.1) * aKoi2.y * 0.3; }'
+      ].join('\n'))
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vMetal;\nvarying float vFin;\nvarying vec2 vKoiUv;')
+      .replace('#include <roughnessmap_fragment>', [
+        '#include <roughnessmap_fragment>',
+        // The scales: their rims catch the light a little differently from their faces.
+        'float sRim = 0.0;',
+        'if (vFin < 0.5) {',
+        '  float su = vKoiUv.x / 0.8 * 0.8 * 46.0; float sv = (vKoiUv.y - 0.5) * 28.0 + mod(floor(su), 2.0) * 0.5;',
+        '  vec2 f = vec2(fract(su), fract(sv));',
+        '  sRim = smoothstep(0.62, 0.95, length((f - vec2(0.3, 0.5)) * vec2(1.0, 1.25)) * 1.2);',
+        '}',
+        // Satin, not gloss: the skin under its mucus is smooth, the scales break the sheen up.
+        'roughnessFactor = mix(0.42 + 0.16 * sRim, 0.24 + 0.1 * sRim, vMetal);',
+        'if (vFin > 0.5) roughnessFactor = 0.55;'
+      ].join('\n'))
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = vMetal * (0.75 - 0.25 * sRim);')
+  }
+  const mat = mats.mat({ map, roughness: 0.45, side: DoubleSide }, 0.1, 'koi', { extra: koiShader })
+  // The fins: thin, the light and the water behind them show through.
+  const finMat = mats.mat({ map, roughness: 0.55, side: DoubleSide, transparent: true, depthWrite: false }, 0.1, 'koiFin', { extra: koiShader })
+  const mesh = keep(new InstancedMesh(geo, [mat, finMat], ROWS))
+  // Before the water among what is seen through: the water draws over the fins as over the fish.
+  mesh.renderOrder = -3
   mesh.frustumCulled = false
   mesh.userData.info = 'koi'
 
@@ -509,7 +523,7 @@ export function buildKoi (shape: PondShape, mats: Outdoor, keep: <T extends { di
       // The fish notice one by one, the nearest and boldest first.
       for (const f of fish) {
         const d = Math.hypot(f.x - x, f.z - z)
-        if (f.notice < 0 && f.mode !== 'feed') { f.notice = now + rand(r, 0.5, 2.5) + d * rand(r, 0.12, 0.3) }
+        if (f.notice < 0 && f.mode !== 'feed') { f.notice = now + rand(r, 0.4, 1.6) + d * rand(r, 0.06, 0.16) }
       }
     },
     rise (x: number, z: number) {
@@ -569,7 +583,7 @@ export function buildKoi (shape: PondShape, mats: Outdoor, keep: <T extends { di
             f.cx = best.x; f.cz = best.z
             ;[tx, tz] = toward(f, best.x, best.z)
             // Come steadily, slower as it nears, up to the surface for it.
-            cruise = (cold ? 0.18 : 0.42) * smooth(0.15, 1.6, bd) + 0.06
+            cruise = (cold ? 0.24 : 0.62) * smooth(0.15, 1.6, bd) + 0.07
             goal = bd < 1.2 ? 0.03 : 0.16
             tight = 2.2
             f.beat = 1
@@ -604,7 +618,9 @@ export function buildKoi (shape: PondShape, mats: Outdoor, keep: <T extends { di
             goal = d < 1.5 ? 0.02 : 0.2
             if (f.mouth <= 0 && d < 0.5 + f.size * 0.4 && f.depth < 0.05) {
               const mx = f.x + fx * f.size * 0.42; const mz = f.z + fz * f.size * 0.42
-              events.poke(mx, mz, 0.022, 0.065, 3.2, 0.6)
+              // A dimple where the mouth sucks the surface in, then the rings of its working.
+              events.poke(mx, mz, -0.03, 0.05)
+              events.poke(mx, mz, 0.03, 0.06, 3.2, 0.6)
               events.plop(0.45, mx, mz)
               f.mouth = 0.7
               f.mode = 'cruise'; f.timer = rand(r, 2, 5); f.goal = rand(r, 0.35, 0.6)

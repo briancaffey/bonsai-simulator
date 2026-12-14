@@ -19,12 +19,12 @@
 // earth plaster set back and boarded ceiling, so the doorway shows no seam.
 
 import {
-  Group, Mesh, PlaneGeometry, CylinderGeometry, TorusGeometry, CircleGeometry,
+  Group, Mesh, CylinderGeometry, TorusGeometry, CircleGeometry,
   MeshStandardMaterial, MeshPhysicalMaterial, PointsMaterial, Points, BufferGeometry, Float32BufferAttribute,
-  Color, Vector2, Vector3, DoubleSide,
+  Color, Vector2, Vector3,
   type Material, type Object3D
 } from 'three'
-import { makeRng, rand, lerp, smooth } from './rng'
+import { makeRng, lerp, smooth } from './rng'
 import { canvas, tex } from './textures'
 import { clothSurface } from './roomTextures'
 import { merge, at, uvMap, tube, lathe, kyusu, tint, type Part } from './roomParts'
@@ -33,6 +33,7 @@ import { surface } from './surfaces'
 import { FLOOR, CEIL, BEAM, type HouseKit } from './room'
 import { SlidingDoor, type DoorPlan } from './doors'
 import { buildLife, LIFE } from './chanomaLife'
+import { buildShinbun } from './shinbun'
 import type { Season } from './species'
 import { buildWarmth, GOBAN } from './chanomaWarmth'
 import { buildIrori } from './irori'
@@ -87,55 +88,6 @@ export interface Chanoma {
   /** The fan and the mosquito coil in summer, the paraffin stove in winter. */
   setSeason (season: Season): void
   update (time: number, dt: number): void
-}
-
-/** A newspaper: vertical columns of type under a headline, a photograph, the fold. Two pages side by side. */
-function newspaperTexture (seed: number) {
-  const W = 1024; const Ht = 512
-  const { c, ctx } = canvas(W, Ht)
-  const r = makeRng(seed)
-  ctx.fillStyle = '#e9e3d2'; ctx.fillRect(0, 0, W, Ht)
-  const edge = ctx.createRadialGradient(W / 2, Ht / 2, Ht * 0.3, W / 2, Ht / 2, W * 0.62)
-  edge.addColorStop(0, 'rgba(0,0,0,0)'); edge.addColorStop(1, 'rgba(120,90,40,0.16)')
-  ctx.fillStyle = edge; ctx.fillRect(0, 0, W, Ht)
-  for (const page of [0, 1]) {
-    const x0 = page * W / 2 + 26; const x1 = (page + 1) * W / 2 - 26
-    const bands = [[24, 170], [182, 330], [342, 488]] as const
-    bands.forEach(([y0, y1], b) => {
-      const photo = page === 0 && b === 0
-      const head = (page === 1 && b === 0) || r() < 0.3
-      let x = x1
-      if (head) {
-        ctx.fillStyle = 'rgba(28,24,20,0.85)'
-        for (let k = 0; k < 4 + Math.floor(r() * 3); k++) { ctx.fillRect(x - 22, y0 + 4 + k * 24, 18, 18 - (r() < 0.3 ? 6 : 0)) }
-        x -= 34
-      }
-      if (photo) {
-        ctx.fillStyle = '#8a857a'; ctx.fillRect(x0 + 6, y0 + 6, 150, y1 - y0 - 30)
-        const g = ctx.createLinearGradient(0, y0, 0, y1)
-        g.addColorStop(0, 'rgba(255,255,255,0.25)'); g.addColorStop(1, 'rgba(0,0,0,0.3)')
-        ctx.fillStyle = g; ctx.fillRect(x0 + 6, y0 + 6, 150, y1 - y0 - 30)
-        ctx.fillStyle = 'rgba(40,36,30,0.55)'; ctx.fillRect(x0 + 30, y0 + 50, 60, 70)
-      }
-      ctx.fillStyle = 'rgba(40,36,30,0.6)'
-      const stop = photo ? x0 + 170 : x0
-      for (; x > stop; x -= 9) {
-        let y = y0
-        while (y < y1) {
-          const run = rand(r, 6, 60)
-          ctx.globalAlpha = rand(r, 0.45, 0.8)
-          ctx.fillRect(x - 6, y, 5, Math.min(run, y1 - y))
-          y += run + rand(r, 2, 8)
-        }
-      }
-      ctx.globalAlpha = 1
-      ctx.fillStyle = 'rgba(40,36,30,0.5)'; ctx.fillRect(x0, y1 + 5, x1 - x0, 1.5)
-    })
-  }
-  const fold = ctx.createLinearGradient(W / 2 - 14, 0, W / 2 + 14, 0)
-  fold.addColorStop(0, 'rgba(0,0,0,0)'); fold.addColorStop(0.5, 'rgba(60,40,20,0.22)'); fold.addColorStop(1, 'rgba(0,0,0,0)')
-  ctx.fillStyle = fold; ctx.fillRect(W / 2 - 14, 0, 28, Ht)
-  return tex(c, { repeat: false })
 }
 
 /** A soft round dot for steam. */
@@ -348,22 +300,8 @@ export function buildChanoma (kit: HouseKit): Chanoma {
     add(part('teaset', table), kyusu(), kit.clay, T.x - 0.25, T.top + 0.012, T.z + 0.8, { ry: 2.4 })
     shades.flat(T.x - 0.25, T.top + 0.002, T.z + 0.8, 0.4, 0.4, 0.5, 'round')
   }
-  // The newspaper, opened out and folded back on itself, where it was put down.
+  // The newspaper, opened out where it was put down (shinbun.ts); built once the rack is, as the rack's papers share its mesh.
   const paper = part('shinbun', table)
-  {
-    const newsMat = keep(new MeshStandardMaterial({ map: keep(newspaperTexture(kit.seed + 210)), roughness: 0.92, side: DoubleSide }))
-    const W2 = 1.15; const D = 0.82
-    const geo = new PlaneGeometry(W2, D, 24, 6)
-    geo.rotateX(-Math.PI / 2)
-    const p = geo.getAttribute('position')
-    for (let i = 0; i < p.count; i++) {
-      const x = p.getX(i) / (W2 / 2); const z = p.getZ(i) / (D / 2)
-      p.setY(i, 0.003 + 0.012 * Math.pow(Math.max(0, x), 3) + 0.006 * Math.exp(-x * x * 60) + 0.004 * Math.pow(Math.abs(z), 4))
-    }
-    geo.computeVertexNormals()
-    add(paper, geo, newsMat, T.x + 0.12, T.top, T.z - 0.1, { ry: 0.22 + Math.PI / 2 })
-    shades.flat(T.x + 0.12, T.top + 0.001, T.z - 0.1, 0.95, 1.25, 0.3, 'rect', 0.22)
-  }
   // Reading glasses, folded, on the paper: two round lenses of plain glass in thin gilt wire.
   const specs = part('megane', table)
   {
@@ -503,6 +441,7 @@ export function buildChanoma (kit: HouseKit): Chanoma {
   F.build(part('beams'), kit, { wood: stuff.timber, plaster: stuff.earth, ceil: stuff.ceiling, mats: stuff.rush, heri: stuff.cloth }, { mats: 'chanoma' })
   // The ash and coals in the brazier answer to the hearth's meshes; say so for the brazier itself.
   const life = buildLife(kit, g, shades, wood, ware, { table: TABLE_AT, chest: CHEST })
+  paper.add(buildShinbun(kit, shades, { table: TABLE_AT, rack: life.rackPapers, rackMesh: life.rack }))
   shades.build(g, kit)
 
   // ------------------------------------------------------------ steam

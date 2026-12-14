@@ -84,7 +84,7 @@ const WING_SKIN = 0.14
  * outer wall's thickness (a window's sashes, seen from inside) count as the
  * room, not the reveal: their materials say so with the define `WING_ROOM`.
  */
-const WING_DARK = 0.88
+const WING_DARK = 0.7
 const WEST_SCREENS = 12.5
 const GROUND = -1.35
 

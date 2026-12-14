@@ -149,10 +149,7 @@ const VIEWS = {
   'nando-bulb': { cam: [[11.2, 2.0, -29.4], [12.1, 4.3, -31.0], 32], doors: {}, hours: [12, 21] },
   'nando-rain': { cam: [[12.6, 2.6, -32.0], [12.8, 2.5, -35.2], 32], doors: {}, weather: 'rain', wet: 1, day: 40, hours: [12] },
   'nando-snow': { cam: [[12.6, 2.6, -32.0], [12.8, 2.5, -35.2], 32], doors: {}, weather: 'snow', snow: 0.8, day: 100, hours: [12] },
-  'nando-out': { cam: [[13.6, 1.4, -40.5], [12.75, 2.4, -35.06], 32], doors: {}, hours: [12, 21] }
-}
-const FURO = Object.keys(VIEWS).slice(Object.keys(VIEWS).indexOf('furo-door'), Object.keys(VIEWS).indexOf('nando-in'))
-const NANDO = Object.keys(VIEWS).slice(Object.keys(VIEWS).indexOf('nando-in')),
+  'nando-out': { cam: [[13.6, 1.4, -40.5], [12.75, 2.4, -35.06], 32], doors: {}, hours: [12, 21] },
   // Step 12: the grower's court (naka.ts): from the wicket, corridor A's door, the gate and the workroom's door; toward the bench and the glass;
   // close on the tap, the bench, the stand, the nursery and the fence; rain and snow; from the engawa through the glass.  --set naka
   'naka-wicket': { stand: [-4.0, -8.4, -0.35, -0.12], doors: { shiori2: 1 } },
@@ -169,9 +166,7 @@ const NANDO = Object.keys(VIEWS).slice(Object.keys(VIEWS).indexOf('nando-in')),
   'naka-rain': { stand: [-2.75, -10.4, 0.1, -0.2], doors: {}, weather: 'rain', wet: 1, hours: [12] },
   'naka-summer': { stand: [-2.75, -10.4, 0.1, -0.2], doors: {}, day: 40, hours: [12] },
   'naka-snow': { stand: [-2.75, -10.4, 0.1, -0.2], doors: {}, weather: 'snow', snow: 0.8, day: 100, hours: [12] },
-  'naka-above': { cam: [[3.0, 3.6, -7.6], [-2.2, -1.0, -19.0], 40], doors: {} }
-}
-const FURO = Object.keys(VIEWS).slice(Object.keys(VIEWS).indexOf('furo-door'), Object.keys(VIEWS).indexOf('naka-wicket')),
+  'naka-above': { cam: [[3.0, 3.6, -7.6], [-2.2, -1.0, -19.0], 40], doors: {} },
   // Step 10: the north corridor (roka.ts): from its doors, toward each wall, close on its things; the windows in rain and snow, and from outside. --set roka
   'roka-landing': { stand: [16.3, -6.2, 0, -0.06], doors: {} },
   'roka-end': { stand: [16.45, -24.3, PI, -0.06], doors: {} },
@@ -191,17 +186,13 @@ const FURO = Object.keys(VIEWS).slice(Object.keys(VIEWS).indexOf('furo-door'), O
   'roka-snow': { cam: [[16.0, 2.6, -13.0], [17.6, 2.0, -15.4], 44], doors: {}, weather: 'snow', snow: 0.8, day: 100, hours: [8, 12] },
   'roka-out': { cam: [[22.6, 1.8, -11.8], [17.5, 2.2, -15.5], 44], doors: {}, hours: [12, 21] }
 }
-const FURO = Object.keys(VIEWS).slice(Object.keys(VIEWS).indexOf('furo-door'), Object.keys(VIEWS).indexOf('roka-landing'))
-const ROKA = ['table-view', ...Object.keys(VIEWS).slice(Object.keys(VIEWS).indexOf('roka-landing'))]
 const THIRD = ['table-view', 'kitchen-door', 'kitchen-n', 'kitchen-kneel', 'kitchen-s', 'counter-close', 'stove-close', 'sink-close', 'sink-near', 'lamp-up',
   'living-door', 'living-w', 'living-s', 'tv-close', 'tv-side', 'entrance-out', 'entrance-in', 'entrance-hall', 'glass-in', 'glass-out',
   'alcove-spring', 'alcove-summer', 'alcove-autumn', 'alcove-winter', 'alcove-close', 'alcove-kneel']
 const TORITSUGI = ['table-view', 'hall-landing', 'hall-n', 'hall-w', 'hall-kneel', 'hall-passage', 'hall-flower', 'hall-phone', 'hall-shikidai', 'hall-getabako']
 const only = opt('only', '')
-const SETS = { third: THIRD, toritsugi: TORITSUGI, furo: FURO, nando: NANDO },
-const NAKA = Object.keys(VIEWS).slice(Object.keys(VIEWS).indexOf('naka-wicket'))
-const SETS = { third: THIRD, toritsugi: TORITSUGI, furo: FURO, naka: NAKA },
-const SETS = { third: THIRD, toritsugi: TORITSUGI, furo: FURO, roka: ROKA }
+const startsWith = (...pre) => ['table-view', ...Object.keys(VIEWS).filter(v => pre.some(p => v.startsWith(p)))]
+const SETS = { third: THIRD, toritsugi: TORITSUGI, furo: startsWith('furo-', 'datsui-', 'bath-', 'benjo-', 'basin-', 'boiler-', 'flue-', 'annex-', 'window-'), nando: startsWith('nando-'), naka: startsWith('naka-'), roka: startsWith('roka-') }
 const views = only ? only.split(',') : SETS[opt('set', '')] ?? Object.keys(VIEWS)
 for (const v of views) { if (!VIEWS[v]) { console.error(`no view ${v}: ${Object.keys(VIEWS).join(' ')}`); process.exit(1) } }
 const tag = opt('tag', 'now')

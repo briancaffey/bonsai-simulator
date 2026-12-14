@@ -36,8 +36,7 @@ import { GARDEN_BOUNDS } from './garden'
 import { POTTING } from './potting'
 import { weathered } from './precip'
 import {
-  Buf, mergeBufs, cheapWood, cheapLeaves, cheapPot, cheapWoodMaterial, cheapLeafMaterial, leafAtlas, SLOTS, MAX_SLOTS, SHADOW_ONLY, unseen,
-  type PotShape
+  Buf, mergeBufs, cheapWood, cheapLeaves, cheapPotFrom, atlasSoil, cheapWoodMaterial, cheapLeafMaterial, leafAtlas, SLOTS, MAX_SLOTS, SHADOW_ONLY, unseen
 } from './treeLod'
 import {
   shohinStand, monkeyPole, tallStand, plankRun, growBox, trainingPot, potSoil, cuttingsTray, airLayer, newspaper, rootMass, mossBall, accentPlant,
@@ -115,36 +114,21 @@ export interface Plan {
 // The alcove is left as it is: its scroll and its seasonal branch are the
 // formal display, and a tree there would be drawn in full from the table.
 //
-// In the pond garden's open lawn, on a monkey pole of its own, the pride of
-// the collection: an old black pine near a metre across, turned on its pole
-// every week or two so every side has the sun. A cascade juniper on a tall
-// stand by the end of the veranda, so it can fall as it would over a cliff.
-// Against the west wall a stepped stand of shohin, palm-sized trees under
-// 20 cm, kept together because they dry out fast and are watered often.
-// On the potting bench, work in progress: a pine lifted out of its pot, its
-// roots combed out on a sheet of newspaper on the turntable, its new pot
-// waiting beside it.
-//
-// Beyond the plot's east wall, in the south half of the yard (x -6.3 to 1.5,
-// z -10.7 to -13.2, clear of the bamboo beyond the dry garden's corner; the
-// north half is left for the car and the truck), the
-// nursery: young stock in black plastic and terracotta training pots on
-// planks laid over concrete blocks, two trees growing on in a wooden box, a
-// tray of cuttings, air layers wrapped on two branches. Wire on some of the
-// young stock.
-//
-// A grower's bench is never quite full: one place on the dry garden's bench
-// and one at each end of the pond garden's are kept for the trees being
-// worked (the player's own), as are the south veranda's two other places
-// and the west veranda's first.
-//
-// About thirty-three trees; the lawn is left to walk.
+// Across the pond from the veranda, on the open strip of lawn between the
+// water and the west wall, past the end of the stepping stones and clear of
+// the maple's crown: in sun from morning to late afternoon, and set against
+// the plain plaster so its outline reads from the veranda and the room. There,
+// on a monkey pole of its own, the pride of the collection, an old black pine
+// near a metre across, its front turned to the veranda, and turned on its
+// pole every week or two so every side has the sun.
 
 const SHOHIN = { x: 15.4, z: 18.3 }
-const POLE = { x: 14.6, z: 13.4, top: GY + 2.1 }
+const POLE = { x: 2.0, z: 18.5, top: GY + 2.1 }
 const CASCADE = { x: 13.9, z: 8.4, top: GY + 2.75 }
 /** Where a person stands to look at the pond garden's stands: the end of the west veranda. */
 const VIEW_W: [number, number] = [9.5, 6.4]
+/** And its south end, from where the old pine is seen across the lawn. */
+const VIEW_P: [number, number] = [2.5, 6.3]
 const TT = { x: (POTTING.x0 + POTTING.x1) / 2 + 0.05, z: POTTING.z0 + 0.75, top: POTTING.top + 0.11 }
 const RUN_A = { x0: -6.3, x1: 1.0, z: -11.0, high: 2 }
 const RUN_B = { x0: -6.3, x1: -2.2, z: -12.5, high: 1 }
@@ -166,24 +150,24 @@ const runA = (i: number, n: number): [number, number, number] => [RUN_A.x0 + 0.5
 export const COLLECTION: Plan[] = [
   // The dry garden's bench: sun-lovers. Its first place is kept for the player's own.
   { id: 'dry-1', batch: 'dry', spot: 'bench:1', species: 'juniper', style: 'shakan', seed: 2290 },
-  { id: 'dry-2', batch: 'dry', spot: 'bench:2', species: 'pine', style: 'bunjingi', seed: 5127 },
+  { id: 'dry-2', batch: 'dry', spot: 'bench:2', species: 'pine', style: 'bunjingi', seed: 101 },
   // The pond garden's benches, east (sunniest) end first; a place at each end kept free.
   { id: 'tana-1', batch: 'west', spot: 'tana:1', species: 'pine', style: 'chokkan', seed: 8814 },
   { id: 'tana-2', batch: 'west', spot: 'tana:2', species: 'juniper', style: 'moyogi', seed: 3305, wire: true },
   { id: 'tana-3', batch: 'west', spot: 'tana:3', species: 'elm', style: 'hokidachi', seed: 6120 },
-  { id: 'tana-4', batch: 'west', spot: 'tana:4', species: 'cedar', style: 'yoseue', seed: 9921, info: 'yoseue' },
+  { id: 'tana-4', batch: 'west', spot: 'tana:4', species: 'cedar', style: 'yoseue', seed: 6262, info: 'yoseue' },
   { id: 'tana-5', batch: 'west', spot: 'tana:5', species: 'maple', style: 'kabudachi', seed: 4410 },
   { id: 'tana-6', batch: 'west', spot: 'tana:6', species: 'azalea', style: 'moyogi', seed: 7702 },
   // By the water, under the eave, at the veranda's end, at the door.
   { id: 'pond', batch: 'west', spot: 'pond:0', species: 'willow', style: 'shidare', seed: 5833 },
   { id: 'engawa', batch: 'west', spot: 'west:1', species: 'sakura', style: 'moyogi', seed: 3170 },
-  { id: 'south', batch: 'south', spot: 'south:1', species: 'crabapple', style: 'moyogi', seed: 6604 },
+  { id: 'south', batch: 'south', spot: 'south:1', species: 'crabapple', style: 'moyogi', seed: 4811 },
   { id: 'genkan', batch: 'genkan', spot: 'genkan:0', species: 'juniper', style: 'moyogi', seed: 4017 },
   // The pride of the collection, and the cascade.
-  { id: 'pole', batch: 'west', at: [POLE.x, POLE.top, POLE.z], look: VIEW_W, species: 'pine', style: 'moyogi', seed: 1188, scale: 2.1, info: 'meiboku' },
-  { id: 'cascade', batch: 'west', at: [CASCADE.x, CASCADE.top, CASCADE.z], look: VIEW_W, species: 'juniper', style: 'kengai', seed: 6031, scale: 1.05 },
+  { id: 'pole', batch: 'west', at: [POLE.x, POLE.top, POLE.z], look: VIEW_P, species: 'pine', style: 'moyogi', seed: 3377, scale: 2.1, info: 'meiboku' },
+  { id: 'cascade', batch: 'west', at: [CASCADE.x, CASCADE.top, CASCADE.z], look: VIEW_W, species: 'juniper', style: 'kengai', seed: 14974, scale: 1.1 },
   // The shohin, front shelf first.
-  ...([['pine', 'moyogi', 2051], ['juniper', 'shakan', 3812], ['maple', 'moyogi', 919], ['azalea', 'moyogi', 6311], ['crabapple', 'moyogi', 1270], ['elm', 'hokidachi', 4471], ['ginkgo', 'chokkan', 8020]] as Array<[SpeciesId, StyleId, number]>)
+  ...([['pine', 'moyogi', 2024], ['juniper', 'shakan', 5150], ['maple', 'moyogi', 919], ['azalea', 'moyogi', 6311], ['crabapple', 'moyogi', 1270], ['elm', 'hokidachi', 4471], ['ginkgo', 'chokkan', 8020]] as Array<[SpeciesId, StyleId, number]>)
     .map(([species, style, seed], i): Plan => ({ id: `shohin-${i}`, batch: 'west', at: shohinSeat(i), look: [SHOHIN.x + (i % 3 - 1) * 0.6, SHOHIN.z - 4], species, style, seed, scale: 0.42, info: 'shohin' })),
   // On the potting bench: lifted out, its roots combed out on newspaper.
   { id: 'potting', batch: 'west', at: [TT.x, TT.top, TT.z], look: [15.5, 7.0], species: 'pine', style: 'moyogi', seed: 3907, scale: 0.85, pot: 'bare', info: 'nesabaki' },
@@ -222,10 +206,12 @@ interface Item {
   radius: number
   wood: Buf | null
   leaf: Buf | null
+  /** The soil in its pot, drawn with the leaves (it is mapped too), kept when the leaves change with the season. */
+  soil: Buf | null
   /** Its skeleton and the frame it is drawn in, kept for redrawing the cheap leaves in another season. */
   nodes: Specimen['wood']['nodes'] | null
   treeM: Matrix4
-  pot: PotShape | null
+  pot: { hx: number, hz: number, standTop: number, rimY: number } | null
   spec: Specimen | null
   full: boolean
   taken: boolean
@@ -288,7 +274,7 @@ export class Collection {
     this.group.userData.ownShadow = true
     const atlas = leafAtlas(k => host.assets.leafTexture(k))
     this.woodMat = { out: cheapWoodMaterial(true), in: cheapWoodMaterial(false) }
-    this.leafMat = { out: cheapLeafMaterial(atlas, true), in: cheapLeafMaterial(atlas, false) }
+    this.leafMat = { out: cheapLeafMaterial(atlas, true, host.assets.uniforms), in: cheapLeafMaterial(atlas, false, host.assets.uniforms) }
     this.shadeMat = host.kit.shade('round', 0.55)
     this.disposables.push(this.woodMat.out, this.woodMat.in, this.leafMat.out, this.leafMat.in)
     COLLECTION.forEach((plan, i) => {
@@ -299,7 +285,7 @@ export class Collection {
       const sky: Sky = sp ? sp.exposure.sky : 'open'
       this.items.push({
         plan, slot: i, zone, sky, seat, face, scale: plan.scale ?? 1, mid: seat.clone().setY(seat.y + 0.5 * (plan.scale ?? 1)), radius: 0.7 * (plan.scale ?? 1),
-        wood: null, leaf: null, nodes: null, treeM: new Matrix4(), pot: null, spec: null, full: false, taken: false, occupied: false, stale: false
+        wood: null, leaf: null, soil: null, nodes: null, treeM: new Matrix4(), pot: null, spec: null, full: false, taken: false, occupied: false, stale: false
       })
     })
     for (const id of Object.keys(BATCHES) as BatchId[]) {
@@ -414,7 +400,7 @@ export class Collection {
 
   /** For checks: each tree, its level and where it is. */
   info () {
-    return this.items.map(t => ({ id: t.plan.id, spot: t.plan.spot ?? null, species: t.plan.species, full: t.full, built: !!t.spec, cheap: !!t.wood, hidden: this.hidden(t), taken: t.taken, x: t.seat.x, y: t.seat.y, z: t.seat.z, mid: t.mid.toArray(), tris: Math.round(((t.wood?.count ?? 0) + (t.leaf?.count ?? 0)) / 3) }))
+    return this.items.map(t => ({ id: t.plan.id, spot: t.plan.spot ?? null, species: t.plan.species, style: t.plan.style, seed: t.plan.seed, scale: t.scale, full: t.full, built: !!t.spec, cheap: !!t.wood, hidden: this.hidden(t), taken: t.taken, x: t.seat.x, y: t.seat.y, z: t.seat.z, mid: t.mid.toArray(), tris: Math.round(((t.wood?.count ?? 0) + (t.leaf?.count ?? 0)) / 3), low: t.nodes ? Math.min(...t.nodes.map(n => n.pos.clone().applyMatrix4(t.treeM).y)) - t.seat.y : 0 }))
   }
 
   /** Whether every cheap tree has been built and every batch merged, for a season. */
@@ -492,7 +478,7 @@ export class Collection {
     if (k === 'terracotta') { return t.seat.y + 0.3 * t.scale * 0.95 }
     if (k === 'box') { return GY + 0.08 + BOX.h - 0.05 }
     // Bare: on the newspaper on the turntable, its root mass under it.
-    return t.seat.y + 0.12 * t.scale
+    return t.seat.y + 0.1 * t.scale
   }
 
   /** The cheap version of a tree, from a full one: then the full one is kept only if it is wanted near. */
@@ -500,7 +486,7 @@ export class Collection {
     const spec = t.spec ?? this.build(t)
     t.spec = spec
     const p = t.plan
-    const wood = new Buf(); const leaf = new Buf()
+    const wood = new Buf(); const leaf = new Buf(); const soilBuf = new Buf()
     t.treeM.copy(spec.space.matrixWorld)
     t.nodes = spec.wood.nodes
     const key = p.info ?? 'species:' + p.species
@@ -508,11 +494,22 @@ export class Collection {
     wood.name(0, key)
     if ((p.pot ?? 'bonsai') === 'bonsai') {
       const potMesh = spec.pot.turn.children.find(c => c.userData.info === 'pot') as Mesh | undefined
-      const glaze = ((potMesh?.material as MeshStandardMaterial | undefined)?.color ?? new Color('#4a2f24')).clone()
-      t.pot = { hx: spec.pot.hx, hz: spec.pot.hz, power: spec.pot.power, standTop: spec.pot.standTop, rimY: spec.pot.rimY, soilY: spec.pot.soilY, glaze, moss: true }
+      const pm = potMesh?.material as MeshStandardMaterial | undefined
+      const glaze = (pm?.color ?? new Color('#4a2f24')).clone()
+      t.pot = { hx: spec.pot.hx, hz: spec.pot.hz, standTop: spec.pot.standTop, rimY: spec.pot.rimY }
       const from = wood.count
-      if (p.ownStand) { t.pot.standTop = spec.pot.standTop } else { t.pot = { ...t.pot } }
-      cheapPot(wood, t.pot, spec.pot.turn.matrixWorld)
+      const kids = spec.pot.turn.children as Mesh[]
+      const feet = kids.filter(c => c.userData.info === 'pot' && c.geometry?.type === 'BoxGeometry')
+      const soil = kids.find(c => c.userData.info === 'akadama' && !(c as unknown as InstancedMesh).isInstancedMesh) ?? null
+      const moss = kids.find(c => c.userData.info === 'potmoss') as InstancedMesh | undefined
+      const map = (soil?.material as MeshStandardMaterial | undefined)?.map
+      if (map) { atlasSoil(map) }
+      if (potMesh) {
+        // A glaze with a clear coat reads glossier than its roughness alone says.
+        const rough = Math.max(0.12, (pm?.roughness ?? 0.6) * (((pm as { clearcoat?: number } | undefined)?.clearcoat ?? 0) > 0.2 ? 0.7 : 1))
+        cheapPotFrom(wood, soilBuf, { pot: potMesh, feet, soil, glaze, roughness: rough, moss: moss && moss.count > 0 ? 0.75 : 0.2, seed: p.seed })
+        soilBuf.name(0, 'akadama')
+      }
       if (p.ownStand) {
         const st = spec.pot.group.children.find(c => c.userData.info === 'stand') as Mesh | undefined
         if (st) { st.updateMatrixWorld(true); wood.add(st.geometry, st.matrixWorld, new Color('#3a2418')) }
@@ -529,9 +526,10 @@ export class Collection {
         g.dispose()
       })
     }
-    if (spec.foliage) { cheapLeaves(leaf, spec.foliage, spec.look, t.treeM, every(spec.foliage.count), grow(spec.foliage.count)) }
-    leaf.name(0, key)
-    t.wood = wood; t.leaf = leaf; t.stale = false
+    const leafFrom = leaf.count
+    if (spec.foliage) { cheapLeaves(leaf, spec.foliage, spec.look, t.treeM, every(spec.foliage.count, t.scale), grow(spec.foliage.count, t.scale)) }
+    leaf.name(leafFrom, key)
+    t.wood = wood; t.leaf = leaf; t.soil = soilBuf; t.stale = false
     spec.mid(t.mid)
     t.radius = spec.radius * t.scale
     if (!keep) { this.letGo(t) }
@@ -546,7 +544,7 @@ export class Collection {
     const leaf = new Buf()
     const made = this.host.assets.makeFoliage(t.nodes, look, ZERO, 1, 1)
     if (made.mesh) {
-      cheapLeaves(leaf, made.mesh, look, t.treeM, every(made.mesh.count), grow(made.mesh.count))
+      cheapLeaves(leaf, made.mesh, look, t.treeM, every(made.mesh.count, t.scale), grow(made.mesh.count, t.scale))
       made.mesh.dispose()
     }
     leaf.name(0, t.plan.info ?? 'species:' + t.plan.species)
@@ -612,10 +610,10 @@ export class Collection {
     const paper = newspaper(r, 1.0, 0.78)
     west0.decor.add(paper, at(TT.x, TT.top + 0.002, TT.z, 0.2), new Color('#ffffff'), 'shinbun'); paper.dispose()
     const wip = this.items.find(t => t.plan.id === 'potting') as Item
-    put(west0, rootMass(r, 0.26 * wip.scale), at(TT.x, TT.top + 0.006, TT.z, 0.5))
+    put(west0, rootMass(r, 0.24 * wip.scale, 0.18 * wip.scale, 0.11 * wip.scale), at(TT.x, TT.top + 0.006, TT.z, 0.5))
     // The veranda's edge: a moss ball, and grass in a shallow pot.
     put(west0, mossBall(91), at(7.85, BOARDS, 6.58, 0))
-    put(west0, accentPlant(r, 'grass'), at(8.45, BOARDS, 6.55, 0))
+    put(west0, accentPlant(r), at(8.45, BOARDS, 6.55, 0))
     // The nursery's pots, a tray of cuttings, the box's soil.
     for (const t of this.items) {
       const k = t.plan.pot
@@ -642,7 +640,7 @@ export class Collection {
     b.wood.geometry.dispose()
     b.wood.geometry = mergeBufs(parts)
     b.leaf.geometry.dispose()
-    b.leaf.geometry = mergeBufs(b.items.filter(t => t.leaf).map(t => ({ buf: t.leaf as Buf, slot: t.slot })))
+    b.leaf.geometry = mergeBufs(b.items.flatMap(t => [t.soil, t.leaf].filter((x): x is Buf => !!x).map(buf => ({ buf, slot: t.slot }))))
     b.shadeDirty = true
   }
 
@@ -795,8 +793,8 @@ export class Collection {
 }
 
 /** One card in every few for the cheap leaves, and how much larger each is drawn: a few hundred cards a tree. */
-const every = (n: number) => Math.max(3, Math.ceil(n / 200))
-const grow = (n: number) => Math.min(2.6, Math.sqrt(every(n)) * 0.95)
+const every = (n: number, s = 1) => Math.max(2, Math.ceil(n / (s < 0.6 ? 340 : 200)))
+const grow = (n: number, s = 1) => Math.min(2.6, Math.sqrt(every(n, s)) * 0.95)
 
 /** Wire on a young tree: the trunk and the first branches, as a grower wires stock to set its lines. */
 function wire (spec: Specimen) {

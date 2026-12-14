@@ -49,6 +49,8 @@ const VIEWS = {
   // ------------------------------------------------ from the air and from afar
   // Straight down, 48 units across (about 30 pixels a unit): image up is +z (west), right is -x (south).
   plan: { eye: [4, 160, 5.6], at: [4, GY, 6], lens: 120, world: day },
+  // The pond garden's south end, from straight above: 15 units across.
+  'plan-south': { eye: [-6, 60, 14.02], at: [-6, GY, 14], lens: 50, world: { day: 40, hour: 12, weather: 'clear' } },
   'plan-east': { eye: [4, 160, -16.4], at: [4, GY, -16], lens: 120, world: day },
   'scout-nw': { eye: [11.5, GY + 3.6, 7.6], at: [17, GY + 0.5, 15], lens: 26, world: day },
   'scout-back': { eye: [-2, GY + 3.6, 18.6], at: [12, GY + 0.5, 9], lens: 26, world: day },
@@ -92,7 +94,9 @@ const VIEWS = {
   'at-west-bench-2-kneel': { stand: [16.6, 16.4, -PI / 2, -0.15, true], world: W8 },
   'at-shohin': { stand: [15.4, 15.6, PI, -0.35], world: W8 },
   'at-shohin-kneel': { stand: [15.4, 16.0, PI, 0.0, true], world: W8 },
-  'at-pole': { stand: [13.0, 16.6, -0.48, -0.12], world: W8 },
+  'at-pole': { stand: [0.2, 16.2, -2.48, -0.05], world: W8 },
+  'pole-from-veranda': { stand: [2.0, 6.3, -3.14, -0.08], world: { day: 40, hour: 10, weather: 'clear' } },
+  'pole-from-veranda-kneel': { stand: [-1.0, 6.3, -2.90, -0.02, true], world: { day: 40, hour: 16, weather: 'clear' } },
   'at-cascade': { stand: [16.2, 9.6, 1.09, -0.2], world: W8 },
   'at-west-bench-spring': { stand: [16.0, 11.3, -PI / 2, -0.45], world: { day: 12, hour: 10.5, weather: 'clear' } },
   'at-west-bench-autumn': { stand: [16.0, 11.3, -PI / 2, -0.45], world: { day: 70, hour: 10.5, weather: 'clear' } },
@@ -105,8 +109,10 @@ const VIEWS = {
   'at-potting': { stand: [16.0, 6.8, -PI / 2, -0.55], world: W8 },
   'at-west-veranda': { stand: [8.7, 5.2, PI + 0.15, -0.55, true], world: W8 },
   'at-pond-stone': { stand: [6.6, 6.0, PI, -0.5], world: W8 },
-  'at-south-veranda': { stand: [-4.9, 3.95, PI / 2, -0.5], world: W8 },
-  'at-genkan': { stand: [15.0, -1.6, 0, -0.35], world: W8 },
+  'at-south-veranda': { stand: [-5.6, 1.5, 2.86, -0.4], world: W8 },
+  'cascade-from-veranda': { stand: [10.4, 6.2, -2.13, -0.1], world: W8 },
+  'at-moss-ball': { stand: [8.2, 5.6, PI, -0.75, true], world: W8 },
+  'at-genkan': { stand: [15.5, -3.2, 1.24, -0.55], world: W8 },
   'at-pond-veranda': { stand: [2.5, 6.3, PI, -0.38], world: { day: 40, hour: 12, weather: 'clear' } },
   // ------------------------------------------------ walking the length of the benches
   // Along the dry garden's bench and back; from the west veranda's end along the pond garden's benches to the shohin and back.
@@ -114,7 +120,20 @@ const VIEWS = {
   'walk-west': { walk: [[10.0, 7.4], [15.8, 9.0], [16.0, 15.0], [15.4, 16.0], [16.0, 18.4], [16.0, 9.0], [10.0, 7.4]], world: W8 }
 }
 
-const names = only.length ? only : Object.keys(VIEWS)
+// --sheet: every tree of the collection alone, in full, from the same camera (the thumbnails' studio, thumbs.ts), into look-out/bonsai/sheet/<id>.jpg;
+// with --seeds a,b,c each tree is drawn with those seeds too (<id>-<seed>.jpg), to choose among.
+const sheet = args.includes('--sheet')
+const extra = opt('seeds', '').split(',').filter(Boolean).map(Number)
+// Every group in autumn and in winter, from where one stands to look at it; the entrance and the south veranda at dusk too.
+for (const k of ['at-dry-bench', 'at-west-bench-1', 'at-west-bench-2', 'at-shohin', 'pole-from-veranda', 'at-cascade', 'at-potting', 'at-west-veranda', 'at-south-veranda', 'at-genkan']) {
+  const v = VIEWS[k]
+  VIEWS[`${k}-autumn`] = { ...v, world: { day: 70, hour: 10.5, weather: 'clear' } }
+  VIEWS[`${k}-winter`] = { ...v, world: { day: 100, hour: 11, weather: 'clear' } }
+}
+for (const k of ['at-genkan', 'at-south-veranda']) { VIEWS[`${k}-dusk`] = { ...VIEWS[k], world: { day: 40, hour: 18.7, weather: 'clear' } } }
+VIEWS['nursery-autumn'] = { ...VIEWS.nursery, world: { day: 70, hour: 10.5, weather: 'clear' } }
+VIEWS['nursery-winter'] = { ...VIEWS.nursery, world: { day: 100, hour: 11, weather: 'clear' } }
+const names = sheet ? [] : only.length ? only : Object.keys(VIEWS)
 for (const n of names) { if (!VIEWS[n]) { console.error(`no view ${n}: ${Object.keys(VIEWS).join(' ')}`); process.exit(1) } }
 
 async function waitFor (u, ms) {
@@ -230,6 +249,24 @@ try {
       }
     }
     if (errors.length) { console.log(n, 'page errors:', errors.join(' | ')) } else if (v.eye) { console.log(n) }
+    await context.close()
+  }
+  if (sheet) {
+    const dir = resolve(root, 'look-out', 'bonsai', 'sheet')
+    mkdirSync(dir, { recursive: true })
+    const context = await browser.newContext({ viewport: { width: W, height: H } })
+    const page = await context.newPage()
+    await page.goto(url + '?notour')
+    await page.waitForFunction(() => !!window.__bonsai?.debug.settled(), null, { timeout: 120_000, polling: 500 })
+    const list = await page.evaluate(() => window.__bonsai.debug.collection())
+    for (const t of list) {
+      if (only.length && !only.includes(t.id)) { continue }
+      for (const seed of [t.seed, ...extra]) {
+        const data = await page.evaluate(([sp, st, sd]) => window.__bonsai.preview(sp, st, sd), [t.species, t.style, seed])
+        writeFileSync(join(dir, seed === t.seed ? `${t.id}.jpg` : `${t.id}-${seed}.jpg`), Buffer.from(data.split(',')[1], 'base64'))
+      }
+    }
+    console.log(`sheet in ${dir}`)
     await context.close()
   }
 } finally {

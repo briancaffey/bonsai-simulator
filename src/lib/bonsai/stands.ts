@@ -19,7 +19,7 @@
 // merged by the caller). The small things are coloured geometry that goes
 // into the cheap trees' own merged mesh (treeLod.ts).
 
-import { BufferGeometry, CylinderGeometry, BoxGeometry, PlaneGeometry, Float32BufferAttribute, Color, Matrix4, Vector3 } from 'three'
+import { BufferGeometry, CylinderGeometry, BoxGeometry, PlaneGeometry, IcosahedronGeometry, Float32BufferAttribute, Color, Matrix4, Vector3 } from 'three'
 import { makeRng, rand, type Rng } from './rng'
 import { lump } from './pot'
 import { woodBox, at, tube, lathe, type Part } from './roomParts'
@@ -236,51 +236,199 @@ export function newspaper (r: Rng, w: number, d: number): BufferGeometry {
   return g
 }
 
-/** A tree's root mass, lifted out of its pot and combed out: a flat lump of soil and roots with fine roots trailing. */
-export function rootMass (r: Rng, rr: number): Bit[] {
-  const out: Bit[] = []
-  const ball = lump(2, 0.22, 77)
-  ball.scale(rr, rr * 0.38, rr * 0.85)
-  ball.translate(0, rr * 0.2, 0)
-  out.push({ geo: ball, m: new Matrix4(), color: new Color('#7a5a40'), info: 'nekiri' })
-  for (let i = 0; i < 26; i++) {
-    const a = rand(r, 0, Math.PI * 2)
-    const len = rand(r, 0.5, 1.0) * rr
-    const pts = [0, 0.5, 1].map(t => new Vector3(Math.cos(a) * (rr * 0.7 + len * t), rr * 0.15 - 0.08 * rr * t + rand(r, 0, 0.01), Math.sin(a) * (rr * 0.6 + len * t * 0.9)))
-    out.push({ geo: tube(pts, t => 0.008 * (1 - 0.7 * t), 4), m: new Matrix4(), color: new Color('#b8925f'), info: 'nekiri' })
+/** A thin thing drawn from both faces (the cheap mesh draws front faces only): the triangles again, wound the other way, normals turned. */
+function twoSided (g: BufferGeometry): BufferGeometry {
+  const p = g.getAttribute('position').array as Float32Array; const n = g.getAttribute('normal').array as Float32Array
+  const pos = Array.from(p); const nor = Array.from(n)
+  for (let i = 0; i < p.length; i += 9) {
+    pos.push(p[i] as number, p[i + 1] as number, p[i + 2] as number, p[i + 6] as number, p[i + 7] as number, p[i + 8] as number, p[i + 3] as number, p[i + 4] as number, p[i + 5] as number)
+    nor.push(...[0, 6, 3].flatMap(k => [-(n[i + k] as number), -(n[i + k + 1] as number), -(n[i + k + 2] as number)]))
   }
+  const out = new BufferGeometry()
+  out.setAttribute('position', new Float32BufferAttribute(pos, 3))
+  out.setAttribute('normal', new Float32BufferAttribute(nor, 3))
+  g.dispose()
   return out
 }
 
-/** A moss ball (苔玉 *kokedama*): a small tree's roots in a ball of clay wrapped in moss and tied with thread, on a shallow dish. */
-export function mossBall (seed: number): Bit[] {
-  const ball = lump(2, 0.12, seed)
-  ball.scale(0.17, 0.15, 0.17)
-  ball.translate(0, 0.18, 0)
-  const dish = lathe([[0, 0], [0.22, 0], [0.26, 0.04], [0.25, 0.045], [0.2, 0.012], [0, 0.012]], 18)
-  dish.computeVertexNormals()
-  return [
-    { geo: dish, m: new Matrix4(), color: new Color('#3c3a3c'), info: 'kokedama' },
-    { geo: ball, m: new Matrix4(), color: new Color('#5f7d34'), info: 'kokedama' }
-  ]
+/** Colour every vertex of a geometry from `f` (its position), for one merged mesh that needs no texture. */
+function paintBy (g: BufferGeometry, f: (x: number, y: number, z: number) => Color): BufferGeometry {
+  const p = g.getAttribute('position')
+  const col = new Float32Array(p.count * 3)
+  for (let i = 0; i < p.count; i++) { const c = f(p.getX(i), p.getY(i), p.getZ(i)); col.set([c.r, c.g, c.b], i * 3) }
+  g.setAttribute('color', new Float32BufferAttribute(col, 3))
+  return g
 }
 
-/** An accent planting (草物 *kusamono*): a clump of grass and a few small leaves in a shallow round pot. */
-export function accentPlant (r: Rng, kind: 'grass' | 'fern'): Bit[] {
+/**
+ * A tree's root mass, lifted out of its pot in spring: the pot's shape still,
+ * a dense pad of fine roots matted round the outside where they met the wall,
+ * the old soil crumbling out of the half that has been combed, the combed
+ * roots hanging loose from that side; crumbs of old soil on the paper; and
+ * the root hook and the chopstick it was combed out with, laid beside it.
+ * `hx`, `hz`: the pot's inside, half across; `h` its depth.
+ */
+export function rootMass (r: Rng, hx: number, hz: number, h: number): Bit[] {
   const out: Bit[] = []
-  const pot = lathe([[0, 0], [0.17, 0], [0.2, 0.08], [0.205, 0.1], [0.18, 0.1], [0.165, 0.03], [0, 0.03]], 18)
+  const fibre = new Color('#a88a62'); const old = new Color('#6b4e38'); const dark = new Color('#4e3a2c'); const c = new Color()
+  // The pad: a rounded slab the pot's shape, a little slumped, darker where the old soil shows through.
+  const pad = lump(3, 0.08, 31)
+  pad.scale(hx, h * 0.5, hz)
+  pad.translate(0, h * 0.45, 0)
+  const pp = pad.getAttribute('position')
+  for (let i = 0; i < pp.count; i++) {
+    // Flat on the bottom, squarer at the sides: it kept the pot's shape.
+    const y = Math.max(0.004, pp.getY(i))
+    const x = pp.getX(i) * 1.08; const z = pp.getZ(i) * 1.08
+    pp.setXYZ(i, x, y, z)
+  }
+  pad.computeVertexNormals()
+  out.push({ geo: paintBy(pad, (x, y, z) => {
+    // Matted fibre round the outside and on the bottom; the combed half (x > 0) shows the old soil.
+    const side = Math.hypot(x / hx, z / hz)
+    const n = Math.sin(x * 61 + z * 47) * Math.sin(z * 53 - y * 71)
+    c.copy(side > 0.82 || y < h * 0.15 ? fibre : old).lerp(dark, x > 0.1 * hx && side < 0.9 ? 0.35 : 0)
+    return c.clone().multiplyScalar(0.85 + 0.15 * n)
+  }), m: new Matrix4(), color: new Color('#ffffff'), info: 'nekiri' })
+  // The fine roots matted on the outside: short arcs over the surface, many of them.
+  for (let i = 0; i < 70; i++) {
+    const a = rand(r, 0, Math.PI * 2); const y0 = rand(r, 0.1, 0.85) * h
+    const sweep = rand(r, 0.25, 0.7)
+    const pts = [0, 0.5, 1].map(t => {
+      const b = a + sweep * t
+      return new Vector3(Math.cos(b) * hx * 1.07, y0 + (t - 0.5) * rand(r, -0.04, 0.04), Math.sin(b) * hz * 1.07)
+    })
+    out.push({ geo: tube(pts, () => rand(r, 0.0025, 0.004), 3), m: new Matrix4(), color: fibre.clone().multiplyScalar(rand(r, 0.85, 1.15)), info: 'nekiri' })
+  }
+  // The combed side: roots drawn out of the soil, hanging and lying on the paper.
+  for (let i = 0; i < 46; i++) {
+    const a = rand(r, -1.1, 1.1); const y0 = rand(r, 0.15, 0.7) * h
+    const len = rand(r, 0.35, 0.9) * hx
+    const o = new Vector3(Math.cos(a) * hx, y0, Math.sin(a) * hz)
+    const d = new Vector3(Math.cos(a + rand(r, -0.3, 0.3)), 0, Math.sin(a + rand(r, -0.3, 0.3)))
+    const pts = [0, 0.35, 0.7, 1].map(t => o.clone().addScaledVector(d, len * t).setY(Math.max(0.004, y0 * (1 - t) * (1 - t) + rand(r, 0, 0.006))))
+    out.push({ geo: tube(pts, t => 0.0045 * (1 - 0.65 * t), 3), m: new Matrix4(), color: fibre.clone().multiplyScalar(rand(r, 0.9, 1.2)), info: 'nekiri' })
+  }
+  // Crumbs of the old soil on the paper, on the combed side.
+  for (let i = 0; i < 40; i++) {
+    const g = lump(0, 0.3, 200 + i)
+    const sc = rand(r, 0.008, 0.02)
+    g.scale(sc, sc * 0.7, sc)
+    const a = rand(r, -1.3, 1.3); const d = rand(r, 1.02, 1.6)
+    out.push({ geo: g, m: at(Math.cos(a) * hx * d, sc * 0.5, Math.sin(a) * hz * d), color: old.clone().multiplyScalar(rand(r, 0.8, 1.2)), info: 'akadama' })
+  }
+  // The root hook: a wooden handle and a bent steel prong; and a chopstick, laid on the paper beside the pad.
+  const hook = at(hx * 1.45, 0.012, -hz * 0.5, 0.4)
+  out.push({ geo: new CylinderGeometry(0.012, 0.014, 0.16, 6).rotateZ(Math.PI / 2), m: hook.clone().multiply(at(0.08, 0, 0)), color: new Color('#8a6a48'), info: 'nekiri' })
+  out.push({ geo: tube([new Vector3(0, 0, 0), new Vector3(-0.09, 0, 0), new Vector3(-0.12, 0.004, 0.02)], () => 0.0035, 4), m: hook, color: new Color('#8e9092'), info: 'nekiri' })
+  out.push({ geo: new CylinderGeometry(0.0035, 0.006, 0.26, 5).rotateZ(Math.PI / 2), m: at(hx * 0.2, 0.006, hz * 1.5, -0.25), color: new Color('#c9b48a'), info: 'nekiri' })
+  return out
+}
+
+/**
+ * A moss ball (苔玉 *kokedama*): a small fern's roots in a ball of clay and
+ * peat, wrapped in moss and bound round and round with dark thread, the fern's
+ * fronds springing from the top; set on a slab of slate.
+ */
+export function mossBall (seed: number): Bit[] {
+  const r = makeRng(seed)
+  const out: Bit[] = []
+  const R = 0.15
+  // A rough sphere of moss, lumpy and a little flattened where it sits.
+  const ball = lump(3, 0.1, seed)
+  ball.scale(R, R * 0.92, R)
+  ball.translate(0, R * 0.92 + 0.02, 0)
+  const moss = new Color('#5f7d30'); const deep = new Color('#3f5a22'); const dry = new Color('#8a8a48')
+  out.push({ geo: paintBy(ball, (x, y, z) => {
+    const n = Math.sin(x * 90 + y * 41) * Math.sin(z * 77 - x * 33) + 0.5 * Math.sin(y * 150 + z * 120)
+    return n > 0.6 ? dry : n < -0.4 ? deep : moss
+  }), m: new Matrix4(), color: new Color('#ffffff'), info: 'kokedama' })
+  // The thread: loops round the ball in several directions, sunk a little into the moss.
+  for (let k = 0; k < 7; k++) {
+    const tilt = rand(r, 0, Math.PI); const spin = rand(r, 0, Math.PI)
+    const q = new Matrix4().makeRotationY(spin).multiply(new Matrix4().makeRotationX(tilt))
+    const pts = Array.from({ length: 25 }, (_, i) => {
+      const a = i / 24 * Math.PI * 2
+      return new Vector3(Math.cos(a) * R * 1.0, Math.sin(a) * R * 0.94, 0).applyMatrix4(q).add(new Vector3(0, R * 0.92 + 0.02, 0))
+    })
+    out.push({ geo: tube(pts, () => 0.0022, 3), m: new Matrix4(), color: new Color('#3a3024'), info: 'kokedama' })
+  }
+  // The fern: fronds arching out of the top, each a midrib with paired leaflets.
+  const top = R * 1.84 + 0.02
+  for (let f = 0; f < 7; f++) {
+    const a = f / 7 * Math.PI * 2 + rand(r, -0.3, 0.3)
+    const len = rand(r, 0.16, 0.26); const arch = rand(r, 0.5, 0.9)
+    const pt = (t: number) => new Vector3(Math.cos(a) * len * t * 0.8, top + len * (t * arch - t * t * 0.55), Math.sin(a) * len * t * 0.8)
+    out.push({ geo: tube([0, 0.33, 0.66, 1].map(pt), () => 0.0016, 3), m: new Matrix4(), color: new Color('#6f8a3a'), info: 'kokedama' })
+    for (let i = 1; i < 9; i++) {
+      const t = i / 9; const p0 = pt(t)
+      const w = 0.03 * (1 - t * 0.7)
+      for (const sgn of [-1, 1]) {
+        const g = new BufferGeometry()
+        const side = new Vector3(-Math.sin(a) * sgn, 0.25, Math.cos(a) * sgn).normalize().multiplyScalar(w)
+        const fwd = pt(Math.min(1, t + 0.05)).sub(p0).normalize().multiplyScalar(w * 0.35)
+        const q0 = p0; const q1 = p0.clone().add(side).add(fwd); const q2 = p0.clone().add(fwd.clone().multiplyScalar(2))
+        g.setAttribute('position', new Float32BufferAttribute([...q0.toArray(), ...q1.toArray(), ...q2.toArray()], 3))
+        g.setAttribute('normal', new Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0], 3))
+        out.push({ geo: twoSided(g), m: new Matrix4(), color: new Color(i % 2 ? '#5d8a32' : '#6c9838'), info: 'kokedama' })
+      }
+    }
+  }
+  // The slate it sits on: thin, its edges uneven.
+  const slate = new CylinderGeometry(1, 1, 1, 9)
+  const sp = slate.getAttribute('position')
+  for (let i = 0; i < sp.count; i++) {
+    const x = sp.getX(i); const z = sp.getZ(i)
+    const k = 1 + 0.12 * Math.sin(Math.atan2(z, x) * 3 + seed)
+    sp.setXYZ(i, x * 0.27 * k, (sp.getY(i) + 0.5) * 0.022, z * 0.21 * k)
+  }
+  slate.computeVertexNormals()
+  out.push({ geo: slate, m: new Matrix4().makeTranslation(0, -0.002, 0), color: new Color('#38393c'), info: 'kokedama' })
+  return out
+}
+
+/**
+ * An accent planting (草物 *kusamono*): a clump of fine grass and a little
+ * flowering herb, in a small shallow unglazed pot, its soil hidden by moss.
+ */
+export function accentPlant (r: Rng): Bit[] {
+  const out: Bit[] = []
+  const pot = lathe([[0, 0], [0.1, 0], [0.105, 0.008], [0.125, 0.045], [0.13, 0.052], [0.118, 0.052], [0.11, 0.02], [0, 0.02]], 20)
   pot.computeVertexNormals()
-  out.push({ geo: pot, m: new Matrix4(), color: new Color(kind === 'grass' ? '#5b6d78' : '#8a6a52'), info: 'kusamono' })
-  const n = kind === 'grass' ? 70 : 10
-  for (let i = 0; i < n; i++) {
-    const a = rand(r, 0, Math.PI * 2); const d = Math.sqrt(r()) * 0.08
-    const len = kind === 'grass' ? rand(r, 0.24, 0.48) : rand(r, 0.12, 0.2)
-    const blade = new BufferGeometry()
-    const wdt = kind === 'grass' ? 0.012 : 0.05
-    blade.setAttribute('position', new Float32BufferAttribute([-wdt, 0, 0, wdt, 0, 0, 0, len, 0], 3))
-    blade.setAttribute('normal', new Float32BufferAttribute([0, 0.5, 1, 0, 0.5, 1, 0, 0.5, 1], 3))
-    const lean = kind === 'grass' ? rand(r, 0.2, 0.75) : rand(r, 0.5, 1.1)
-    out.push({ geo: blade, m: at(Math.cos(a) * d, 0.09, Math.sin(a) * d, a + Math.PI / 2, 0, 0).multiply(new Matrix4().makeRotationX(lean)), color: new Color(kind === 'grass' ? (r() < 0.5 ? '#7a9a48' : '#a4a85a') : '#4f7a3a'), info: 'kusamono' })
+  out.push({ geo: pot, m: new Matrix4(), color: new Color('#6d5a4c'), info: 'kusamono' })
+  const mossTop = new CylinderGeometry(0.112, 0.112, 0.004, 14)
+  out.push({ geo: mossTop, m: at(0, 0.044, 0), color: new Color('#58722e'), info: 'kusamono' })
+  // The grass: fine blades from one tuft, arching out, each bent in two.
+  for (let i = 0; i < 110; i++) {
+    const a = rand(r, 0, Math.PI * 2); const d = Math.sqrt(r()) * 0.035
+    const len = rand(r, 0.12, 0.3); const lean = rand(r, 0.15, 0.9)
+    const w = rand(r, 0.0025, 0.004)
+    const ox = Math.cos(a) * d; const oz = Math.sin(a) * d
+    const dx = Math.cos(a); const dz = Math.sin(a)
+    const p0 = new Vector3(ox, 0.046, oz)
+    const p1 = p0.clone().add(new Vector3(dx * len * 0.3 * lean, len * 0.55, dz * len * 0.3 * lean))
+    const p2 = p1.clone().add(new Vector3(dx * len * 0.55 * lean, len * 0.4 * (1 - lean * 0.8), dz * len * 0.55 * lean))
+    const sx = -dz * w; const sz = dx * w
+    const g = new BufferGeometry()
+    g.setAttribute('position', new Float32BufferAttribute([
+      p0.x - sx, p0.y, p0.z - sz, p0.x + sx, p0.y, p0.z + sz, p1.x + sx * 0.7, p1.y, p1.z + sz * 0.7,
+      p0.x - sx, p0.y, p0.z - sz, p1.x + sx * 0.7, p1.y, p1.z + sz * 0.7, p1.x - sx * 0.7, p1.y, p1.z - sz * 0.7,
+      p1.x - sx * 0.7, p1.y, p1.z - sz * 0.7, p1.x + sx * 0.7, p1.y, p1.z + sz * 0.7, p2.x, p2.y, p2.z
+    ], 3))
+    const n = [dx * 0.5, 0.8, dz * 0.5]
+    g.setAttribute('normal', new Float32BufferAttribute(Array.from({ length: 9 }, () => n).flat(), 3))
+    out.push({ geo: twoSided(g), m: new Matrix4(), color: new Color(r() < 0.6 ? '#7d9a45' : r() < 0.5 ? '#9aa85a' : '#6a8a3a'), info: 'kusamono' })
+  }
+  // The herb: a few wiry stems, each with a head of small pale violet flowers.
+  for (let i = 0; i < 6; i++) {
+    const a = rand(r, 0, Math.PI * 2); const h = rand(r, 0.14, 0.22)
+    const base = new Vector3(Math.cos(a) * 0.05, 0.046, Math.sin(a) * 0.05)
+    const tip = base.clone().add(new Vector3(Math.cos(a) * 0.05, h, Math.sin(a) * 0.05))
+    out.push({ geo: tube([base, base.clone().lerp(tip, 0.5).add(new Vector3(0, 0.01, 0)), tip], () => 0.0015, 3), m: new Matrix4(), color: new Color('#5d7a34'), info: 'kusamono' })
+    for (let k = 0; k < 5; k++) {
+      const fl = new IcosahedronGeometry(0.008, 0)
+      out.push({ geo: fl, m: at(tip.x + rand(r, -0.012, 0.012), tip.y + rand(r, -0.006, 0.01), tip.z + rand(r, -0.012, 0.012)), color: new Color(k % 2 ? '#a58ac8' : '#c3b0dc'), info: 'kusamono' })
+    }
   }
   return out
 }

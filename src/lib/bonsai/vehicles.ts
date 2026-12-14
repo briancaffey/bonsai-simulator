@@ -23,6 +23,7 @@ import { crownSpec, CROWN_PATCH } from './car'
 import { keiSpec, KEI_PATCH } from './keiTruck'
 import { heightAt, YARD, SHELF } from './landform'
 import { indoors } from './light'
+import { PARKED as LAID_OUT } from './layout'
 import { canvas } from './textures'
 import { easedBox } from './variationShapes'
 import { surface } from './surfaces'
@@ -40,11 +41,11 @@ export interface Vehicles {
   dispose (): void
 }
 
-/** Where they stand: [x, z] of the root (mid-wheelbase), the heading (radians about y, 0 is +x: north, toward the road). */
-export const PARKED = {
-  crown: { x: 9.2, z: -17.2, yaw: 0.02 },
-  kei: { x: 17.6, z: -13.4, yaw: 0.42 }
-}
+/**
+ * Where they stand: [x, z] of the root (mid-wheelbase), the heading (radians about y, 0 is +x: north, toward the road).
+ * The Crown by the drive-in where the carport will be, the truck at the workroom's big doors (layout.ts).
+ */
+export const PARKED = LAID_OUT
 
 /** Whether a point (the scene's units) lies within `gap` of a vehicle's footprint, wherever it stands and whichever way it faces. */
 export function underVehicle (v: Vehicle, x: number, z: number, gap: number): boolean {

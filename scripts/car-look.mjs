@@ -29,7 +29,7 @@ mkdirSync(out, { recursive: true })
 // Where the vehicles stand (vehicles.ts, PARKED): the root, in the scene's units, and the heading.
 const M = 2.5
 const GROUND = -1.35
-const PARKED = { crown: { x: 9.2, z: -17.2, yaw: 0.02 }, kei: { x: 17.6, z: -13.4, yaw: 0.42 } }
+const PARKED = { crown: { x: 14, z: -44.5, yaw: 0.02 }, kei: { x: -6, z: -31.5, yaw: 0.3 } }
 /** A point in a vehicle's own metres (x forward, y up, z right) in the scene. */
 const at = (v, [x, y, z]) => {
   const p = PARKED[v]; const c = Math.cos(p.yaw); const s = Math.sin(p.yaw)

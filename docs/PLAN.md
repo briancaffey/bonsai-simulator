@@ -141,13 +141,14 @@ As `docs/HOUSE.md`: entrance hall, second formal room, north corridor,
 altar room, store, bath and washroom, workroom, the veranda carried round,
 the roof an L with a lean-to. One room per agent, the plan first.
 
-### 6. Water and koi
+### 6. Water and koi, second round
 
-Water with depth: clear at the edge and dark in the middle, reflecting the
-sky and the maple, refracting the stones under it, with slow wind ripple.
-Rings from a rising fish and from rain that spread, cross and fade. Koi
-that glide, turn slowly, idle under the bridge, and come up only now and
-then.
+The pond has landed (`pond.ts`, `koi.ts`): a planar mirror at half size,
+depth shaded in the bed, a wave simulation that carries rings, koi with
+moods that glide. Still to do: from the veranda the water is a dark olive
+pit with a hard line across it and no sky in it; the koi are saturated
+like toys and their fins opaque; a rise leaves hardly a ring; the mirror
+tints the maple. The veranda view is at 1.55 million triangles.
 
 ### 7. Snow and rain, second round
 

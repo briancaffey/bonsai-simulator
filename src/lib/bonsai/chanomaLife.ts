@@ -31,6 +31,9 @@ export const LIFE = {
 
 export interface Life {
   setSeason (s: Season): void
+  /** The rack, and where its folded papers stand (they are drawn with the newspaper on the table, shinbun.ts). */
+  rack: Mesh
+  rackPapers: Array<{ x: number, y: number, z: number, lean: number }>
 }
 
 export function buildLife (kit: HouseKit, g: Group, shades: Shades, wood: Material, ware: Material, o: { table: { x: number, z: number, top: number }, chest: { x: number, z: number, h: number } }): Life {
@@ -48,6 +51,8 @@ export function buildLife (kit: HouseKit, g: Group, shades: Shades, wood: Materi
     parent.add(m)
     return m
   }
+  let rack: Mesh | null = null
+  const rackPapers: Life['rackPapers'] = []
   const box = (w: number, h: number, d: number, x: number, y: number, z: number, c: RGB, rr = 0.006): Part => ({ geo: hue(rr > 0 ? eased(w, h, d, { r: rr, lod: 'far' }) : new BoxGeometry(w, h, d), c), m: at(x, y, z) })
 
   // ------------------------------------------------------------ the television
@@ -140,8 +145,9 @@ export function buildLife (kit: HouseKit, g: Group, shades: Shades, wood: Materi
       for (let i = 0; i < 5; i++) { pr.push({ geo: hue(tube([new Vector3(-0.16 + i * 0.08, 0.02, s * 0.2), new Vector3(-0.16 + i * 0.08, 0.42, s * 0.2)], () => 0.008, 4), cane) }) }
     }
     pr.push(box(0.36, 0.02, 0.4, 0, 0.02, 0, cane))
-    for (let i = 0; i < 6; i++) { pr.push({ geo: hue(new BoxGeometry(0.012, 0.5, 0.36), [0.86, 0.85, 0.8]), m: at(-0.07 + i * 0.026, 0.27, 0, 0, 0, rand(r, -0.12, 0.12)) }) }
-    thing('shinbunkake', pr, matte, R.x, FLOOR, R.z, 0)
+    // The week's papers, each folded small and stood on edge, leaning a little.
+    for (let i = 0; i < 6; i++) { rackPapers.push({ x: R.x - 0.07 + i * 0.026, y: FLOOR + 0.285, z: R.z, lean: rand(r, -0.12, 0.12) * 0.5 }) }
+    rack = thing('shinbunkake', pr, matte, R.x, FLOOR, R.z, 0)
     shades.flat(R.x, FLOOR + 0.004, R.z, 0.7, 0.7, 0.5)
   }
 
@@ -236,6 +242,8 @@ export function buildLife (kit: HouseKit, g: Group, shades: Shades, wood: Materi
   }
 
   return {
+    rack: rack as Mesh,
+    rackPapers,
     setSeason (s: Season) {
       summer.visible = s === 'summer'
       winter.visible = s === 'winter'

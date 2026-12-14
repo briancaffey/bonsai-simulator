@@ -48,7 +48,9 @@ const WING: Array<[ZoneId, (kit: HouseKit) => Built]> = [
   ['sagyoba', buildSagyoba], ['roka', buildRoka], ['furo', buildFuro], ['naka', buildNaka], ['yard', buildYard]
 ]
 const WING_IDS = new Set(WING.map(([id]) => id))
-const UNSEEN = new Set(['furin', 'geta', 'hyosatsu', 'tebukuro', 'hoki'])
+const UNSEEN = new Set(['furin', 'geta', 'hyosatsu', 'tebukuro', 'hoki',
+  // Under the eaves and the porch of the larger house, and too small to be made out from the air.
+  'enchozu', 'katteguchi', 'koshido', 'nandoMado', 'rokaMado', 'kumorigarasu', 'tetsugoshi', 'zori', 'kutsunugi', 'esa', 'kibako'])
 /** The doors in the house's outer walls, drawn from outside when shut: the lattice door and the back door; the court's gates. */
 const OUTER = new Set(['genkan', 'katte', 'shiori2', 'nakaYard'])
 /** The layer the sun's shadow camera sees and the eye does not (room.ts): the stand-ins. */

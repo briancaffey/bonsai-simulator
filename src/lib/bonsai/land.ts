@@ -23,7 +23,7 @@ import { MAPLE, PINE, PLUM, pondSdf, WATER_Y } from './pond'
 import { buildGardenTrees, type GardenTrees, type GardenPlanting, type GardenKind } from './gardenTrees'
 import type { TreeAssets } from './assets'
 import {
-  heightAt, cover, nearest, along, STREAM, ROAD, ROAD_HALF, halfAt, inBay, BROWS, roadY, wallHeight, SHELF, PLOT, GATE, LAND, YARD, TERRACES, terraceAt, woodAt, upHill, inLand, bedAt
+  heightAt, cover, nearest, along, STREAM, ROAD, ROAD_HALF, halfAt, inBay, BROWS, roadY, wallHeight, SHELF, PLOT, GATE, LAND, YARD, YARD_DRAWN_Z0, TERRACES, terraceAt, woodAt, upHill, inLand, bedAt
 } from './landform'
 import { buildForest, type Forest, type Stand, type Kind } from './forest'
 import { buildRoad, type Road } from './road'
@@ -33,6 +33,7 @@ import { makeLandShade } from './landShade'
 import { SkyFog } from './light'
 import { OUTSIDE } from './precip'
 import { inFootprint, COURT, YARD_Z0, PLOT_WALL } from './layout'
+import { YARD_NOW, yardKept } from './yardPlan'
 import type { SkyNow } from './sky'
 
 export interface Land {
@@ -267,7 +268,11 @@ function plant (seed: number, road: Road, near: GardenPlanting[]): Stand[] {
     const weed = WEEDS.has(kind)
     if (!weed && x > PLOT.x0 - m && x < PLOT.x1 + m && z > YARD_Z0 - m && z < PLOT.z0) { return }
     if (x > PLOT.x1 - m && x < 33 + m && z > PLOT_WALL.driveIn.span[0] - m && z < PLOT_WALL.driveIn.span[1] + m) { return }
-    if (weed && x > PLOT.x0 && x < PLOT.x1 + m && z > YARD_Z0 && z < YARD.z0 + 1.5) { return }
+    if (weed && x > PLOT.x0 && x < PLOT.x1 + m && z > YARD_Z0 && z < YARD_DRAWN_Z0 + 1.5) { return }
+    // The trees behind the hedge that would hang over the carport's roof have been cut back to it.
+    if ((kind === 'kaede' || kind === 'sakura' || kind === 'konara') && x > 5 && x < 24 && z > -54.5 && z < YARD_Z0) { return }
+    // Nor in the yard where it is worked: the carport, the rows, the tarp, the lane and the ways walked (yardPlan.ts).
+    if (yardKept(x, z)) { return }
     out.push(st)
   }
   // ------------------------------------------------------------ the trees
@@ -358,7 +363,8 @@ function plant (seed: number, road: Road, near: GardenPlanting[]): Stand[] {
       const wallFoot = !offPlot(x, z, 1.2)
       const bund = tr ? tr.inside < 1.0 : z > 24.6 && z < 66
       const verge = d < 3.5
-      const yard = c.yard > 0.5 && !wallFoot
+      // The yard as it was drawn before it was cut back to the hedge (landform.ts YARD_DRAWN_Z0): the draws stay as they were.
+      const yard = x > YARD.x0 && x < YARD.x1 + 1 && z > YARD_DRAWN_Z0 - 2 && z < YARD.z1 && !wallFoot
       const stream = nearest(STREAM, x, z).d
       const bank = stream > 1.4 && stream < 6
       if (tr && tr.inside >= 0.35) { continue }
@@ -795,7 +801,8 @@ export function buildLand (seed: number, assets: TreeAssets): Land {
       col.multiplyScalar(1 - 0.3 * (wo as number))
       col.lerp(verge, (ve as number) * 0.7)
       col.lerp(paddy, pa as number)
-      col.lerp(grass.clone().multiplyScalar(0.92), (ya as number) * 0.4)
+      // The yard: grass kept short and trodden thin, the earth showing through.
+      col.lerp(grass.clone().multiplyScalar(0.92).lerp(earth, 0.3), (ya as number) * 0.45)
       const inPlot = (pl as number) * (x > -5 ? 1 : 0)
       col.lerp(moss.clone().lerp(earth, smooth(-0.1, 0.25, n)), inPlot * 0.9)
       col.lerp(earth, (wn as number) * 0.6)
@@ -1178,6 +1185,7 @@ export function buildLand (seed: number, assets: TreeAssets): Land {
     forest.setSeason(next)
     garden.setSeason(next)
     house.setSeason(next)
+    YARD_NOW.season = next
   }
   setSeason('spring')
 
@@ -1219,6 +1227,7 @@ export function buildLand (seed: number, assets: TreeAssets): Land {
     skyU.uMoon.value.copy(s.moonDir)
     skyU.uMoonLit.value = s.moonAlt > -1 ? (0.3 + 0.7 * s.moonFull) * smooth(0.4, 1, s.night + 0.3) * (1 - s.look.grey) : 0
     const look = { ...s.look, mist: Math.max(s.look.mist, s.wet * (1 - s.look.rain) * 0.6) }
+    YARD_NOW.light = s.light; YARD_NOW.rain = s.look.rain; YARD_NOW.snow = s.look.snow
     setLight(s.light + (moon ? 0.03 * s.moonFull * (1 - s.look.grey) : 0), moon ? s.moonDir : s.sunDir, look, s.wet)
     if (Math.abs(s.snow - lieNow.snow) > 0.004 || season !== lieNow.season) {
       lieNow.snow = s.snow; lieNow.season = season

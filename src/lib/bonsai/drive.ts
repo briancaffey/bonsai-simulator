@@ -37,6 +37,7 @@ import { PARKED, type Vehicles } from './vehicles'
 import { outdoorAt, overhang, groundY, NURSERY, ROAD_OPEN } from './plan'
 import { nearest, along, ROAD, LAND, YARD } from './landform'
 import { roadPosts } from './road'
+import { CARPORT_POSTS } from './yardPlan'
 import { CAR_BOXES, CAR_SIZES } from './precip'
 import { CAR_LAMP } from './carLamp'
 import { inFootprint, COURT, PLOT_WALL } from './layout'
@@ -171,7 +172,7 @@ export class Drive {
   private reverseHold = 0
   private board: Boarding | null = null
   private cars: Record<CarId, Car>
-  private posts = roadPosts()
+  private posts = [...roadPosts(), ...CARPORT_POSTS]
   private host: DriveHost
   private lamp: SpotLight
   private lampAim = new Object3D()

@@ -1155,12 +1155,16 @@ test('out of the gate, along the road and across the yard to the Crown, the eye 
     expect(here.z).toBeLessThan(-36)
     expect(here.underfoot).not.toBe(null)
   })
-  await test.step('south off the road and across the yard to the Crown, which is walked round, not through', async () => {
-    // The road's bank at the drive-in is not graded to walk down until the yard is cut (layout.ts YARD_Z0, step 13): stood at its foot.
-    await page.evaluate(() => (window as unknown as { __bonsai: Outside }).__bonsai.debug.stand(27.5, -41.5, Math.PI / 2, -0.05))
-    const rows = await walk(6000)
+  await test.step('south off the road, down the drive-in and across the yard to the Crown, which is walked round, not through', async () => {
+    // From the road's edge down the drive-in's concrete (landform.ts DRIVE_IN) into the yard, beside the carport's posts.
+    await page.evaluate(() => (window as unknown as { __bonsai: Outside }).__bonsai.debug.stand(33.4, -39.8, Math.PI / 2, -0.05))
+    const rows = await walk(7000)
     const last = rows[rows.length - 1]!
     expect(last.underfoot).toBe('earth')
+    // Down the slope a step at a time (a quarter second's walk falls no more than the ramp's steepest one in seven): never a jump.
+    for (let i = 1; i < rows.length; i++) { expect(Math.abs(rows[i]!.feet - rows[i - 1]!.feet)).toBeLessThan(0.2) }
+    expect(last.x).toBeLessThan(24)
+    expect(rows[0]!.feet - last.feet).toBeGreaterThan(0.4)
     // The Crown stands by the drive-in at x 14, z -44.5 (layout.ts PARKED), 4.7 m long: the walker stops at its nose or slides past it, never inside it.
     for (const r of rows) { expect(Math.abs(r.x - 14) < 6 && Math.abs(r.z + 44.5) < 2.2).toBe(false) }
     expect(Math.hypot(last.x - 14, last.z + 44.5)).toBeLessThan(12)
@@ -1286,5 +1290,72 @@ test('into the Crown by its door, thirty metres and out again; the car stays, af
       return p ? Math.hypot(p[0] - parked[0], p[1] - parked[1]) : 99
     }, { timeout: 90_000 }).toBeLessThan(0.05)
   })
+  expect(errors).toEqual([])
+})
+
+test('both vehicles drive from their places in the yard up the drive-in to the road, and back down into the yard', async ({ page }) => {
+  test.skip(!!process.env.CI, 'needs a real graphics card')
+  test.setTimeout(300_000)
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.goto('./?notour')
+  const webgl = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl2'))
+  test.skip(!webgl, 'no WebGL here')
+  await expect(page.getByTestId('bonsai-water')).toBeVisible({ timeout: 90_000 })
+  type Pilot = Driven & { setMove(f: number, s: number): void, debug: Driven['debug'] & { getIn(id: string): void, getOut(): void, road(s?: number, x?: number, z?: number): { x: number, z: number } } }
+  await expect.poll(() => page.evaluate(() => { const b = (window as unknown as { __bonsai: Driven }).__bonsai; b.debug.stand(20, -36, Math.PI / 2, -0.1); return b.debug.house().built && !!b.debug.drive() }), { timeout: 90_000 }).toBe(true)
+  await page.evaluate(() => (window as unknown as { __bonsai: Driven }).__bonsai.debug.sky({ hour: 11, weather: 'clear' }))
+  /**
+   * One leg through points, forward (`back` false) or backward, the rear leading: steered as the touch pad steers.
+   * Resolves with where the car stopped and whether it got through them all.
+   */
+  const leg = (car: string, points: Array<[number, number]>, back: boolean, ms = 60_000) => page.evaluate(({ car, points, back, ms }) => new Promise<{ x: number, z: number, done: boolean }>((resolve) => {
+    const b = (window as unknown as { __bonsai: Pilot }).__bonsai; const d = b.debug
+    const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
+    const t0 = performance.now()
+    const tick = () => {
+      const r = d.drive()!; const [x, z, yaw] = r.poses[car as 'crown' | 'kei']; const v = r.speed
+      if (points.length && Math.hypot(points[0]![0] - x, points[0]![1] - z) < (points.length === 1 ? 1.6 : 3.2)) { points.shift() }
+      if (!points.length || performance.now() - t0 > ms) {
+        const stop = () => { const s = d.drive()!.speed; if (Math.abs(s) < 0.05) { b.setMove(0, 0); resolve({ x, z, done: !points.length }) } else { b.setMove(s > 0 ? -1 : 1, 0); requestAnimationFrame(stop) } }
+        stop(); return
+      }
+      const [tx, tz] = points[0]!
+      const want = Math.atan2(-(tz - z), tx - x)
+      const e = wrap(want - (back ? yaw + Math.PI : yaw))
+      const side = Math.max(-1, Math.min(1, (back ? 1 : -1) * e * 2.2))
+      const speed = (back ? 1.8 : 3) * Math.max(0.4, 1 - Math.abs(e))
+      const fwd = back ? (v > -speed + 0.25 ? -1 : v < -speed - 1 ? 1 : 0) : (v < speed - 0.25 ? 1 : v > speed + 1 ? -1 : 0)
+      b.setMove(fwd, side)
+      requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+  }), { car, points, back, ms })
+  const onRoad = (x: number, z: number) => page.evaluate(([x, z]) => { const p = (window as unknown as { __bonsai: Pilot }).__bonsai.debug.road(undefined, x, z); return Math.hypot(p.x - x, p.z - z) }, [x, z])
+  const routes: Record<'crown' | 'kei', { first?: Array<[number, number]>, out: Array<[number, number]>, back: Array<[number, number]> }> = {
+    // The car under its carport, nose to the lane: out through the drive-in, onto the road going west, and backed in again.
+    crown: { out: [[24, -43.8], [29.6, -40.3], [32.6, -35.7], [33.5, -30]], back: [[32.6, -35.7], [29.6, -40.3], [24, -43.6], [17.5, -44.4]] },
+    // The truck by the workroom's doors: backed out into the lane, along it to the drive-in and up, and backed down into the lane.
+    kei: { first: [[-8.6, -35.2]], out: [[-3, -38.4], [8, -38.6], [19, -38.8], [25.5, -41.2], [29.8, -40], [32.8, -35.5], [33.6, -30]], back: [[32.8, -35.5], [29.8, -40], [25.5, -41.2], [19, -38.8], [12, -38.6]] }
+  }
+  for (const car of ['crown', 'kei'] as const) {
+    await test.step(`the ${car}: up to the road and back into the yard`, async () => {
+      const start = (await page.evaluate(() => (window as unknown as { __bonsai: Driven }).__bonsai.debug.drive()))!.poses[car]
+      await page.evaluate((car) => (window as unknown as { __bonsai: Pilot }).__bonsai.debug.getIn(car), car)
+      await expect.poll(() => page.evaluate(() => { const d = (window as unknown as { __bonsai: Driven }).__bonsai.debug.drive(); return !!d?.car && !d.boarding }), { timeout: 15_000 }).toBe(true)
+      const R = routes[car]
+      if (R.first) { expect((await leg(car, [...R.first], true, 20_000)).done).toBe(true) }
+      const up = await leg(car, [...R.out], false)
+      expect(up.done).toBe(true)
+      expect(await onRoad(up.x, up.z)).toBeLessThan(2.5)
+      const down = await leg(car, [...R.back], true, 90_000)
+      expect(down.done).toBe(true)
+      // Back in the yard, west of the drive-in's foot; the car, at least, nearly where it stood.
+      expect(down.x).toBeLessThan(24)
+      if (car === 'crown') { expect(Math.hypot(down.x - start[0], down.z - start[1])).toBeLessThan(4.5) }
+      await page.evaluate(() => (window as unknown as { __bonsai: Pilot }).__bonsai.debug.getOut())
+      await expect.poll(() => page.evaluate(() => (window as unknown as { __bonsai: Driven }).__bonsai.debug.drive()?.car ?? null), { timeout: 10_000 }).toBe(null)
+    })
+  }
   expect(errors).toEqual([])
 })

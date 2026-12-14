@@ -34,10 +34,10 @@ const VIEWS = {
   zashiki: [0, 0, Math.PI, -0.08],
   veranda: [0, 6.3, Math.PI, -0.25],
   pond: [-1, 17, 0, 0.08],
-  south: [-14, 0, -Math.PI / 2, 0.05],
+  south: [-12.4, 0, -Math.PI / 2, 0.05],
   along: [-4, 6.3, -Math.PI / 2, -0.05],
   chanoma: [8.5, 0, Math.PI, -0.1, true],
-  kitchen: [14, 2.5, Math.PI / 2, -0.1],
+  kitchen: [14, 2.5, -Math.PI / 2, -0.1],
   aerial: 'aerial'
 }
 // The doors open for every view: the screens to both gardens and between the rooms.

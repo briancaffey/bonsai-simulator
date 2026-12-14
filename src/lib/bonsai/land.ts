@@ -32,6 +32,7 @@ import { buildHouseShell, type HouseShell } from './houseShell'
 import { makeLandShade } from './landShade'
 import { SkyFog } from './light'
 import { OUTSIDE } from './precip'
+import { inFootprint, COURT, YARD_Z0, PLOT_WALL } from './layout'
 import type { SkyNow } from './sky'
 
 export interface Land {
@@ -253,11 +254,20 @@ function plant (seed: number, road: Road, near: GardenPlanting[]): Stand[] {
     return rd.d > ROAD_HALF + 1.2 + m
   }
   const BIG = new Set<Kind>(['sugi', 'hinoki', 'konara', 'kaede', 'sakura', 'akamatsu', 'take'])
+  const WEEDS = new Set<Kind>(['ho', 'kusa', 'yomogi', 'clover', 'susuki'])
   const add = (kind: Kind, x: number, z: number, h: number, o: Partial<Stand> = {}) => {
     const st: Stand = { kind, x, y: heightAt(x, z) - (o.y ?? 0), z, h, yaw: o.yaw ?? rand(r, 0, TAU), lean: o.lean ?? 0, k: o.k ?? rand(r, 0.9, 1.12), deep: o.deep ?? 0 }
     // Nothing grows on a passing place (landform.ts BAYS), and no trunk at its edge. Asked here, after every
     // random number for this one is drawn, so that the rest of the planting is drawn and placed as it always was.
     if (inBay(x, z, BIG.has(kind) ? 2.7 : 0.6)) { return }
+    // Nor in the house's wing, its lean-tos or its court (layout.ts FOOTPRINT, COURT); nor, but for the yard's weeds, on the
+    // yard as it will be cut (YARD_Z0) and the drive-in to it. The same: asked after the draws.
+    const m = BIG.has(kind) ? 2.0 : 0.5
+    if (inFootprint(x, z, m) || (x > COURT.x0 - m && x < COURT.x1 + m && z > COURT.z0 - m && z < COURT.z1 + m)) { return }
+    const weed = WEEDS.has(kind)
+    if (!weed && x > PLOT.x0 - m && x < PLOT.x1 + m && z > YARD_Z0 - m && z < PLOT.z0) { return }
+    if (x > PLOT.x1 - m && x < 33 + m && z > PLOT_WALL.driveIn.span[0] - m && z < PLOT_WALL.driveIn.span[1] + m) { return }
+    if (weed && x > PLOT.x0 && x < PLOT.x1 + m && z > YARD_Z0 && z < YARD.z0 + 1.5) { return }
     out.push(st)
   }
   // ------------------------------------------------------------ the trees

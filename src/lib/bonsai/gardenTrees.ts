@@ -110,6 +110,10 @@ const KEEP_OUT: Box3[] = [
   // The house's walls and verandas, with a hand's width to spare; and above the pents' height, every roof out to its eaves.
   new Box3(new Vector3(-6.0, -9, -9.0), new Vector3(24.4, 12, 6.0)),
   new Box3(new Vector3(-7.9, 3.2, -10.9), new Vector3(26.3, 12, 7.9)),
+  // The wing and its lean-tos (layout.ts FOOTPRINT, LEAN_TOS), the copper pent along its engawa, and the wing's roof out to its eaves.
+  new Box3(new Vector3(-1.5, -9, -35.9), new Vector3(21.5, 12, -5)),
+  new Box3(new Vector3(1.6, 3.2, -27.8), new Vector3(5, 12, -5)),
+  new Box3(new Vector3(2.3, 4.8, -37.7), new Vector3(17.7, 12, -5)),
   // Walls, to the top of their copings: the dry garden's south and east, the divide to the pond garden, the pond garden's west and north.
   new Box3(new Vector3(-15.0, -9, -10.7), new Vector3(-13.1, 2.5, 21.5)),
   new Box3(new Vector3(-9.9, -9, -10.7), new Vector3(-4.7, 2.5, -8.8)),

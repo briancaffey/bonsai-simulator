@@ -405,7 +405,7 @@ test('a tree is picked up on foot, set down in the alcove, sent to the garden be
     await expect.poll(() => where(id)).toBe('toko')
     await expect.poll(() => where(shelved)).toBe('bench')
     const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('bonsai-garden-v2') ?? '{}') as { v?: number })
-    expect(saved.v).toBe(5)
+    expect(saved.v).toBe(6)
   })
   expect(errors).toEqual([])
 })
@@ -843,7 +843,7 @@ test('a collection tree is cheap from afar and full close to, is carried to the 
     return localStorage.getItem('bonsai-garden-v2') ?? ''
   })
   const v4 = JSON.parse(old) as { v: number, at: number, taken?: string[], trees: Array<{ id: number, spot: string }> }
-  expect(v4.v).toBe(5)
+  expect(v4.v).toBe(6)
   delete v4.taken
   v4.v = 4
 
@@ -884,7 +884,7 @@ test('a collection tree is cheap from afar and full close to, is carried to the 
     await expect.poll(async () => (await here.trees()).find(t => t.id === id)?.where).toBe('table')
     await expect.poll(async () => (await here.tree('tana-1'))?.taken).toBe(true)
     const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('bonsai-garden-v2') ?? '{}') as { v?: number, taken?: string[] })
-    expect(saved.v).toBe(5)
+    expect(saved.v).toBe(6)
     expect(saved.taken).toContain('tana-1')
   })
   expect(errors).toEqual([])
@@ -909,4 +909,191 @@ test('a collection tree is cheap from afar and full close to, is carried to the 
     await expect.poll(async () => (await there.tree('tana-1'))?.taken).toBe(false)
     expect(errs).toEqual([])
   })
+})
+
+type Outside = {
+  feet: { x: number, z: number, y: number, yaw: number }
+  debug: {
+    stand(x: number, z: number, yaw: number, pitch?: number, kneel?: boolean): void
+    door(id: string, open: number): void
+    eye(): { x: number, y: number, z: number }
+    house(): { here: string, underfoot: string | null, built: boolean }
+    land(): unknown
+  }
+}
+
+test('out of the gate, along the road and across the yard to the Crown, the eye on the ground all the way', async ({ page }) => {
+  test.skip(!!process.env.CI, 'needs a real graphics card')
+  test.setTimeout(150_000)
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.goto('./?notour')
+  const webgl = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl2'))
+  test.skip(!webgl, 'no WebGL here')
+  await expect(page.getByTestId('bonsai-water')).toBeVisible({ timeout: 90_000 })
+  const hook = () => page.evaluate(() => {
+    const b = (window as unknown as { __bonsai: Outside }).__bonsai
+    return { ...b.debug.eye(), feet: b.feet.y, here: b.debug.house().here, underfoot: b.debug.house().underfoot }
+  })
+  const face = (yaw: number) => page.evaluate((yaw) => { (window as unknown as { __bonsai: Outside }).__bonsai.feet.yaw = yaw }, yaw)
+  /** Hold W for a while, noting the eye's height above the ground under it each quarter second. */
+  const walk = async (ms: number) => {
+    const rows: Array<{ x: number, y: number, z: number, feet: number, underfoot: string | null }> = []
+    await page.keyboard.down('w')
+    for (let t = 0; t < ms; t += 250) { await page.waitForTimeout(250); rows.push(await hook()) }
+    await page.keyboard.up('w')
+    return rows
+  }
+  // The land is built after the room; the gate stands open.
+  await expect.poll(() => page.evaluate(() => { const b = (window as unknown as { __bonsai: Outside }).__bonsai; b.debug.stand(20.5, -2.6, -Math.PI / 2, -0.05); return b.debug.house().built && !!b.debug.land() }), { timeout: 60_000 }).toBe(true)
+  await page.evaluate(() => (window as unknown as { __bonsai: Outside }).__bonsai.debug.door('mon', 1))
+  const view = page.viewportSize() ?? { width: 1280, height: 720 }
+  await page.mouse.move(view.width / 2, view.height / 2)
+
+  await test.step('through the gate and onto the road', async () => {
+    const rows = await walk(2600)
+    const last = rows[rows.length - 1]!
+    expect(last.x).toBeGreaterThan(27)
+    expect(last.underfoot).toBe('stone')
+  })
+  await test.step('east along the road, climbing with it', async () => {
+    const before = await hook()
+    await face(0)
+    const rows = await walk(3800)
+    const last = rows[rows.length - 1]!
+    expect(last.z).toBeLessThan(before.z - 10)
+    // The road climbs to the east: the feet went up with it, and never by a jump.
+    expect(last.feet).toBeGreaterThan(before.feet + 0.05)
+    for (let i = 1; i < rows.length; i++) { expect(Math.abs(rows[i]!.feet - rows[i - 1]!.feet)).toBeLessThan(0.12) }
+  })
+  await test.step('south off the road and across the yard to the Crown, which is walked round, not through', async () => {
+    await face(Math.PI / 2)
+    const rows = await walk(6000)
+    const last = rows[rows.length - 1]!
+    expect(last.underfoot).toBe('earth')
+    // The Crown stands at x 9.2, z -17.2, 4.7 m long: the walker stops at its nose or slides past it, never inside it.
+    for (const r of rows) { expect(Math.abs(r.x - 9.2) < 6 && Math.abs(r.z + 17.2) < 2.2).toBe(false) }
+    expect(Math.hypot(last.x - 9.2, last.z + 17.2)).toBeLessThan(12)
+  })
+  expect(errors).toEqual([])
+})
+
+type Driven = {
+  save(): Promise<boolean>
+  debug: {
+    stand(x: number, z: number, yaw?: number, pitch?: number): void
+    sky(s: { hour?: number, weather?: string }): void
+    house(): { built: boolean }
+    drive(): { car: string | null, speed: number, boarding: boolean, door: string | null, poses: Record<'crown' | 'kei', [number, number, number]> } | null
+    vehicles(): Array<{ spec: { name: string } }>
+  }
+}
+
+test('into the Crown by its door, thirty metres and out again; the car stays, after a reload too, and an old save puts it in the yard', async ({ page, context }) => {
+  test.skip(!!process.env.CI, 'needs a real graphics card')
+  test.setTimeout(240_000)
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.goto('./?notour')
+  const webgl = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl2'))
+  test.skip(!webgl, 'no WebGL here')
+  await expect(page.getByTestId('bonsai-water')).toBeVisible({ timeout: 90_000 })
+  const drive = () => page.evaluate(() => (window as unknown as { __bonsai: Driven }).__bonsai.debug.drive())
+  /** How far the Crown's wheels have rolled round (radians). */
+  const spin = () => page.evaluate(() => {
+    const v = (window as unknown as { __bonsai: Driven }).__bonsai.debug.vehicles().find(v => v.spec.name !== 'keiTruck') as unknown as { spin: number }
+    return v.spin
+  })
+  await expect.poll(() => page.evaluate(() => { const b = (window as unknown as { __bonsai: Driven }).__bonsai; b.debug.stand(0.2, 2.9, 0, -0.1); return b.debug.house().built && !!b.debug.drive() }), { timeout: 90_000 }).toBe(true)
+  const view = page.viewportSize() ?? { width: 1280, height: 720 }
+  await page.mouse.move(view.width / 2, view.height / 2)
+  const parked = (await drive())!.poses.crown
+
+  await test.step('beside the driver\'s door the hint says E drives, and E gets in', async () => {
+    await page.evaluate(() => { const b = (window as unknown as { __bonsai: Driven }).__bonsai; b.debug.sky({ hour: 11, weather: 'clear' }); b.debug.stand(8.8, -12.6, Math.PI, -0.1) })
+    await expect(page.getByTestId('bonsai-drive-here')).toBeVisible()
+    await page.keyboard.press('e')
+    await expect.poll(async () => { const d = await drive(); return d?.car === 'crown' && !d.boarding }, { timeout: 10_000 }).toBe(true)
+    await expect(page.getByTestId('bonsai-drive-help')).toBeVisible()
+  })
+
+  let moved: [number, number, number] = parked
+  await test.step('thirty metres out of the yard and along the road: the car has gone that far and its wheels have turned', async () => {
+    const before = await spin()
+    // Driven as the touch pad drives (the same as W, A and D), by a hand in the page that steers for the yard's mouth and then the road's middle.
+    const path = await page.evaluate(() => new Promise<number>((resolve) => {
+      const b = (window as unknown as { __bonsai: Driven & { setMove(f: number, s: number): void } }).__bonsai
+      const d = b.debug as Driven['debug'] & { road(s?: number, x?: number, z?: number): { s: number, x: number, z: number } }
+      const marks: Array<[number, number]> = [[13, -19.5], [22, -24], [29, -24.5]]
+      let [px, pz] = d.drive()!.poses.crown; let gone = 0; const t0 = performance.now()
+      const tick = () => {
+        const r = d.drive()!; const [x, z, yaw] = r.poses.crown
+        gone += Math.hypot(x - px, z - pz) / 2.5; px = x; pz = z
+        if (gone > 30 || performance.now() - t0 > 40_000) {
+          b.setMove(-1, 0)
+          const stop = () => { if (Math.abs(d.drive()!.speed) < 0.05) { b.setMove(0, 0); resolve(gone) } else { requestAnimationFrame(stop) } }
+          stop(); return
+        }
+        let tx: number; let tz: number
+        if (marks.length && Math.hypot(marks[0]![0] - x, marks[0]![1] - z) < 4) { marks.shift() }
+        if (marks.length) { [tx, tz] = marks[0]! } else { const q = d.road(d.road(undefined, x, z).s - 12); tx = q.x; tz = q.z }
+        const e = Math.atan2(Math.sin(Math.atan2(-(tz - z), tx - x) - yaw), Math.cos(Math.atan2(-(tz - z), tx - x) - yaw))
+        b.setMove(r.speed < (marks.length ? 3 : 6) ? 1 : 0, Math.max(-1, Math.min(1, -e * 2.2)))
+        requestAnimationFrame(tick)
+      }
+      requestAnimationFrame(tick)
+    }))
+    expect(path).toBeGreaterThan(30)
+    moved = (await drive())!.poses.crown
+    expect(Math.hypot(moved[0] - parked[0], moved[1] - parked[1]) / 2.5).toBeGreaterThan(15)
+    // Rolled round as it went, by about the distance over the tyre's radius (0.3 m).
+    expect(Math.abs((await spin()) - before)).toBeGreaterThan(60)
+    await expect.poll(async () => Math.abs((await drive())!.speed), { timeout: 10_000 }).toBeLessThan(0.05)
+  })
+
+  await test.step('E gets out, beside the car, and the car stays where it stopped', async () => {
+    await page.keyboard.press('e')
+    await expect.poll(async () => (await drive())?.car ?? null, { timeout: 10_000 }).toBe(null)
+    const d = (await drive())!
+    expect(Math.hypot(d.poses.crown[0] - moved[0], d.poses.crown[1] - moved[1])).toBeLessThan(0.6)
+    const eye = await page.evaluate(() => (window as unknown as { __bonsai: { debug: { eye(): { x: number, z: number } } } }).__bonsai.debug.eye())
+    const away = Math.hypot(eye.x - d.poses.crown[0], eye.z - d.poses.crown[1])
+    expect(away).toBeGreaterThan(1.5)
+    expect(away).toBeLessThan(6)
+    moved = d.poses.crown
+  })
+
+  await test.step('after a reload the car is where it was left', async () => {
+    await page.evaluate(() => (window as unknown as { __bonsai: Driven }).__bonsai.save())
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('bonsai-garden-v2') ?? '{}') as { v?: number, cars?: { crown: number[] } })
+    expect(saved.v).toBe(6)
+    expect(saved.cars?.crown[0]).toBeCloseTo(moved[0], 1)
+    await page.reload()
+    await expect(page.getByTestId('bonsai-water')).toBeVisible({ timeout: 90_000 })
+    await expect.poll(async () => { const p = (await drive())?.poses.crown; return p ? Math.hypot(p[0] - moved[0], p[1] - moved[1]) : 99 }, { timeout: 90_000 }).toBeLessThan(0.2)
+  })
+
+  await test.step('a garden saved before the cars were remembered loads, with both in their places in the yard', async () => {
+    const old = await page.evaluate(() => {
+      const d = JSON.parse(localStorage.getItem('bonsai-garden-v2') ?? '{}') as { v: number, cars?: unknown }
+      delete d.cars; d.v = 5
+      return JSON.stringify(d)
+    })
+    await page.close()
+    const older = await context.newPage()
+    older.on('pageerror', error => errors.push(error.message))
+    // Put the old save in place before the page reads it, and newer than the copy in IndexedDB.
+    await older.addInitScript((d) => {
+      if (sessionStorage.getItem('planted')) { return }
+      sessionStorage.setItem('planted', '1')
+      localStorage.setItem('bonsai-garden-v2', JSON.stringify({ ...JSON.parse(d), at: Date.now() + 1e9 }))
+    }, old)
+    await older.goto('./?notour')
+    await expect(older.getByTestId('bonsai-water')).toBeVisible({ timeout: 90_000 })
+    await expect.poll(async () => {
+      const p = (await older.evaluate(() => (window as unknown as { __bonsai: Driven }).__bonsai.debug.drive()))?.poses.crown
+      return p ? Math.hypot(p[0] - parked[0], p[1] - parked[1]) : 99
+    }, { timeout: 90_000 }).toBeLessThan(0.05)
+  })
+  expect(errors).toEqual([])
 })

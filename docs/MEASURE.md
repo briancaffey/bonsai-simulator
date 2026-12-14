@@ -37,8 +37,10 @@ shoji open), `veranda-pond` (west veranda over the pond, noon), `gate` (in
 the open gate looking at the entrance), `east-yard` (the north-east corner of
 the plot, looking back along the house's east side; it will gain the
 vehicles), `aerial`, `snow-close` (kneeling at the black pine on the garden
-bench in falling snow) and `rain-dusk` (the pond from the veranda in rain at
-dusk).
+bench in falling snow), `rain-dusk` (the pond from the veranda in rain at
+dusk) and `driving` (in the Crown's driver's seat on the road by the yard's
+mouth, halfway along the stretch that can be driven, facing west at noon).
+`scripts/drive-look.mjs` times whole drives along the road in both vehicles.
 
 ## What comes out
 

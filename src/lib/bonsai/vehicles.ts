@@ -34,6 +34,8 @@ export interface Vehicles {
   crown: Vehicle
   kei: Vehicle
   setView (view: 'room' | 'out' | 'aerial'): void
+  /** Whether a point is within `gap` of either vehicle, where it stands now. */
+  blocks (x: number, z: number, gap: number): boolean
   update (camera: Camera): void
   dispose (): void
 }
@@ -42,6 +44,17 @@ export interface Vehicles {
 export const PARKED = {
   crown: { x: 9.2, z: -17.2, yaw: 0.02 },
   kei: { x: 17.6, z: -13.4, yaw: 0.42 }
+}
+
+/** Whether a point (the scene's units) lies within `gap` of a vehicle's footprint, wherever it stands and whichever way it faces. */
+export function underVehicle (v: Vehicle, x: number, z: number, gap: number): boolean {
+  const e = v.group.matrixWorld.elements
+  let fx = e[0] as number; let fz = e[2] as number
+  const l = Math.hypot(fx, fz) || 1
+  fx /= l; fz /= l
+  const dx = x - v.group.position.x; const dz = z - v.group.position.z
+  const [hl, hw] = v.spec.footprint
+  return Math.abs(dx * fx + dz * fz) < hl * M + gap && Math.abs(dz * fx - dx * fz) < hw * M + gap
 }
 
 /** A soft shadow under a vehicle, darker under the tyres: a canvas of its footprint. */
@@ -268,13 +281,19 @@ export function buildVehicles (seed: number): Vehicles {
   let view: 'room' | 'out' | 'aerial' = 'out'
   const eye = new Vector3()
   // Each vehicle's own ground and shade go when it is far: its far body draws the patch itself.
-  const nearCrown = [patch, oil, stop, shadows[0]]
-  const nearKei = [earth, shadows[1]]
+  const nearCrown = [patch, oil, stop]
+  const nearKei = [earth]
+  /** Whether a vehicle stands off its place (by more than a hand, or turned). */
+  const away = (v: Vehicle, p: { x: number, z: number, yaw: number }) => {
+    const yaw = (v.group.userData.yaw as number | undefined) ?? v.group.rotation.y
+    return Math.hypot(v.group.position.x - p.x, v.group.position.z - p.z) > 0.25 || Math.abs(Math.atan2(Math.sin(yaw - p.yaw), Math.cos(yaw - p.yaw))) > 0.03
+  }
   return {
     group: g,
     crown,
     kei,
     setView (v) { view = v },
+    blocks: (x, z, gap) => underVehicle(crown, x, z, gap) || underVehicle(kei, x, z, gap),
     update (camera: Camera) {
       camera.getWorldPosition(eye)
       // Inside the house, or looking out from the bonnet room, the yard is behind walls.
@@ -282,8 +301,15 @@ export function buildVehicles (seed: number): Vehicles {
       g.visible = view !== 'room' && !inside
       if (!g.visible) { return }
       crown.update(eye); kei.update(eye)
-      for (const m of nearCrown) { if (m) { m.visible = crown.level !== 'far' } }
-      for (const m of nearKei) { if (m) { m.visible = kei.level !== 'far' } }
+      // Driven away, a vehicle leaves its ground behind: the patch, the oil and the stop are drawn where they lie, and its far body no longer carries them.
+      const awayC = away(crown, PARKED.crown); const awayK = away(kei, PARKED.kei)
+      crown.spec.uniforms.uAway.value = awayC ? 1 : 0
+      kei.spec.uniforms.uAway.value = awayK ? 1 : 0
+      for (const m of nearCrown) { if (m) { m.visible = awayC || crown.level !== 'far' } }
+      for (const m of nearKei) { if (m) { m.visible = awayK || kei.level !== 'far' } }
+      // The contact shade goes with the vehicle.
+      if (shadows[0]) { shadows[0].visible = crown.level !== 'far' }
+      if (shadows[1]) { shadows[1].visible = kei.level !== 'far' }
       void YARD
     },
     dispose () {

@@ -47,7 +47,9 @@ export const VIEWPOINTS = [
   { name: 'east-yard', world: { day: 20, hour: 10, weather: 'fair' }, eye: { stand: [21.5, -8.8, 2.1, -0.02] } },
   { name: 'aerial', world: { day: 12, hour: 9.5, weather: 'fair' }, eye: { aloft: [-0.853, 1.12, 140] } },
   { name: 'snow-close', world: { day: 100, hour: 14.5, weather: 'snow', snow: 0.6, trees: { 'bench:0': 'pine' }, treeSnow: 0.8 }, eye: { stand: [-8.45, 5.6, PI, 0.3, true] } },
-  { name: 'rain-dusk', world: { day: 40, hour: 19.1, weather: 'rain', wet: 1 }, eye: { stand: [3.5, 6.3, PI + 0.05, -0.2] } }
+  { name: 'rain-dusk', world: { day: 40, hour: 19.1, weather: 'rain', wet: 1 }, eye: { stand: [3.5, 6.3, PI + 0.05, -0.2] } },
+  // In the Crown's driver's seat, halfway along the road that can be driven (by the yard's mouth), facing west, at noon.
+  { name: 'driving', world: { day: 40, hour: 12, weather: 'clear' }, eye: { drive: ['crown', 124] } }
 ]
 
 // ---------------------------------------------------------------- options
@@ -130,6 +132,13 @@ function place (vp) {
   if (e.table) { d.orbit(0) }
   if (e.stand) { d.stand(...e.stand) }
   if (e.aloft) { d.aloft(...e.aloft) }
+  if (e.drive) {
+    const [car, s] = e.drive
+    const r = d.road(s)
+    d.stand(20, -12, 0, -0.1)
+    d.carAt(car, r.x, r.z, Math.atan2(-r.dz, r.dx))
+    d.getIn(car)
+  }
 }
 
 const browser = await chromium.launch(launchOptions(capped ? [] : uncappedArgs))
@@ -149,7 +158,8 @@ try {
       renderer = await rendererOf(page)
       if (isSoftware(renderer)) { throw new Error(`the page is drawing in software (${renderer}): no graphics card, nothing worth measuring`) }
     }
-    await page.waitForFunction(() => !!window.__bonsai?.debug.land(), null, { timeout: 120_000 })
+    // The land, and the vehicles' driving (built just after it).
+    await page.waitForFunction(() => !!window.__bonsai?.debug.land() && !!window.__bonsai.debug.drive?.(), null, { timeout: 120_000 })
     await page.evaluate(place, vp)
     await page.waitForTimeout(settle * 1000)
     await page.waitForFunction(() => window.__bonsai.debug.settled(), null, { timeout: 60_000, polling: 200 })

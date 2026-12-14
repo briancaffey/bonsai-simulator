@@ -18,6 +18,8 @@ import { POTTING } from './potting'
 import { GENKAN_DOORS, GENKAN_FLOORS, GENKAN_WALLS, GENKAN_SOLIDS } from './genkan'
 import { DAIDOKORO_DOORS, DAIDOKORO_FLOORS, DAIDOKORO_WALLS, DAIDOKORO_SOLIDS } from './daidokoro'
 import { KADO_DOORS, KADO_FLOORS, KADO_WALLS, KADO_SOLIDS } from './kado'
+import { heightAt, woodAt, nearest, along, ROAD, ROAD_HALF, RAIL, YARD, PLOT, LAND } from './landform'
+import { roadPosts } from './road'
 
 export type { ZoneId } from './doors'
 /** What is underfoot; water is never stood on (`clear` refuses it), only bridged. */
@@ -110,6 +112,9 @@ export const WALLS: Wall[] = [
   ...KADO_WALLS
 ]
 
+/** The nursery row outside the plot's east wall, with a hand's room round it: a walker and a car keep off it. */
+export const NURSERY = { x0: -6.6, x1: 1.8, z0: -13.4, z1: -10.4 }
+
 export const SOLIDS: Solid[] = [
   { x0: -TABLE.hx, x1: TABLE.hx, z0: -TABLE.hz, z1: TABLE.hz },
   { x0: 0.45, x1: 4.75, z0: -4.95, z1: -2.55 },
@@ -129,7 +134,11 @@ export const SOLIDS: Solid[] = [
   ...POND_SOLIDS,
   ...GENKAN_SOLIDS,
   ...DAIDOKORO_SOLIDS,
-  ...KADO_SOLIDS
+  ...KADO_SOLIDS,
+  // Out on the road: the utility poles and the curve mirror's pole.
+  ...roadPosts(),
+  // In the yard, the nursery's benches and boxes along the plot's east wall (collection.ts: RUN_A, RUN_B, BOX).
+  NURSERY
 ]
 
 export const ZONES: Zone[] = [
@@ -138,6 +147,9 @@ export const ZONES: Zone[] = [
   { id: 'genkan', box: { x0: CHANOMA.x1, x1: 17.53, z0: -5, z1: 0 } },
   { id: 'daidokoro', box: { x0: CHANOMA.x1, x1: 17.53, z0: 0, z1: 5 } },
   { id: 'north', box: { x0: 17.53, x1: 60, z0: -60, z1: 4.6 } },
+  // Outside the walls, the road and the yard count as the approach: what is seen from there is seen from the gate.
+  { id: 'north', box: { x0: PLOT.x1 + 0.3, x1: LAND.x1 + 20, z0: LAND.z0 - 20, z1: LAND.z1 + 20 } },
+  { id: 'north', box: { x0: LAND.x0 - 20, x1: 17.53, z0: LAND.z0 - 20, z1: PLOT.z0 - 0.3 } },
   { id: 'south', box: { x0: -40, x1: -5, z0: -40, z1: g.z1 + 0.14 } },
   { id: 'west', box: { x0: -40, x1: 40, z0: ENGAWA.z0, z1: 40 } }
 ]
@@ -151,6 +163,178 @@ export const LINKS: Link[] = [
   { a: 'south', b: 'west', box: [-5.05, -4.95, GROUND, 4.6, ENGAWA.z0, g.z1 + 0.2] }
 ]
 
+// ---------------------------------------------------------------- outside the walls
+// Past the gate the ground is the land's (landform.ts): it slopes and curves,
+// so it is not a level rectangle but a question asked of the land at each
+// point. A walker may go along the road and a metre or so onto its verge, and
+// over the open yard east of the house; banks too steep to climb, the wood,
+// the guard rail and the retaining wall stop him as a wall does, by the same
+// sliding. Toward the land's two ends the road is closed gently: the step
+// shortens to nothing (`roadEnd`), and a little beyond that nothing is ground.
+
+/** How far a walker may go onto the verge on the house's side of the road, past the kerb (about 1.4 m). */
+const VERGE = 3.5
+/** On the uphill side, to the foot of the retaining wall. */
+const WALL_FOOT = 0.55
+/** The steepest ground stood on: a rise of 0.42 in 1 (about 23 degrees). */
+const STEEPEST = 0.42
+/** Under the wood's edge the shrubs and trunks begin. */
+const WOOD = 0.15
+/** How near the land's cut edge one may come, and over how much before it the step shortens. */
+const EDGE = 3
+const EDGE_CLOSE = 7
+
+/** Where the road meets the land's edges, as distances along it. */
+const ROAD_IN = (() => {
+  const inn = (s: number) => { const p = along(ROAD, s); return p.x >= LAND.x0 && p.x <= LAND.x1 && p.z >= LAND.z0 && p.z <= LAND.z1 }
+  let s0 = 0; let s1 = ROAD.total
+  for (let s = 0; s < ROAD.total; s += 0.1) { if (inn(s)) { s0 = s; break } }
+  for (let s = ROAD.total; s > 0; s -= 0.1) { if (inn(s)) { s1 = s; break } }
+  return [s0, s1] as const
+})()
+/**
+ * The stretch of road that may be walked or driven, and how long its closing
+ * is at each end: past `ROAD_OPEN` nothing is ground, and over the `CLOSE`
+ * before it every step outward is shorter than the last.
+ */
+export const ROAD_OPEN: readonly [number, number] = [ROAD_IN[0] + 8, ROAD_IN[1] - 8]
+export const CLOSE = 14
+
+/**
+ * The ground's height, cached on a grid of 0.25 units (10 cm) and read
+ * between its points: the land's own function (landform.ts) is asked once per
+ * point of the grid, the first time it is needed.
+ */
+const GRID = 0.25
+const GX0 = LAND.x0 - 2; const GZ0 = LAND.z0 - 2
+const GW = Math.ceil((LAND.x1 - LAND.x0 + 4) / GRID) + 2; const GH = Math.ceil((LAND.z1 - LAND.z0 + 4) / GRID) + 2
+let heights: Float32Array | null = null
+const cell = (i: number, j: number): number => {
+  const h = heights ?? (heights = new Float32Array(GW * GH).fill(NaN))
+  const k = j * GW + i
+  let v = h[k] as number
+  if (Number.isNaN(v)) { v = heightAt(GX0 + i * GRID, GZ0 + j * GRID); h[k] = v }
+  return v
+}
+/** How high the ground outside is at a point, smoothly between the grid's points. */
+export function groundY (x: number, z: number): number {
+  const u = (x - GX0) / GRID; const v = (z - GZ0) / GRID
+  const i = Math.max(0, Math.min(GW - 2, Math.floor(u))); const j = Math.max(0, Math.min(GH - 2, Math.floor(v)))
+  const fu = Math.max(0, Math.min(1, u - i)); const fv = Math.max(0, Math.min(1, v - j))
+  const a = cell(i, j); const b = cell(i + 1, j); const c = cell(i, j + 1); const d = cell(i + 1, j + 1)
+  return (a * (1 - fu) + b * fu) * (1 - fv) + (c * (1 - fu) + d * fu) * fv
+}
+/** How steep the ground is at a point: the largest rise over a short step, per unit. */
+export function steepness (x: number, z: number): number {
+  const e = 0.5
+  return Math.max(Math.abs(groundY(x + e, z) - groundY(x - e, z)), Math.abs(groundY(x, z + e) - groundY(x, z - e))) / (2 * e)
+}
+
+/** What lies underfoot outside, and how rough it is to go over. */
+export type Outdoor = 'road' | 'verge' | 'yard'
+/** Whether a point is in the walled plot, or within `m` of its wall. */
+export const inPlot = (x: number, z: number, m: number) => x > PLOT.x0 - m && x < PLOT.x1 + m && z > PLOT.z0 - m && z < PLOT.z1 + m
+/** Along the stretch where the guard rail runs, the valley side ends at the rail. */
+const railed = (s: number) => s > RAIL[0] - 0.5 && s < RAIL[1] + 1
+
+/**
+ * The open ground outside the walls at a point: the road, its verges, the
+ * yard and the grass between the yard and the road; or null where no one can
+ * go (the plot behind its wall, the wood, banks, the rail, past the ends).
+ */
+function outdoorOf (x: number, z: number): Outdoor | null {
+  if (x < LAND.x0 + EDGE || x > LAND.x1 - EDGE || z < LAND.z0 + EDGE || z > LAND.z1 - EDGE) { return null }
+  if (inPlot(x, z, 0.6)) { return null }
+  const rd = nearest(ROAD, x, z)
+  if (rd.s < ROAD_OPEN[0] || rd.s > ROAD_OPEN[1]) { return null }
+  const d = rd.d - ROAD_HALF
+  if (d <= 0) { return 'road' }
+  // Uphill, the wall; downhill, the verge (where the rail does not run) and the yard's side of the road.
+  if (rd.side < 0) { return d < WALL_FOOT ? 'road' : null }
+  if (railed(rd.s)) { return null }
+  const yard = z > YARD.z0 + 1.5 && z < YARD.z1 && x > YARD.x0 + 1
+  if (d > VERGE && !yard) { return null }
+  if (woodAt(x, z) > WOOD || steepness(x, z) > STEEPEST) { return null }
+  return yard && d > VERGE ? 'yard' : 'verge'
+}
+/**
+ * Whether a vehicle's body may hang out over a point its wheels may not go:
+ * beside the road, close to it, where no rail stands: over the ditch or the
+ * bank's foot below the bumpers. How high the ground rises there, so whether
+ * the bumper meets it, is for the vehicle to judge (drive.ts).
+ */
+let overhangs: Uint8Array | null = null
+export function overhang (x: number, z: number): boolean {
+  // Kept on the height grid's points, as outdoorAt is (0 not yet asked, 1 no, 2 yes).
+  const i = Math.round((x - GX0) / GRID); const j = Math.round((z - GZ0) / GRID)
+  if (i < 0 || j < 0 || i >= GW || j >= GH) { return false }
+  const k = (overhangs ??= new Uint8Array(GW * GH))
+  const n = j * GW + i
+  if (!k[n]) { k[n] = overhangOf(GX0 + i * GRID, GZ0 + j * GRID) ? 2 : 1 }
+  return k[n] === 2
+}
+function overhangOf (x: number, z: number): boolean {
+  if (x < LAND.x0 + EDGE || x > LAND.x1 - EDGE || z < LAND.z0 + EDGE || z > LAND.z1 - EDGE) { return false }
+  if (inPlot(x, z, 0.3)) { return false }
+  const rd = nearest(ROAD, x, z)
+  if (rd.s < ROAD_OPEN[0] || rd.s > ROAD_OPEN[1]) { return false }
+  // Uphill, only over the wall's foot; downhill, over the bank and the edge of the undergrowth.
+  if (rd.side < 0) { return rd.d - ROAD_HALF < 1.2 }
+  return !railed(rd.s) && rd.d - ROAD_HALF < VERGE + 3
+}
+
+/** The same, kept on the height grid's points (0 not yet asked, 1 nothing, 2.. the kinds), read at the nearest. */
+const KINDS: Array<Outdoor | null> = [null, null, 'road', 'verge', 'yard']
+let kinds: Uint8Array | null = null
+export function outdoorAt (x: number, z: number): Outdoor | null {
+  const i = Math.round((x - GX0) / GRID); const j = Math.round((z - GZ0) / GRID)
+  if (i < 0 || j < 0 || i >= GW || j >= GH) { return null }
+  const k = (kinds ??= new Uint8Array(GW * GH))
+  const n = j * GW + i
+  if (!k[n]) { k[n] = KINDS.indexOf(outdoorOf(GX0 + i * GRID, GZ0 + j * GRID), 1) }
+  return KINDS[k[n] as number] ?? null
+}
+
+/** A floor for a point outside: the land's height there, rank below every floor of the house and gardens. */
+function outsideFloor (x: number, z: number): Floor | null {
+  const o = outdoorAt(x, z)
+  if (!o) { return null }
+  return { x0: x, x1: x, z0: z, z1: z, y: groundY(x, z), surface: o === 'road' ? 'stone' : 'earth', rank: -1 }
+}
+
+/**
+ * Toward the land's ends, how closed the road is at a point (0 open .. 1
+ * shut), and the way out along it (a unit vector): a step that way is
+ * shortened by the first, so the walker or the car slows to nothing.
+ */
+export function roadEnd (x: number, z: number): { k: number, dx: number, dz: number } {
+  const rd = nearest(ROAD, x, z)
+  const lo = ROAD_OPEN[0]; const hi = ROAD_OPEN[1]
+  const east = rd.s - lo < hi - rd.s
+  const gone = east ? rd.s - lo : hi - rd.s
+  const k = gone >= CLOSE ? 0 : Math.min(1, Math.max(0, 1 - (gone - 1) / (CLOSE - 1)))
+  const a = along(ROAD, rd.s)
+  // Smooth: an ease, so the slowing is felt as a coming to rest.
+  const e = k * k * (3 - 2 * k)
+  return east ? { k: e, dx: -a.dx, dz: -a.dz } : { k: e, dx: a.dx, dz: a.dz }
+}
+
+/** Near the land's cut edge, the same: how closed (0 .. 1) and the way out, square to the nearest edge. */
+export function edgeEnd (x: number, z: number): { k: number, dx: number, dz: number } {
+  const g: Array<[number, number, number]> = [[x - LAND.x0, -1, 0], [LAND.x1 - x, 1, 0], [z - LAND.z0, 0, -1], [LAND.z1 - z, 0, 1]]
+  let best = g[0] as [number, number, number]
+  for (const e of g) { if (e[0] < best[0]) { best = e } }
+  const k = Math.min(1, Math.max(0, 1 - (best[0] - EDGE - 0.5) / EDGE_CLOSE))
+  return { k: k * k * (3 - 2 * k), dx: best[1], dz: best[2] }
+}
+
+/** For scripted drives and checks: the road's centre at `s` (or the `s` nearest a point), and the stretch open to go on. */
+export function roadInfo (s?: number, x?: number, z?: number) {
+  const at = typeof s === 'number' ? s : nearest(ROAD, x ?? 0, z ?? 0).s
+  const p = along(ROAD, at)
+  return { s: at, x: p.x, z: p.z, dx: p.dx, dz: p.dz, open: ROAD_OPEN }
+}
+
 // ---------------------------------------------------------------- queries
 
 /** The floor under a point, or null where nobody can stand. */
@@ -160,7 +344,7 @@ export function floorAt (x: number, z: number): Floor | null {
     const inside = f.r !== undefined ? (x - f.x0) ** 2 + (z - f.z0) ** 2 < f.r * f.r : x >= f.x0 && x <= f.x1 && z >= f.z0 && z <= f.z1 && (!f.shape || f.shape(x, z))
     if (inside && (!best || f.rank > best.rank)) { best = f }
   }
-  return best
+  return best ?? outsideFloor(x, z)
 }
 
 /** Squared distance from a point to a segment. */

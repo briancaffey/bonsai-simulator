@@ -27,7 +27,7 @@ import {
 } from './landform'
 import { buildForest, type Forest, type Stand, type Kind } from './forest'
 import { buildRoad, type Road } from './road'
-import { buildVehicles } from './vehicles'
+import { buildVehicles, type Vehicles } from './vehicles'
 import { buildHouseShell, type HouseShell } from './houseShell'
 import { makeLandShade } from './landShade'
 import { SkyFog } from './light'
@@ -52,6 +52,8 @@ export interface Land {
   update (time: number, dt: number, camera: Camera): void
   /** The garden's trees as drawn now, for checks. */
   treeStats (): Array<{ kind: string, tris: number, lo: boolean }>
+  /** The car and the kei truck in the yard (vehicles.ts), for walking round them and driving them. */
+  vehicles: Vehicles
   dispose (): void
 }
 
@@ -1180,6 +1182,7 @@ export function buildLand (seed: number, assets: TreeAssets): Land {
       vehicles.setView(next)
     },
     treeStats: () => garden.stats(),
+    vehicles,
     update (time: number, dt: number, camera: Camera) {
       garden.update(camera)
       // Inside the house (its walls, houseShell.ts) the land is seen only through windows and over the garden wall: nothing small or near is worth building.

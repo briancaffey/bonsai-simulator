@@ -434,6 +434,10 @@ export interface VehicleUniforms {
   uGround: IUniform<number>
   /** How dusty the whole vehicle is, 0..1. */
   uDust: IUniform<number>
+  /** 1 when the vehicle has been driven off its parking place: the ground drawn with it (the far patch, the loose stones) stays behind. */
+  uAway: IUniform<number>
+  /** 1 while the eye sits inside this vehicle: its glass is seen through as glass is from inside, not as the mirror it is from outside. */
+  uInside: IUniform<number>
 }
 
 export function vehicleUniforms (atlas: CanvasTexture | null): VehicleUniforms {
@@ -444,7 +448,9 @@ export function vehicleUniforms (atlas: CanvasTexture | null): VehicleUniforms {
     uChalk: { value: 0 },
     uFlake: { value: 1 },
     uGround: { value: 0 },
-    uDust: { value: 0.3 }
+    uDust: { value: 0.3 },
+    uAway: { value: 0 },
+    uInside: { value: 0 }
   }
 }
 
@@ -463,6 +469,7 @@ const VERT_HEAD = /* glsl */`
 attribute vec4 aInfo;
 uniform mat4 uPart[${PARTS}];
 uniform float uGround;
+uniform float uAway;
 varying vec4 vInfo;
 varying vec3 vObj;
 varying vec3 vObjN;
@@ -494,6 +501,8 @@ if (partI >= 1 && partI <= 4 && aInfo.x > 3.5 && aInfo.x < 4.5 && transformed.y 
   vec3 axle = (partM * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
   transformed.z += sign(transformed.z - axle.z) * pen * 0.25;
 }
+// Away from its place, the patch of ground it was parked on is not carried along: folded to nothing.
+if (uAway > 0.5 && aInfo.x > 18.5 && aInfo.x < 19.5) { transformed = vec3(0.0); }
 `
 
 const VERT_WORLD = /* glsl */`
@@ -742,7 +751,7 @@ export function glassMaterial (u: VehicleUniforms, tint: ColorRepresentation = '
       .replace('#include <worldpos_vertex>', VERT_WORLD)
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
-        uniform float uWet; uniform float uSnow; uniform float uDust; uniform float uLamp[${LAMPS}];
+        uniform float uWet; uniform float uSnow; uniform float uDust; uniform float uLamp[${LAMPS}]; uniform float uInside;
         varying vec4 vInfo; varying vec3 vObj; varying vec3 vObjN; varying vec3 vWorldN; varying vec3 vWorldP; varying vec2 vUvA;
         ${NOISE}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
@@ -776,6 +785,8 @@ export function glassMaterial (u: VehicleUniforms, tint: ColorRepresentation = '
           // Square on about three quarters reflection, the cabin dim through the rest; at a slant nearly a mirror.
           float fres = pow(1.0 - ndv, 3.0);
           float a = clamp(0.76 + fres * 0.22 + vInfo.w * 0.2, 0.0, 0.98);
+          // From the driver's seat the cabin is dark and the day bright: the screen is clear, reflecting only at a slant.
+          if (uInside > 0.5) { a = clamp(0.07 + fres * 0.45 + vInfo.w * 0.18, 0.0, 0.85); }
           diffuseColor.a = a;
         }
         #include <opaque_fragment>`)

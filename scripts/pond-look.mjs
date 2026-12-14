@@ -91,6 +91,10 @@ try {
   await still('veranda-dusk', { day: 40, hour: 18.9, weather: 'clear' }, veranda)
   await still('veranda-winter', { day: 100, hour: 12, weather: 'clear', snow: 0.5 }, veranda)
   await still('veranda-autumn', { day: 74, hour: 15.5, weather: 'fair' }, veranda)
+  await still('veranda-night', { day: 40, hour: 22, weather: 'clear' }, veranda)
+  // Low over the water at night, toward the lit screens of the house and toward the lantern.
+  await still('night-low-house', { day: 40, hour: 22, weather: 'clear' }, { eye: [3.5, -1.0, 16.8], at: [4.0, -0.9, 6.0], lens: 30 })
+  await still('night-low-lantern', { day: 40, hour: 22, weather: 'clear' }, { eye: [5.6, -1.12, 10.6], at: [5.3, -0.8, 17.5], lens: 32 })
   await still('bridge-down', NOON, await standEye([2.95, 13.5, PI + 0.35, -1.15]))
   await still('lantern-low', { day: 40, hour: 9.5, weather: 'fair' }, { eye: [5.6, -1.12, 10.6], at: [5.3, -0.8, 17.5], lens: 32 })
   await still('far-side', { day: 40, hour: 16, weather: 'clear' }, { eye: [-1.2, 2.3, 19.3], at: [0.8, -1.4, 12.5], lens: 28 })

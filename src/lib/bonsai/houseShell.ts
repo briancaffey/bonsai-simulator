@@ -490,9 +490,10 @@ export function buildHouseShell (seed: number, wind: Wind, shade: LandShade): Ho
   {
     copperM.mark('tanidoi')
     const c = new Color()
-    // Across it, square to its line: [how far off the line, how far over the slope there]. Under the tiles' cut ends, a
-    // turned-up edge (立ち上がり) that keeps water off the tiles' undersides; between the two, the flat channel.
-    const ACROSS: Array<[number, number]> = [[-0.42, -0.04], [-VALLEY_GAP + 0.035, 0.035], [-VALLEY_GAP + 0.06, 0.0], [0, -0.02], [VALLEY_GAP - 0.06, 0.0], [VALLEY_GAP - 0.035, 0.035], [0.42, -0.04]]
+    // Across it, square to its line: [how far off the line, how far over the slope there]. Just inside the tiles' cut
+    // ends, a turned-up edge (立ち上がり) that keeps water off the tiles' undersides, folded down at once to pass under
+    // the tiles' troughs; between the two, the flat channel.
+    const ACROSS: Array<[number, number]> = [[-0.42, -0.06], [-VALLEY_GAP - 0.01, -0.04], [-VALLEY_GAP + 0.035, 0.035], [-VALLEY_GAP + 0.06, 0.0], [0, -0.02], [VALLEY_GAP - 0.06, 0.0], [VALLEY_GAP - 0.035, 0.035], [VALLEY_GAP + 0.01, -0.04], [0.42, -0.06]]
     for (const [si, side] of [-1, 1].entries()) {
       const n = VALLEY_N
       const L = VALLEY_LINES[si] as Array<[number, number]>

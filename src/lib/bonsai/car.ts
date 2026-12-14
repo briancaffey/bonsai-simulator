@@ -1213,8 +1213,11 @@ function cabin (S: Shape, lod: Lod) {
     // The clock in the middle of the pad's face, its dark glass lit faintly green at night.
     S.set({ ch: CH.plastic, col: '#121214' })
     S.box(0.458, 0.893, -0.02, 0.006, 0.016, 0.042)
-    S.set({ ch: CH.lens, col: '#0b100e', lamp: LAMP.dash })
+    S.set({ ch: CH.satin, col: '#070908' })
     S.box(0.452, 0.893, -0.02, 0.001, 0.009, 0.032)
+    // Its digits: a narrow green readout, which is all that glows.
+    S.set({ ch: CH.lens, col: '#0b100e', lamp: LAMP.dash })
+    S.box(0.4505, 0.893, -0.02, 0.0006, 0.0045, 0.018)
     S.set({ lamp: LAMP.none })
     // The shift lever: the Royal Saloon's automatic, on the floor.
     S.set({ ch: CH.plastic, col: '#1c1c1d' })

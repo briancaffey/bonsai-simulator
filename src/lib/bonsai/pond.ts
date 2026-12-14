@@ -9,10 +9,11 @@
 // reflected; a thin bamboo pipe trickles in at the bay. Stepping stones
 // wander from the veranda's shoe stone to the bridge, round the far side,
 // and back to a wicket gate at the corner of the house that leads round to
-// the dry garden. Moss is the ground; ferns and sedge grow at the water,
-// iris in the shallows, clipped azaleas here and there, dwarf bamboo by the
-// wall. Along the sunny north wall are the bonsai benches and a lean-to
-// potting bench (`bench.ts`, `potting.ts`).
+// the dry garden: where they go is here (`PATH`, the plan's floors), the
+// stones themselves, the moss over the ground and what grows in it (ferns,
+// sedge, iris, azaleas, fallen leaves) are the garden's (`westPlanting.ts`).
+// Dwarf bamboo by the wall is here. Along the sunny north wall are the
+// bonsai benches and a lean-to potting bench (`bench.ts`, `potting.ts`).
 //
 // The three garden trees are not made here: the ground is shaped for them
 // (a mound for the pine, rings of deep moss, a stone for the leaning maple)
@@ -34,19 +35,25 @@
 import {
   Group, Mesh, InstancedMesh, BufferGeometry, Float32BufferAttribute, PlaneGeometry, CylinderGeometry, ShapeGeometry, Shape,
   MeshBasicMaterial, MeshLambertMaterial, PointsMaterial, Points, Matrix4, Quaternion, Euler, Vector2, Vector3, Color, DoubleSide, Object3D,
-  Sprite, SpriteMaterial, AdditiveBlending,
-  type Material, type Texture
+  Sprite, SpriteMaterial, AdditiveBlending, InstancedBufferAttribute,
+  type Material, type Texture, type MeshStandardMaterial, type Box3
 } from 'three'
 import { makeRng, rand, lerp, smooth, noise3, type Rng } from './rng'
 import { lump } from './pot'
 import type { Season } from './species'
-import { GARDEN_BOUNDS, WEST_WALL, boulder, prism, planar } from './garden'
-import { mossSurface, gritSurface, stoneSurface, bambooSurface, bambooLeafTexture, hedgeSurface, dropTexture, canvas, tex } from './textures'
+import { GARDEN_BOUNDS, WEST_WALL, boulder, prism } from './garden'
+import { mossSurface, gritSurface, stoneSurface, bambooSurface, bambooLeafTexture, dropTexture, canvas, tex } from './textures'
 import { merge, at, tube, lathe, type Part } from './roomParts'
 import { outdoors, type Shader } from './outdoor'
-import { fernTexture, leafTexture } from './westTextures'
+import { leafTexture } from './westTextures'
 import { buildKoi, type Koi } from './koi'
 import { buildPondWater, underwater, REFLECT_LAYER, type PondWater } from './pondWater'
+import { stoneMaterial, setStones, cullable, type StoneAt } from './groundCover'
+import { stone as stoneGeo } from './variationStones'
+import { Inst, instanced } from './variationRuns'
+import { I_SHAPE, I_WEATHER, WEATHER } from './variationWeather'
+import { unit } from './variation'
+import { mergePieces } from './variationShapes'
 import { buildWestBenches } from './bench'
 import { buildPotting, POTTING } from './potting'
 import type { HouseKit } from './room'
@@ -96,6 +103,43 @@ const GLSL_SDF = [
 ].join('\n')
 
 const beachK = (x: number, z: number) => smooth(BEACH.r, 0, Math.hypot(x - BEACH.x, z - BEACH.z))
+
+/**
+ * The waterline on a stone, after `underwater`: wet, darker and glossier just
+ * above the water, where it wicks up and splashes; below it darker and
+ * greener, an algae film thickest on what faces up; and right at the line
+ * the meniscus, a thread of water climbing the stone that faces the sky and
+ * shines. The sky's light on the stone (emissive) follows its colour.
+ */
+function waterline (sh: Shader) {
+  sh.fragmentShader = sh.fragmentShader
+    .replace('#include <common>', [
+      '#include <common>',
+      'float wlH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }',
+      'float wlN(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(wlH(i), wlH(i + vec2(1.0, 0.0)), f.x), mix(wlH(i + vec2(0.0, 1.0)), wlH(i + vec2(1.0, 1.0)), f.x), f.y); }'
+    ].join('\n'))
+    .replace('#include <lights_physical_fragment>', [
+      'float wl = vUWP.y - uWaterY;',
+      'vec3 wlWas = diffuseColor.rgb;',
+      'float wetBand = 1.0 - smoothstep(0.015, 0.075 + 0.04 * wlN(vUWP.xz * 9.0), wl);',
+      'diffuseColor.rgb *= mix(1.0, 0.58, wetBand);',
+      'roughnessFactor = mix(roughnessFactor, 0.3, wetBand * step(0.0, wl));',
+      'vec3 nUp = inverseTransformDirection(normalize(vNormal), viewMatrix);',
+      'float algae = smoothstep(0.0, -0.03, wl) * (0.45 + 0.55 * smoothstep(-0.2, 0.7, nUp.y)) * (0.6 + 0.4 * wlN(vUWP.xz * 7.0 + vUWP.y * 5.0));',
+      'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.25, 0.12) * (0.7 + 0.5 * wlN(vUWP.xz * 23.0)), algae * 0.8);',
+      'totalEmissiveRadiance *= diffuseColor.rgb / max(wlWas, vec3(0.002));',
+      '#include <lights_physical_fragment>'
+    ].join('\n'))
+    .replace('#include <opaque_fragment>', [
+      'float men = exp(-wl * wl * 160000.0);',
+      '#ifdef USE_ENVMAP',
+      'outgoingLight += iblIrradiance * 0.16 * men;',
+      '#else',
+      'outgoingLight += ambientLightColor * 0.5 * men;',
+      '#endif',
+      '#include <opaque_fragment>'
+    ].join('\n'))
+}
 
 /** How deep the water is at a point, 0 at the edge and beyond. */
 export function pondDepth (x: number, z: number): number {
@@ -252,6 +296,88 @@ function contour (level: number, step: number): Array<[number, number]> {
   return pts
 }
 
+/**
+ * A bridge slab of split granite (石橋), its top at y = 0, `len` along z,
+ * `w` across x, `t` thick, centred on x and z. Split, not sawn: the sides
+ * wander a centimetre or two and lean a little, the ends are not square,
+ * the arrises are rounded by the weather and, on top, by feet, with a chip
+ * out of them here and there; the top is a shallow undulating plane, worn
+ * into a faint hollow along the middle where people cross. Smooth normals,
+ * the `weather` mask (dirt, damp, wear, exposure) for the variation chunk.
+ * About 580 triangles.
+ */
+function granitePlank (len: number, w: number, t: number, seed: number): BufferGeometry {
+  const hw = w / 2
+  // The cross-section, from the bottom of one side round over the top to the other: [x as a share of the half
+  // width (the sides are moved by the split below), y, which part: 0 bottom, 1 side, 2 arris, 3 top].
+  const prof: Array<[number, number, number]> = [
+    [-0.96, -t, 0], [-1, -t * 0.6, 1], [-1, -t * 0.18, 1], [-0.985, -0.03, 2], [-0.95, -0.008, 2], [-0.89, 0, 3],
+    [-0.55, 0, 3], [-0.18, 0, 3], [0.18, 0, 3], [0.55, 0, 3],
+    [0.89, 0, 3], [0.95, -0.008, 2], [0.985, -0.03, 2], [1, -t * 0.18, 1], [1, -t * 0.6, 1], [0.96, -t, 0], [0, -t * 1.02, 0]
+  ]
+  const P = prof.length
+  const RINGS = 14
+  const n = (x: number, z: number, k: number) => noise3(x, 0.37 * k, z, seed + k)
+  // Chips out of the top arrises: where along, which side, how big.
+  const chips = Array.from({ length: 3 }, (_, i) => ({ z: (unit(seed, i, 1) - 0.5) * len * 0.9, side: unit(seed, i, 2) < 0.5 ? -1 : 1, s: 0.025 + 0.03 * unit(seed, i, 3), l: 0.08 + 0.12 * unit(seed, i, 4) }))
+  const pos: number[] = []; const wx: number[] = []; const idx: number[] = []
+  const ring = (z: number, inset: number, end: number) => {
+    for (const [u, y0, part] of prof) {
+      const side = Math.sign(u) || 1
+      // The split face: wandering along its length and leaning a little, each side its own.
+      const split = 0.035 * n(z * 1.4, side * 3, 1) + 0.012 * n(z * 5.3, side * 7 + y0 * 9, 2) + 0.02 * (y0 / t) * n(z * 0.6, side, 3)
+      let x = u * hw + (part === 1 || part === 2 ? side * split : part === 0 ? side * split * 0.8 : 0)
+      let y = y0
+      // The top: an undulating split plane, a hollow worn along the middle, the arrises rounder where feet go over them.
+      const worn = Math.exp(-((u * hw) ** 2) / (0.09 * hw * hw))
+      if (part === 3) { y += 0.008 * n(u * 3.1, z * 2.3, 4) + 0.004 * n(u * 9, z * 7, 5) - 0.007 * worn }
+      if (part === 2) { x -= side * 0.012 * (0.5 + 0.5 * n(z * 3, side, 6)); y -= 0.006 }
+      // Chips out of the arris.
+      if (part >= 2 && Math.abs(u) > 0.85) {
+        for (const c of chips) {
+          if (c.side !== side) { continue }
+          const k = Math.exp(-((z - c.z) ** 2) / (c.l * c.l))
+          x -= side * c.s * k; y -= c.s * 0.7 * k
+        }
+      }
+      // The end: drawn in where it is rounded, and not square across.
+      x -= side * inset * (part === 3 ? 0.3 : 1); y -= part >= 2 ? inset : 0
+      const zz = z + end * (0.03 * n(u * 2.2, y0 * 4, 7) - inset * 0.5)
+      pos.push(x, y, zz)
+      // Weather: dirt in the hollows and at the foot, damp beneath (the water is a hand below), wear on the top and its arrises.
+      const below = Math.max(0, -y0 / t)
+      wx.push(part === 0 ? 0.5 : 0.15 + 0.25 * below, part === 0 ? 1 : part === 1 ? 0.3 + 0.6 * below : 0.05, part === 3 ? 0.35 + 0.5 * worn : part === 2 ? 0.8 : 0.1, part === 0 ? 0 : part === 1 ? 0.6 : 1)
+    }
+  }
+  const zs: number[] = []
+  for (let i = 0; i <= RINGS; i++) { zs.push(-len / 2 + len * (i / RINGS) + (i > 0 && i < RINGS ? len / RINGS * 0.3 * n(i * 0.7, 0, 8) : 0)) }
+  ring(-len / 2, 0.035, -1)
+  for (const z of zs) { ring(z, 0, z <= -len / 2 + 1e-6 ? -1 : z >= len / 2 - 1e-6 ? 1 : 0) }
+  ring(len / 2, 0.035, 1)
+  const R = zs.length + 2
+  for (let j = 0; j < R - 1; j++) {
+    for (let i = 0; i < P; i++) {
+      const a = j * P + i; const b = j * P + (i + 1) % P; const c = a + P; const d = b + P
+      idx.push(a, c, b, b, c, d)
+    }
+  }
+  // The ends, closed from their middle.
+  for (const [j, dir] of [[0, -1], [R - 1, 1]] as const) {
+    const ci = pos.length / 3
+    pos.push(0, -t * 0.5, dir * (len / 2 + 0.02)); wx.push(0.3, 0.6, 0.1, 0.5)
+    for (let i = 0; i < P; i++) {
+      const a = j * P + i; const b = j * P + (i + 1) % P
+      if (dir < 0) { idx.push(ci, a, b) } else { idx.push(ci, b, a) }
+    }
+  }
+  const g = new BufferGeometry()
+  g.setAttribute('position', new Float32BufferAttribute(pos, 3))
+  g.setAttribute(WEATHER, new Float32BufferAttribute(wx, 4))
+  g.setIndex(idx)
+  g.computeVertexNormals()
+  return g
+}
+
 // ---------------------------------------------------------------- building it
 
 export interface WestGarden {
@@ -293,8 +419,8 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
     return { map, normalMap }
   }
   const moss = mossSurface(kit.seed + 501); const grit = gritSurface(kit.seed + 502); const stone = stoneSurface(kit.seed + 503)
-  const cane = bambooSurface(kit.seed + 504); const hedge = hedgeSurface(kit.seed + 505)
-  for (const x of [moss, grit, stone, cane, hedge]) { keep(x.map); keep(x.normalMap) }
+  const cane = bambooSurface(kit.seed + 504)
+  for (const x of [moss, grit, stone, cane]) { keep(x.map); keep(x.normalMap) }
 
   const part = (info: string, parent: Object3D = g) => { const p = new Group(); p.userData.info = info; parent.add(p); return p }
   const mesh = (geo: BufferGeometry, mat: Material, parent: Object3D, info?: string) => {
@@ -582,62 +708,53 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
   pond.add(water.mesh)
 
   // ------------------------------------------------------------ stones
-  // Stone in and at the water: seen through it below the surface; wet, darker and glossier just above it,
-  // where the water wicks up and splashes; and right at the line the meniscus catches the sky.
+  // The bed's stones and the beach's pebbles: seen through the water, with its waterline on them.
   const rockMat = out.mat({ ...tiled(stone, 2.2), color: '#c3c1b6', vertexColors: true, roughness: 0.88, normalScale: new Vector2(1.5, 1.5) }, 0.14, 'rock', {
     snow: true,
-    extra: (sh: Shader) => {
-      underwater(sh, under, { caustics: true })
-      sh.fragmentShader = sh.fragmentShader
-        .replace('#include <roughnessmap_fragment>', [
-          '#include <roughnessmap_fragment>',
-          'float wl = vUWP.y - uWaterY;',
-          'float wetBand = (1.0 - smoothstep(0.015, 0.075 + 0.04 * vnoise(vUWP.xz * 9.0), wl)) * (1.0 - uSnow * 0.8);',
-          'diffuseColor.rgb *= mix(1.0, 0.52, wetBand);',
-          'roughnessFactor = mix(roughnessFactor, 0.3, wetBand * step(0.0, wl));',
-          // Under the water the stone is darker and greener, an algae film thickest on what faces up.
-          'vec3 nUp = inverseTransformDirection(normalize(vNormal), viewMatrix);',
-          'float under = smoothstep(0.0, -0.03, wl);',
-          'float algae = under * (0.45 + 0.55 * smoothstep(-0.2, 0.7, nUp.y)) * (0.6 + 0.4 * vnoise(vUWP.xz * 7.0 + vUWP.y * 5.0));',
-          'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.25, 0.12) * (0.7 + 0.5 * vnoise(vUWP.xz * 23.0)), algae * 0.8);'
-        ].join('\n'))
-        .replace('#include <opaque_fragment>', [
-          // The meniscus: where the water climbs the stone a thread of it faces the sky and shines.
-          'float men = exp(-wl * wl * 160000.0);',
-          '#ifdef USE_ENVMAP',
-          'outgoingLight += iblIrradiance * 0.16 * men;',
-          '#else',
-          'outgoingLight += ambientLightColor * 0.5 * men;',
-          '#endif',
-          '#include <opaque_fragment>'
-        ].join('\n'))
-    }
+    extra: (sh: Shader) => { underwater(sh, under, { caustics: true }); waterline(sh) }
   })
-  const rockGeos = [0, 1].map(i => keep(boulder(3, 0.15, kit.seed + 510 + i)))
-  const flatGeos = [0, 1].map(i => keep(boulder(3, 0.1, kit.seed + 520 + i, 0.34)))
-  const smallGeo = keep(boulder(2, 0.18, kit.seed + 530))
-  const stones = part('ishigumi')
-  const big = [batch(rockGeos[0] as BufferGeometry, rockMat, 'ishigumi'), batch(rockGeos[1] as BufferGeometry, rockMat, 'ishigumi')]
-  const flat = [batch(flatGeos[0] as BufferGeometry, rockMat, 'ishigumi'), batch(flatGeos[1] as BufferGeometry, rockMat, 'ishigumi')]
   const tone = (lo = 0.82, hi = 1.05) => col.setScalar(rand(r, lo, hi)).lerp(new Color('#d8cfb8'), rand(r, 0, 0.25))
-  ROCKS.forEach((k, i) => {
-    const y0 = Math.min(groundY(k.x, k.z), GY)
+  // The set stones and the shore: from the stone families (variationStones.ts), as the garden's are (groundCover.ts),
+  // each its own shape, turn, swelling and tone, set into the ground a quarter of its height; shaded smooth where
+  // weather has rounded them and flat where they split. The shelf's granite, as the lantern and the bridge; lichen
+  // where they are open, moss on the shaded side and the damp foot; and the pond's waterline on them.
+  const stoneMats: MeshStandardMaterial[] = []
+  const pondStone = (seed: number, tint: string) => {
+    const m = keep(stoneMaterial('granite', 'set', GY, seed, tint, 0.62, 0.8))
+    const before = m.onBeforeCompile
+    const key = m.customProgramCacheKey.bind(m)
+    m.onBeforeCompile = (sh, rr) => { before.call(m, sh, rr); underwater(sh, under, { caustics: true }); waterline(sh) }
+    m.customProgramCacheKey = () => key() + '|pond'
+    stoneMats.push(m)
+    return m
+  }
+  const setMat = pondStone(kit.seed + 511, '#a3a097')
+  const stones = part('ishigumi')
+  const tall: StoneAt[] = []; const round: StoneAt[] = []; const level: StoneAt[] = []
+  ROCKS.forEach((k) => {
+    const y = Math.min(groundY(k.x, k.z), GY) - 0.01
     const yaw = k.yaw ?? rand(r, 0, TAU)
     if (k.flat) {
-      flat[i % 2]!.at(k.x, y0 + k.s * k.h * 0.35, k.z, k.s, k.s * k.h * 1.4, k.s * rand(r, 0.8, 1.0), yaw, tone())
+      level.push({ x: k.x, y, z: k.z, r: k.s, h: k.s * k.h * 0.85, yaw })
+    } else if (k.h > 1.2) {
+      tall.push({ x: k.x, y, z: k.z, r: k.s * 0.6, h: k.s * k.h * 1.3, yaw })
     } else {
-      // Sunk a third into the ground, as a stone is set.
-      const wide = k.h > 1.2 ? 0.62 : rand(r, 0.85, 1.05)
-      big[i % 2]!.at(k.x, y0 + k.s * k.h * 0.32, k.z, k.s * wide, k.s * k.h, k.s * rand(r, 0.8, 1.0) * wide, yaw, tone())
+      round.push({ x: k.x, y, z: k.z, r: k.s * rand(r, 0.85, 1.05), h: k.s * k.h * 1.3, yaw })
     }
   })
-  // The display stone at the water's edge, and the little one the fish food is kept on.
-  flat[0]!.at(POND_STONE.x, POND_STONE.top - POND_STONE.size * 0.34 * 0.55, POND_STONE.z, POND_STONE.size, POND_STONE.size * 0.55, POND_STONE.size * 0.86, 0.5, tone(0.9, 1.05))
-  flat[1]!.at(TIN_STONE.x, GY + 0.04, TIN_STONE.z, 0.34, 0.3, 0.3, 1.1, tone())
-  // The pier under the bridge, its top just under the slabs.
-  big[0]!.at(PIER.x, SLAB_TOP - SLAB_T - PIER.r * 0.5, PIER.z, PIER.r, PIER.r * 0.95, PIER.r * 0.85, 0.7, tone(0.7, 0.85))
-  // The shore: a revetment of smaller stones round all of it but the beach and where the big stones stand.
-  const shore = batch(smallGeo, rockMat, 'gogan')
+  // The pier under the bridge, from the bed to just under the slabs.
+  {
+    const y = groundY(PIER.x, PIER.z) - 0.05
+    round.push({ x: PIER.x, y, z: PIER.z, r: PIER.r, h: SLAB_TOP - SLAB_T - 0.01 - y, yaw: 0.7, tipX: 0, tipZ: 0 })
+  }
+  // The display stone at the water's edge and the little one the fish food is kept on: their tops level, where the pot and the tin stand.
+  for (const [x, z, rad, top, yaw] of [[POND_STONE.x, POND_STONE.z, POND_STONE.size * 0.95, POND_STONE.top, 0.5], [TIN_STONE.x, TIN_STONE.z, 0.32, GY + 0.122, 1.1]] as const) {
+    const y = Math.min(groundY(x, z), GY) - 0.02
+    level.push({ x, y, z, r: rad, h: top - y, yaw, tipX: 0, tipZ: 0 })
+  }
+  // The shore: a revetment of smaller stones round all of it but the beach and where the big stones stand, sitting half
+  // in the water. A level coarser than the set stones, which are bigger and nearer the eye; the mirror coarser still.
+  const shore: StoneAt[] = []
   const rim = contour(0.06, 0.1)
   let along = 0; let nextAt = 0
   for (let i = 0; i < rim.length; i++) {
@@ -650,17 +767,54 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
     if (beachK(x, z) > 0.25) { continue }
     if (ROCKS.some(k => Math.hypot(k.x - x, k.z - z) < k.s * 0.9) || Math.hypot(POND_STONE.x - x, POND_STONE.z - z) < 0.8) { continue }
     if (SLABS.some(b => Math.abs(b.x - x) < b.w * 0.6 && Math.abs(b.z - z) < b.len * 0.5)) { continue }
-    // Pushed out a little from the water's edge, sitting half in it.
+    // Pushed out a little from the water's edge.
     const h = 0.02
     const gx = (pondSdf(x + h, z) - pondSdf(x - h, z)) / (2 * h); const gz = (pondSdf(x, z + h) - pondSdf(x, z - h)) / (2 * h); const gl = Math.hypot(gx, gz) || 1
-    shore.at(x + gx / gl * s * 0.25, WATER_Y + s * 0.12, z + gz / gl * s * 0.25, s, s * rand(r, 0.5, 0.75), s * rand(r, 0.7, 0.95), rand(r, 0, TAU), tone(0.7, 1.0))
+    const sx = x + gx / gl * s * 0.25; const sz = z + gz / gl * s * 0.25
+    shore.push({ x: sx, y: WATER_Y - s * 0.25, z: sz, r: s, h: s * rand(r, 0.95, 1.25), yaw: rand(r, 0, TAU), tipX: rand(r, -0.18, 0.18), tipZ: rand(r, -0.18, 0.18) })
   }
-  // The stepping stones.
-  const steps = [batch(flatGeos[1] as BufferGeometry, rockMat, 'tobiishi'), batch(flatGeos[0] as BufferGeometry, rockMat, 'tobiishi')]
-  PATH.forEach(([x, z, s], i) => { steps[i % 2]!.at(x, GY + 0.05 - s * 0.32 * 0.5, z, s * 1.15, s * 0.5, s * rand(r, 0.85, 1.0), rand(r, 0, TAU), tone(0.88, 1.05)) })
-  const standing = [...big, ...flat].map(b => b.build(stones))
-  for (const b of steps) { b.build(stones) }
-  const shoreMesh = shore.build(stones)
+  const setMeshes = [
+    ...setStones('standing', kit.seed + 513, 1, 'near', tall, setMat, 'ishigumi', keep),
+    ...setStones('boulder', kit.seed + 514, 2, 'near', round, setMat, 'ishigumi', keep),
+    ...setStones('river', kit.seed + 515, 1, 'mid', level, setMat, 'ishigumi', keep)
+  ]
+  // The flat ones are flat river stones (the step shape is too thin to keep its rim at this level): a quarter of the
+  // swelling, or they crumple; the display stone and the tin's none, so their tops stay where the pot and the tin stand.
+  {
+    const lv = setMeshes[setMeshes.length - 1] as InstancedMesh
+    const sh = lv.geometry.getAttribute(I_SHAPE) as InstancedBufferAttribute
+    for (let i = 0; i < level.length; i++) { sh.setX(i, i < level.length - 2 ? sh.getX(i) * 0.25 : 0) }
+  }
+  const shoreMeshes = setStones('boulder', kit.seed + 516, 1, 'mid', shore, setMat, 'gogan', keep)
+  // Darker and greener than the set stones, each its own; damp and sheltered, living at the water, so moss takes on
+  // them rather than the pale lichen of open stone, and the sun bleaches them less.
+  for (const m of shoreMeshes) {
+    const c = m.instanceColor as InstancedBufferAttribute
+    const w = m.geometry.getAttribute(I_WEATHER) as InstancedBufferAttribute
+    for (let i = 0; i < m.count; i++) {
+      const k = 0.72 + 0.14 * unit(kit.seed, i, 31)
+      c.setXYZ(i, c.getX(i) * k * 0.95, c.getY(i) * k, c.getZ(i) * k * 0.88)
+      w.setY(i, w.getY(i) + 0.3 + 0.3 * unit(kit.seed, i, 32)); w.setW(i, -0.35 - 0.25 * unit(kit.seed, i, 33))
+    }
+  }
+  for (const m of [...setMeshes, ...shoreMeshes]) { stones.add(m) }
+  // For the mirror only: every one of them at the far level, matte, in one draw.
+  {
+    const geo = keep(stoneGeo('boulder', kit.seed + 518, 'far'))
+    geo.computeBoundingBox()
+    const bb = geo.boundingBox as Box3
+    const rx = Math.max(0.2, (bb.max.x - bb.min.x) / 2); const top = Math.max(0.05, bb.max.y)
+    const all = [...tall, ...round, ...level, ...shore]
+    const m = keep(new InstancedMesh(geo, keep(new MeshLambertMaterial({ color: '#8f8c82' })), all.length))
+    all.forEach((s, i) => {
+      m.setMatrixAt(i, m4.compose(p.set(s.x, s.y, s.z), q.setFromEuler(new Euler(s.tipX ?? 0, s.yaw, s.tipZ ?? 0, 'YXZ')), sc.set(s.r / rx, s.h / top, s.r / rx)))
+      m.setColorAt(i, col.setScalar(i >= tall.length + round.length + level.length ? 0.85 : 1))
+    })
+    m.frustumCulled = false
+    m.layers.set(REFLECT_LAYER)
+    stones.add(m)
+  }
+  cullable(...setMeshes, ...shoreMeshes)
   // Stones on the bed, fallen from the bank or set there, half in the gravel.
   const bedStones = batch(keep(boulder(1, 0.22, kit.seed + 560)), rockMat, 'ikezoko')
   for (let n = 0, tries = 0; n < 26 && tries < 400; tries++) {
@@ -672,16 +826,6 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
     n++
   }
   bedStones.build(near)
-  // For the mirror only: the same stones in the same places, coarse and matte.
-  const mirrorRockMat = keep(new MeshLambertMaterial({ color: '#a9a79c', vertexColors: true }))
-  const coarse = [...[0, 1].map(i => keep(boulder(1, 0.15, kit.seed + 510 + i))), ...[0, 1].map(i => keep(boulder(1, 0.1, kit.seed + 520 + i, 0.34))), keep(boulder(1, 0.18, kit.seed + 530))]
-  ;[...standing, shoreMesh].forEach((src, i) => {
-    const m = new InstancedMesh(coarse[i] as BufferGeometry, mirrorRockMat, src.count)
-    m.instanceMatrix = src.instanceMatrix; m.instanceColor = src.instanceColor
-    m.count = src.count; m.frustumCulled = false
-    m.layers.set(REFLECT_LAYER)
-    stones.add(m)
-  })
 
   // The beach: pebbles, from dry on the bank down into the shallows.
   const pebbleGeo = keep(lump(0, 0.25, kit.seed + 540))
@@ -700,25 +844,21 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
   pebbles.build(stones)
 
   // ------------------------------------------------------------ the bridge
+  // Two slabs of split granite, each its own (granitePlank), in one draw. A mid grey with its grain: granite in the
+  // open is not white, and the noon sun must not bleach it.
   const bridge = part('ishibashi')
-  const slabParts: Part[] = []
-  for (const sl of SLABS) {
-    // A granite slab: a box, its edges chipped and its top worn, the long way along z.
-    const b = new CylinderGeometry(0.5, 0.5, 1, 4, 1).toNonIndexed()
-    b.rotateY(Math.PI / 4)
-    const bp = b.getAttribute('position')
-    for (let i = 0; i < bp.count; i++) {
-      const x = bp.getX(i) * Math.SQRT2 * sl.w; const y = bp.getY(i) * SLAB_T; const z = bp.getZ(i) * Math.SQRT2 * sl.len
-      const n = noise3(x * 4 + sl.x, y * 4, z * 4, 77) * 0.02
-      bp.setXYZ(i, x + n, y + n * 0.5, z + n)
-    }
-    b.computeVertexNormals()
-    const uv = b.getAttribute('uv')
-    for (let i = 0; i < uv.count; i++) { uv.setXY(i, bp.getX(i) * 1.2 + bp.getY(i), bp.getZ(i) * 1.2 + bp.getY(i)) }
-    slabParts.push({ geo: b, m: at(sl.x, SLAB_TOP - SLAB_T / 2, sl.z, sl.yaw) })
-  }
-  const slabMat = out.mat({ ...tiled(stone, 1.6), color: '#b9b5aa', roughness: 0.8, normalScale: new Vector2(1.2, 1.2) }, 0.14, 'slab', { snow: true })
-  const slabMesh = mesh(merge(slabParts), slabMat, bridge)
+  const slabGeo = keep(mergePieces(SLABS.map((sl, i) => ({ geo: granitePlank(sl.len, sl.w, SLAB_T, kit.seed + 590 + i), m: new Matrix4().makeRotationY(sl.yaw).setPosition(sl.x, SLAB_TOP, sl.z) }))))
+  const slabMat = keep(stoneMaterial('granite', 'slab', GY, kit.seed + 592, '#6a6761', 0.6, 0.7))
+  stoneMats.push(slabMat)
+  const slabInst = new Inst()
+  slabInst.put(0, 0, 0, 0, 0, 0, 1, 1, 1)
+  slabInst.vary(0, 3.1, 5.7, 0, 0.8)
+  // Crossed every day: kept clean of lichen and moss by feet, less bleached than a stone left alone.
+  slabInst.weather(0, 0, -0.15, 0.1, -0.35)
+  const slabMesh = keep(instanced(slabGeo, slabMat, slabInst, { weather: true, vary: true, shape: false }))
+  keep(slabMesh.geometry)
+  slabMesh.userData.info = 'ishibashi'
+  bridge.add(slabMesh)
 
   // ------------------------------------------------------------ the snow-viewing lantern
   // Yukimi-dōrō: three legs splayed like a crane's, a small fire box, and a
@@ -779,161 +919,8 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
   fall.x = stream.position.x; fall.z = stream.position.z
 
   // ------------------------------------------------------------ planting
+  // The rest of it is westPlanting.ts's.
   const plants = part('niwa')
-  // Moss in cushions, deep under where the trees will stand and against stones.
-  const cushionMat = out.mat({ ...tiled(moss, 1.5), color: '#ffffff', roughness: 0.95, normalScale: new Vector2(1.5, 1.5) }, 0.12, 'cushion', { snow: true })
-  const cushions = batch(keep(planar(lump(3, 0.07, kit.seed + 550))), cushionMat, 'moss')
-  const cushionAt: Array<[number, number, number]> = [
-    [MAPLE.x - 0.6, MAPLE.z + 0.5, 1.1], [MAPLE.x + 0.7, MAPLE.z - 0.2, 0.8], [MAPLE.x + 0.1, MAPLE.z + 1.4, 0.7],
-    [PLUM.x + 0.3, PLUM.z + 0.4, 0.9], [PLUM.x - 0.7, PLUM.z - 0.1, 0.6],
-    [MOUND.x + 1.2, MOUND.z - 1.0, 1.0], [MOUND.x - 1.3, MOUND.z + 0.7, 1.2], [MOUND.x + 0.4, MOUND.z + 1.5, 0.9],
-    [-1.0, 18.9, 0.9], [-3.4, 18.4, 0.7], [6.0, 18.7, 0.8], [11.9, 13.4, 0.8], [-6.2, 11.2, 1.1], [-8.5, 12.0, 1.2], [-11.5, 13.6, 1.3], [-11.8, 18.2, 1.1]
-  ]
-  for (const [x, z, rad] of cushionAt) {
-    const h = (0.1 + 0.05 * rad)
-    cushions.at(x, groundY(x, z) - h * 0.45, z, rad, h, rad * rand(r, 0.75, 1), rand(r, 0, TAU), col.setHSL(rand(r, 0.2, 0.25), rand(r, 0.2, 0.3), rand(r, 0.82, 0.92)))
-  }
-  cushions.build(plants)
-
-  // Ferns at the water's edge and in the shade of the far wall.
-  const fernTex = keep(fernTexture(kit.seed + 551))
-  const fernMat = out.mat({ map: fernTex, alphaTest: 0.45, side: DoubleSide, roughness: 0.7 }, 0.12, 'fern', {
-    extra: (sh: Shader) => {
-      sh.uniforms.uTime = uTime
-      sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nuniform float uTime;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.x += sin(uTime * 1.1 + position.y * 2.0 + float(gl_InstanceID) * 1.7) * 0.02 * uv.y;')
-    }
-  })
-  const frondGeo = new PlaneGeometry(0.34, 1, 1, 6)
-  frondGeo.translate(0, 0.5, 0)
-  {
-    // Arching out from the crown and drooping toward the tip.
-    const fp = frondGeo.getAttribute('position')
-    for (let i = 0; i < fp.count; i++) { const t = fp.getY(i); fp.setZ(i, Math.sin(t * 1.4) * 0.55); fp.setY(i, Math.sin(t * Math.PI * 0.62) * 0.62) }
-    frondGeo.computeVertexNormals()
-  }
-  const fronds = batch(keep(frondGeo), fernMat, 'shida')
-  const fernAt: Array<[number, number, number]> = [
-    [10.9, 11.95, 0.9], [9.0, 10.2, 0.7], [6.95, 18.15, 1.0], [4.0, 17.85, 0.8], [7.8, 19.2, 1.1], [1.0, 17.0, 0.8], [-2.1, 18.45, 1.0], [0.6, 18.2, 0.7],
-    [-4.6, 13.95, 0.9], [-4.0, 15.6, 0.8], [9.7, 19.15, 0.9], [11.8, 18.2, 1.0], [12.3, 15.4, 0.9], [-6.8, 15.0, 0.8], [-10.5, 17.6, 1.0], [-12.6, 14.8, 1.1], [3.95, 12.05, 0.6], [-3.3, 12.9, 0.7]
-  ]
-  for (const [x, z, s] of fernAt) {
-    const n = 7 + Math.floor(r() * 3)
-    const y = groundY(x, z)
-    for (let i = 0; i < n; i++) {
-      const a = i / n * TAU + rand(r, -0.3, 0.3)
-      const sz = s * rand(r, 0.75, 1.1)
-      fronds.put(m4.compose(p.set(x, y, z), q.setFromEuler(new Euler(rand(r, -0.15, 0.1), a, 0, 'YXZ')), sc.set(sz, sz, sz)), col.setHSL(rand(r, 0.22, 0.27), rand(r, 0.4, 0.6), rand(r, 0.32, 0.45)))
-    }
-  }
-  const fernMesh = fronds.build(plants)
-
-  // Sedge along the water: fine arching blades in clumps.
-  const bladeGeo = new PlaneGeometry(0.035, 1, 1, 4)
-  bladeGeo.translate(0, 0.5, 0)
-  {
-    const bp = bladeGeo.getAttribute('position')
-    for (let i = 0; i < bp.count; i++) { const t = bp.getY(i); bp.setX(i, bp.getX(i) * (1 - t * 0.85)); bp.setZ(i, t * t * 0.45); bp.setY(i, t * 0.85) }
-    bladeGeo.computeVertexNormals()
-  }
-  const grassMat = out.mat({ roughness: 0.7, side: DoubleSide }, 0.12, 'sedge')
-  const blades = batch(keep(bladeGeo), grassMat, 'suge')
-  const sedgeAt: Array<[number, number]> = []
-  for (let i = 0; i < rim.length; i += 9) {
-    const [x, z] = rim[i] as [number, number]
-    if (beachK(x, z) > 0.2 || r() < 0.35) { continue }
-    if (SLABS.some(b => Math.hypot(b.x - x, b.z - z) < 1.6)) { continue }
-    sedgeAt.push([x, z])
-  }
-  for (const [x, z] of sedgeAt) {
-    const y = Math.max(groundY(x, z), WATER_Y - 0.02)
-    const n = 14 + Math.floor(r() * 10)
-    const s = rand(r, 0.55, 0.9)
-    for (let i = 0; i < n; i++) {
-      const a = rand(r, 0, TAU)
-      blades.put(m4.compose(p.set(x + Math.cos(a) * 0.05, y, z + Math.sin(a) * 0.05), q.setFromEuler(new Euler(rand(r, -0.1, 0.25), a, 0, 'YXZ')), sc.setScalar(s * rand(r, 0.6, 1.1))), col.setHSL(rand(r, 0.2, 0.25), rand(r, 0.35, 0.55), rand(r, 0.3, 0.45)))
-    }
-  }
-  const sedgeMesh = blades.build(plants)
-
-  // Iris in the shallows at the west end of the beach: sword leaves in fans, and in early summer, flowers.
-  const iris = part('shobu', plants)
-  const IRIS = { x: -2.95, z: 11.75 }
-  const swordGeo = new PlaneGeometry(0.07, 1, 1, 3)
-  swordGeo.translate(0, 0.5, 0)
-  {
-    const sp = swordGeo.getAttribute('position')
-    for (let i = 0; i < sp.count; i++) { const t = sp.getY(i); sp.setX(i, sp.getX(i) * (t > 0.8 ? (1 - t) * 5 : 1)); sp.setZ(i, t * t * 0.12) }
-    swordGeo.computeVertexNormals()
-  }
-  const leafBatch = batch(keep(swordGeo), grassMat, 'shobu')
-  const flowerParts: Part[] = []
-  /** One colour over a whole part, so stems and petals share one mesh. */
-  const tint = (geo: BufferGeometry, hex: string) => {
-    const c = new Color(hex); const n = geo.getAttribute('position').count
-    const a = new Float32Array(n * 3)
-    for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b }
-    geo.setAttribute('color', new Float32BufferAttribute(a, 3))
-    return geo
-  }
-  for (let f = 0; f < 6; f++) {
-    const fx = IRIS.x + rand(r, -0.55, 0.55); const fz = IRIS.z + rand(r, -0.4, 0.4)
-    const fan = rand(r, 0, Math.PI)
-    for (let i = 0; i < 6; i++) {
-      const h = rand(r, 1.4, 2.1) * (1 - Math.abs(i - 2.5) * 0.08)
-      leafBatch.at(fx, WATER_Y - 0.05, fz, 1, h, 1, fan + Math.PI / 2, col.setHSL(rand(r, 0.25, 0.3), rand(r, 0.3, 0.45), rand(r, 0.16, 0.24)), (i - 2.5) * 0.09)
-    }
-  }
-  for (let f = 0; f < 7; f++) {
-    // A flower on a stem: three broad falls hanging out and down, three small standards upright.
-    const fx = IRIS.x + rand(r, -0.6, 0.6); const fz = IRIS.z + rand(r, -0.45, 0.45); const fy = WATER_Y + rand(r, 1.6, 2.1)
-    const yaw = rand(r, 0, TAU)
-    flowerParts.push({ geo: tint(new CylinderGeometry(0.008, 0.011, fy - WATER_Y, 5), '#4f6a2e'), m: at(fx, (fy + WATER_Y) / 2, fz) })
-    for (let k = 0; k < 3; k++) {
-      const fall = new PlaneGeometry(0.11, 0.2, 1, 2)
-      fall.translate(0, 0.12, 0)
-      const pa = fall.getAttribute('position')
-      for (let i = 0; i < pa.count; i++) { const t = pa.getY(i) / 0.24; pa.setZ(i, t * t * 0.08) }
-      fall.computeVertexNormals()
-      flowerParts.push({ geo: tint(fall, '#5b3f92'), m: at(fx, fy, fz, yaw + k * TAU / 3, 1.15) })
-      const std = new PlaneGeometry(0.07, 0.14)
-      std.translate(0, 0.07, 0)
-      flowerParts.push({ geo: tint(std, '#6e52a8'), m: at(fx, fy, fz, yaw + k * TAU / 3 + Math.PI / 3, -0.25) })
-    }
-  }
-  leafBatch.build(iris)
-  const flowerMat = out.mat({ vertexColors: true, roughness: 0.6, side: DoubleSide }, 0.2, 'irisflower')
-  const irisFlowers = mesh(merge(flowerParts), flowerMat, iris, 'shobu')
-
-  // Azaleas clipped into low mounds, as in the dry garden; they flower in spring.
-  const shrubMat = out.mat({ ...tiled(hedge, 4.5), color: '#9fb08e', roughness: 0.9 }, 0.1, 'azalea', { snow: true })
-  const shrubGeo = keep(planar(lump(3, 0.09, kit.seed + 560)))
-  const SHRUBS: Array<[number, number, number]> = [[7.9, 18.55, 1.05], [4.2, 18.85, 0.8], [-6.55, 13.1, 0.95], [12.6, 12.55, 0.9], [-11.2, 15.9, 1.1], [8.6, 9.3, 0.7]]
-  const shrubs = batch(shrubGeo, shrubMat, 'azalea')
-  const bloomPos: number[] = []; const bloomCol: number[] = []
-  for (const [x, z, size] of SHRUBS) {
-    const sx = size; const sy = size * 0.62; const sz = size * 0.9
-    const y = groundY(x, z) + size * 0.2
-    shrubs.at(x, y, z, sx, sy, sz, rand(r, 0, TAU), col.setHSL(rand(r, 0.2, 0.24), rand(r, 0.12, 0.22), rand(r, 0.62, 0.72)))
-    for (let i = 0; i < 90 * size; i++) {
-      const a = rand(r, 0, TAU); const up = Math.sqrt(rand(r, 0.05, 1)); const o = Math.sqrt(1 - up * up)
-      bloomPos.push(x + Math.cos(a) * o * sx * 1.02, y + up * sy * 1.02, z + Math.sin(a) * o * sz * 1.02)
-      col.setHSL(rand(r, 0.93, 0.99), rand(r, 0.55, 0.85), rand(r, 0.6, 0.8))
-      bloomCol.push(col.r, col.g, col.b)
-    }
-  }
-  const shrubMesh = shrubs.build(plants)
-  const dot = keep(dropTexture())
-  const bloomGeo = keep(new BufferGeometry())
-  bloomGeo.setAttribute('position', new Float32BufferAttribute(bloomPos, 3))
-  bloomGeo.setAttribute('color', new Float32BufferAttribute(bloomCol, 3))
-  const bloomMat = keep(new PointsMaterial({ map: dot, size: 0.085, vertexColors: true, transparent: true, alphaTest: 0.3, depthWrite: false }))
-  const blooms = new Points(bloomGeo, bloomMat)
-  blooms.frustumCulled = false
-  blooms.userData.info = 'azalea'
-  plants.add(blooms)
-
   // Dwarf bamboo along the foot of the walls, where nobody walks.
   const sasaTex = keep(bambooLeafTexture(kit.seed + 561))
   const sasaMat = out.mat({ map: sasaTex, alphaTest: 0.4, side: DoubleSide, roughness: 0.6 }, 0.12, 'sasa')
@@ -955,29 +942,12 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
   sasa.build(plants)
 
   // ------------------------------------------------------------ fallen leaves
-  // In autumn: gathered against the stones and the foot of the bank, and a few afloat.
+  // Afloat and sunk; those on land are the garden's (westPlanting.ts).
   const leafTex = keep(leafTexture())
   const fallenMat = out.mat({ map: leafTex, alphaTest: 0.5, side: DoubleSide, roughness: 0.8 }, 0.14, 'fallen')
   const leafGeo = new PlaneGeometry(0.16, 0.16)
   leafGeo.rotateX(-Math.PI / 2)
   const leafColour = () => col.setHSL(rand(r, 0.0, 0.09), rand(r, 0.6, 0.85), rand(r, 0.32, 0.5))
-  const fallen = batch(keep(leafGeo), fallenMat, 'ochiba')
-  for (const k of ROCKS) {
-    const n = Math.floor(k.s * 18)
-    for (let i = 0; i < n; i++) {
-      const a = rand(r, 0, TAU); const d = k.s * rand(r, 0.85, 1.25)
-      const x = k.x + Math.cos(a) * d; const z = k.z + Math.sin(a) * d
-      if (pondSdf(x, z) < 0.05) { continue }
-      fallen.at(x, groundY(x, z) + 0.012 + i * 0.0006, z, 1, 1, 1, rand(r, 0, TAU), leafColour(), rand(r, -0.25, 0.25), rand(r, -0.25, 0.25))
-    }
-  }
-  for (let i = 0; i < 220; i++) {
-    const x = rand(r, -6, 13); const z = rand(r, 7.6, 19.6)
-    const s = pondSdf(x, z)
-    if (s < 0.05 || (s > 0.9 && r() < 0.8)) { continue }
-    fallen.at(x, groundY(x, z) + 0.012, z, 1, 1, 1, rand(r, 0, TAU), leafColour(), rand(r, -0.2, 0.2), rand(r, -0.2, 0.2))
-  }
-  const fallenMesh = fallen.build(plants)
   // Afloat: in autumn many, the rest of the year a few old brown ones; and in spring the pine's pollen, a yellow dust.
   // They go where the wind pushes them, ride the ripples, and gather in the lee of the bank.
   const FLOAT = 34
@@ -1112,7 +1082,7 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
   pond.add(koi.mesh, koi.food, koi.shadows, floatMesh, pollenPts)
 
   // What the water mirrors, of the garden's own: the bank, the stones that stand at it, the bridge, the lantern, and what grows at the edge.
-  water.reflect(slabMesh, lantern, shrubMesh)
+  water.reflect(slabMesh, lantern)
 
   g.traverse((o) => { o.castShadow = false; o.receiveShadow = false })
   gateGroup.traverse((o) => { o.castShadow = false; o.receiveShadow = false })
@@ -1121,9 +1091,6 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
   let windNow = 0.3
   const setSeason = (next: Season) => {
     season = next
-    blooms.visible = next === 'spring'
-    irisFlowers.visible = next === 'summer'
-    fallenMesh.visible = next === 'autumn'
     floatMesh.count = next === 'autumn' ? FLOAT : next === 'winter' ? 3 : 7
     floaters.forEach((f, i) => floatMesh.setColorAt(i, next === 'autumn' ? f.c : f.old))
     if (floatMesh.instanceColor) { floatMesh.instanceColor.needsUpdate = true }
@@ -1132,11 +1099,7 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
     water.setCold(next === 'winter')
     // The moss and the green things by season: fresh, deep, yellowing, dull.
     const tint = { spring: '#ffffff', summer: '#e4f0d8', autumn: '#f0e2b8', winter: '#c9c4a6' }[next]
-    mossMat.color.set(tint); cushionMat.color.set(tint)
-    fernMat.color.set(next === 'autumn' ? '#e8c27a' : next === 'winter' ? '#9a7a52' : '#ffffff')
-    grassMat.color.set(next === 'autumn' ? '#d8c27e' : next === 'winter' ? '#b19a6c' : '#ffffff')
-    fernMesh.visible = true; sedgeMesh.visible = true
-    iris.visible = next !== 'winter'
+    mossMat.color.set(tint)
   }
   setSeason('spring')
 
@@ -1154,7 +1117,7 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
       sunAmt = v
       water.setSun(v)
       water.setNight(lit > 0.3)
-      bloomMat.color.setScalar(lerp(0.12, 1, v))
+      for (const m of stoneMats) { m.emissiveIntensity = (m.userData.sky as number) * lerp(0.03, 1, v) }
       pollenMat.color.set('#cfc27a').multiplyScalar(lerp(0.08, 1, v))
     },
     setSeason,

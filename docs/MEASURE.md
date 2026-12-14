@@ -17,7 +17,9 @@ Options: `--hold s` (6, how long each is measured), `--settle s` (4, the
 least time each is given before), `--strict` (exit 1 if any viewpoint is over
 budget; without it the table only reports), `--capped` (keep Chrome's 60 fps
 cap), `--url <running app>` (otherwise `dist/` is served, built first if it
-is missing or with `--build`), `--port n` (4197).
+is missing or with `--build`), `--port n` (4291). The measure refuses to
+start if anything already answers on its port: it would otherwise measure
+whatever is serving there, not this build.
 
 It needs the graphics card: it refuses to go on, and says what it found,
 if Chrome is drawing in software. Run it on the desktop (`docs/A2.md`).
@@ -50,13 +52,20 @@ a table:
 | frame ms median / p99 | the time from one frame to the next (rAF to rAF): the middle, and the worst 1 % |
 | cpu ms | processor time inside the frame: the simulation and handing the drawing to the card |
 | gpu ms | the card's time for the frame, from timer queries; `-` where the browser gives none |
-| calls | draw calls in a frame, every pass counted: shadows, reflections, thumbnails |
-| triangles | triangles drawn in a frame, the same way |
+| calls | draw calls in the worst frame of the hold, every pass counted: shadows, reflections, thumbnails |
+| triangles | triangles drawn in the worst frame, the same way |
 | textures | textures on the card (three's count) |
 | tex MB | an estimate of texture memory: see `textureBytes` in `src/lib/bonsai/perf.ts` for what it counts and what it cannot see |
 | geometries | geometries on the card |
 
-Counts are the median frame's. Browsers round frame times to a tenth of a
+Counts (calls, triangles) are the **worst frame** of the hold, not the
+median: some passes are drawn only every few frames (the pond's mirror every
+second frame, shadows at the shadow interval), so neighbouring frames
+differ, and one frame or the median of them moved between runs of the same
+build (`veranda-pond` read 141, 146, 156, 160 and 162). The worst frame is
+what a frame can cost and is the same every run; the medians are kept in the
+JSON as `callsMedian` and `trianglesMedian`. The counter (`?fps`) shows the
+worst frame of its last second the same way. Browsers round frame times to a tenth of a
 millisecond, so at several hundred frames a second the median moves in steps
 of 0.1; fps, taken over the whole hold, is the finer number.
 

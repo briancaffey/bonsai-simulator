@@ -102,6 +102,13 @@ try {
   await still('lantern-low', { day: 40, hour: 9.5, weather: 'fair' }, { eye: [5.6, -1.12, 10.6], at: [5.3, -0.8, 17.5], lens: 32 })
   await still('far-side', { day: 40, hour: 16, weather: 'clear' }, { eye: [-1.2, 2.3, 19.3], at: [0.8, -1.4, 12.5], lens: 28 })
   await still('rain-close', { day: 40, hour: 14, weather: 'rain', wet: 1 }, { eye: [6.4, -0.55, 11.2], at: [7.2, -1.55, 13.8], lens: 40 })
+  // A shore stone at the waterline from a metre and a half, and the set stones by the maple from two metres.
+  await still('stone-waterline', { day: 40, hour: 10, weather: 'clear' }, { eye: [4.2, -0.8, 9.6], at: [5.4, -1.52, 10.4], lens: 35 })
+  await still('stone-waterline-2', { day: 40, hour: 10, weather: 'clear' }, { eye: [9.6, -0.75, 12.4], at: [11.4, -1.52, 13.6], lens: 35 })
+  await still('stones-maple', NOON, { eye: [8.0, 0.3, 9.0], at: [10.1, -1.2, 11.0], lens: 32 })
+  // The bridge close: the slabs from the near bank at kneeling height, and from standing on the first.
+  await still('bridge-close', NOON, { eye: [4.4, -0.6, 11.6], at: [2.9, -1.25, 13.6], lens: 35 })
+  await still('bridge-standing', { day: 40, hour: 8, weather: 'clear' }, { eye: [3.1, 2.3, 11.3], at: [2.6, -1.3, 15.4], lens: 30 })
 
   if (want('rise')) {
     // A fish called up to the surface in the middle of the big lobe, seen from the near bank.

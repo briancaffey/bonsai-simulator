@@ -10,6 +10,13 @@
 // room's reflections and a film pass would each wipe what came before; while
 // this is on the reset is ours, once a frame, and the counts cover everything
 // drawn between `begin` and `end`, shadow passes included.
+//
+// Counts (calls, triangles, points, lines) are reported as the worst frame
+// in the window, not the median: some passes are drawn only every so many
+// frames (the pond's mirror every second frame, shadows at the shadow
+// interval), so neighbouring frames differ and a median or a single frame
+// flickers between runs. The worst frame is what a frame can cost, and it is
+// the same every run. The medians are kept beside them.
 
 import {
   NearestMipmapNearestFilter, NearestMipmapLinearFilter, LinearMipmapNearestFilter, LinearMipmapLinearFilter,
@@ -38,8 +45,12 @@ export interface PerfSnapshot {
   cpuMs: { median: number, p99: number }
   /** Null where the browser gives no timer queries. */
   gpuMs: number | null
+  /** The worst frame's draw calls and triangles in the window (see the top of this file). */
   calls: number
   triangles: number
+  /** The median frame's, for comparison: it moves with passes drawn only every few frames. */
+  callsMedian: number
+  trianglesMedian: number
   points: number
   lines: number
   geometries: number
@@ -183,10 +194,12 @@ export class Perf {
       frameMs: { median: frames.median, p99: frames.p99, max: frames.max },
       cpuMs: { median: cpu.median, p99: cpu.p99 },
       gpuMs: this.ext && gpuCount > 0 ? this.stats(this.gpu, this.gpuN, gpuCount).median : null,
-      calls: this.stats(this.calls, this.n, count).median,
-      triangles: this.stats(this.tris, this.n, count).median,
-      points: this.stats(this.points, this.n, count).median,
-      lines: this.stats(this.lines, this.n, count).median,
+      calls: this.stats(this.calls, this.n, count).max,
+      triangles: this.stats(this.tris, this.n, count).max,
+      callsMedian: this.stats(this.calls, this.n, count).median,
+      trianglesMedian: this.stats(this.tris, this.n, count).median,
+      points: this.stats(this.points, this.n, count).max,
+      lines: this.stats(this.lines, this.n, count).max,
       geometries: info.memory.geometries,
       textures: info.memory.textures,
       programs: info.programs?.length ?? 0,

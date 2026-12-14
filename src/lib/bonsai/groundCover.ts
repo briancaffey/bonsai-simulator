@@ -22,7 +22,7 @@
 import {
   BufferGeometry, Float32BufferAttribute, Color, Vector3, Vector4, InstancedMesh, PlaneGeometry, MeshBasicMaterial, MeshStandardMaterial,
   CustomBlending, AddEquation, ZeroFactor, SrcColorFactor, Matrix4, Quaternion, Euler,
-  type Box3, type Material, type IUniform, type ColorRepresentation, type WebGLProgramParametersWithUniforms
+  type Box3, type Object3D, type Material, type IUniform, type ColorRepresentation, type WebGLProgramParametersWithUniforms
 } from 'three'
 import { shelf, surface, RECIPES, UNIT, type SurfaceName } from './surfaces'
 import { applyWeather, type WeatherOpts } from './variationWeather'
@@ -175,7 +175,7 @@ const MAP = /* glsl */`
   }
   // The two mosses grade into one another over a hand or two, raggedly; they are the same stuff, thicker or thinner.
   float sAB = w.x + w.y;
-  float tB = smoothstep(-0.4, 0.4, (w.y - w.x) / max(sAB, 1e-3) + (n2 - 0.5) * 0.8 + (n3 - 0.5) * 0.4);
+  float tB = smoothstep(-0.75, 0.75, (w.y - w.x) / max(sAB, 1e-3) + (n2 - 0.5) * 0.8 + (n3 - 0.5) * 0.4);
   vec3 aAB = mix(A.a * cTintA, B.a * cTintB, tB);
   float rAB = mix(A.r, B.r, tB); vec2 nAB = mix(A.n * cBump.x, B.n * cBump.y, tB);
   float aoAB = mix(A.ao, B.ao, tB); float hAB = mix(A.h, B.h, tB); float shAB = mix(cSheen.x, cSheen.y, tB);
@@ -318,13 +318,15 @@ export function coverSheet (o: {
 // ---------------------------------------------------------------- stones
 
 /** Weather looks for the gardens' stones (variationWeather). */
-export const STONE_LOOK: Record<'set' | 'step' | 'footing', WeatherOpts> = {
+export const STONE_LOOK: Record<'set' | 'step' | 'footing' | 'slab', WeatherOpts> = {
   // A garden stone in moss: damp at its foot, moss on its north and in its hollows, lichen where it is open.
   set: { dirt: 0.45, moss: 0.85, wear: 0.3, bleach: 0.25, splash: 0.25, foot: 0.45, wearTone: 0.6, mossColor: '#44591f', lichenColor: '#a8ad96', vertex: true, instance: true, vary: true, shape: 'lump' },
   // A stepping stone: its top kept clean by feet, moss only round its rim.
   step: { dirt: 0.4, moss: 0.6, wear: 0.5, bleach: 0.1, splash: 0, foot: 0.15, wearTone: 0.3, mossColor: '#4a5d24', vertex: true, instance: true, vary: true, shape: 'lump' },
   // A wall's footing: splashed from the ground, green low down on the shaded side.
-  footing: { dirt: 0.6, moss: 0.6, wear: 0.2, bleach: 0.2, splash: 0.7, foot: 0.4, wearTone: 0.5, mossColor: '#4a5a28', vertex: true, instance: true, vary: true, shape: 'lump' }
+  footing: { dirt: 0.5, moss: 0.7, wear: 0.15, bleach: 0.3, splash: 0.6, foot: 0.55, wearTone: 0.5, mossColor: '#4f6226', lichenColor: '#b4b49e', vertex: true, instance: true, vary: true, shape: null },
+  // A flat stepping slab: lichen and a little moss round its foot, its top worn pale and smooth by feet.
+  slab: { dirt: 0.3, moss: 0.4, wear: 0.65, bleach: 0.35, splash: 0.1, foot: 0.4, wearTone: 0.45, mossColor: '#55692a', lichenColor: '#bdbcaa', vertex: true, instance: true, vary: true, shape: null }
 }
 
 /**
@@ -332,7 +334,7 @@ export const STONE_LOOK: Record<'set' | 'step' | 'footing', WeatherOpts> = {
  * variation weather on it, wet in the rain (the surface's own wetting) and
  * white in snow on what faces up. Shared: one per kind and look.
  */
-export function stoneMaterial (kind: 'granite' | 'riverStone', look: keyof typeof STONE_LOOK, ground: number, seed: number, tint?: ColorRepresentation): MeshStandardMaterial {
+export function stoneMaterial (kind: 'granite' | 'riverStone', look: keyof typeof STONE_LOOK, ground: number, seed: number, tint?: ColorRepresentation, minRough = 0, contrast = 1): MeshStandardMaterial {
   const m = surface(kind, { seed, mapping: 'box', skyFill: true, wet: OUTSIDE.uWet, tint }).clone() as MeshStandardMaterial
   // The clone shares the surface's program and uniforms, and takes the weather of its own.
   const src = surface(kind, { seed, mapping: 'box', skyFill: true, wet: OUTSIDE.uWet, tint })
@@ -342,8 +344,151 @@ export function stoneMaterial (kind: 'granite' | 'riverStone', look: keyof typeo
   m.userData.sky = 0.12
   m.userData.ownWet = true
   applyWeather(m, { ...STONE_LOOK[look], ground })
+  if (minRough > 0 || contrast < 1) {
+    // Dry stone in the open is matt: never glossier than this, until the rain (precip.ts, after this) wets it.
+    // And weathered: its grain dulled toward its mean by dirt and lichen, as the shelf's fresh-cut tile is not.
+    const before = m.onBeforeCompile
+    m.onBeforeCompile = (sh, r) => {
+      before.call(m, sh, r)
+      sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', [
+        `roughnessFactor = max(roughnessFactor, ${minRough.toFixed(2)});`,
+        `{ vec3 gm = vec3(0.26, 0.255, 0.24); diffuseColor.rgb = gm + (diffuseColor.rgb - gm) * ${contrast.toFixed(2)}; }`,
+        '#include <emissivemap_fragment>'
+      ].join('\n'))
+    }
+    const k = m.customProgramCacheKey.bind(m)
+    m.customProgramCacheKey = () => k() + `|ro${minRough}|co${contrast}`
+  }
   weathered(m, { wet: 0 })
   return m
+}
+
+// ---------------------------------------------------------------- slabs and split stones
+
+/**
+ * A stepping slab, a metre-ish across in its own units (radius 1): its own
+ * outline (a few lobes and flats, as a split slab of granite has), a top
+ * almost flat with a faint dish worn by feet, an edge rounded over a hand,
+ * sides going straight down into the ground (top at 0.22, buried to -0.2).
+ * Smooth normals. About 300 triangles.
+ */
+export function slabGeo (seed: number): BufferGeometry {
+  const N = 26
+  const prof: Array<[number, number]> = [[0, 0.215], [0.35, 0.218], [0.62, 0.22], [0.8, 0.214], [0.9, 0.2], [0.96, 0.17], [0.995, 0.12], [1.0, 0.03], [0.985, -0.2]]
+  const outline: number[] = []
+  const ph = [unit(seed, 1, 1) * 6.3, unit(seed, 2, 1) * 6.3, unit(seed, 3, 1) * 6.3]
+  const flat = unit(seed, 4, 1) * 6.3
+  for (let i = 0; i < N; i++) {
+    const a = i / N * Math.PI * 2
+    let rr = 1 + 0.08 * Math.sin(2 * a + ph[0]!) + 0.06 * Math.sin(3 * a + ph[1]!) + 0.035 * Math.sin(5 * a + ph[2]!)
+    // One split flat side, as a stone broken from a larger one.
+    rr = Math.min(rr, 0.93 / Math.max(0.2, Math.cos(a - flat)))
+    outline.push(rr)
+  }
+  const mean = outline.reduce((x, y) => x + y, 0) / N
+  const pos: number[] = []; const idx: number[] = []
+  pos.push(0, prof[0]![1], 0)
+  for (let k = 1; k < prof.length; k++) {
+    const [f, y] = prof[k]!
+    for (let i = 0; i < N; i++) {
+      const a = i / N * Math.PI * 2; const rr = outline[i]! / mean * f
+      // A faint dish worn into the top by feet, and a little unevenness.
+      const dish = k < 4 ? -0.012 * (1 - f) + 0.006 * Math.sin(a * 3 + ph[0]!) * f : 0
+      pos.push(Math.cos(a) * rr, y + dish, Math.sin(a) * rr)
+    }
+  }
+  for (let i = 0; i < N; i++) { idx.push(0, 1 + (i + 1) % N, 1 + i) }
+  for (let k = 0; k < prof.length - 2; k++) {
+    const a0 = 1 + k * N; const b0 = a0 + N
+    for (let i = 0; i < N; i++) {
+      const i1 = (i + 1) % N
+      idx.push(a0 + i, a0 + i1, b0 + i, a0 + i1, b0 + i1, b0 + i)
+    }
+  }
+  const g = new BufferGeometry()
+  g.setAttribute('position', new Float32BufferAttribute(pos, 3))
+  g.setIndex(idx)
+  // Made at radius 1, kept at radius 0.5 (20 cm): near its real size, so the stone's grain (mapped in its own frame) is at its own scale.
+  g.scale(0.5, 0.5, 0.5)
+  g.computeVertexNormals()
+  g.computeBoundingSphere()
+  return g
+}
+
+/** Stepping slabs at these places, `variants` outlines among them, each turned and stretched its own way. One draw per outline. */
+export function setSlabs (seed: number, variants: number, list: StoneAt[], mat: Material, info: string, keep: <T extends { dispose(): void }>(x: T) => T): InstancedMesh[] {
+  const n = Math.min(variants, Math.max(1, list.length))
+  const geos = Array.from({ length: n }, (_, v) => keep(slabGeo(seed + v * 17)))
+  const runs = geos.map(() => new Inst())
+  const base = new Color('#ffffff'); const c = new Color()
+  list.forEach((s, i) => {
+    const run = runs[i % n] as Inst
+    const stretch = 0.82 + 0.3 * unit(seed, i, 3)
+    // Its top `h` above its ground line, its edge `r` out.
+    const k = run.put(s.x, s.y, s.z, varyN(seed, i, 0.025, 1), s.yaw, varyN(seed, i, 0.025, 2), s.r / 0.5, s.h / 0.11, s.r / 0.5 * stretch)
+    run.color(k, tintFactor(c, base, seed, i, { l: 0.06, c: 0.2, h: 0.04 }))
+    run.vary(k, unit(seed, i, 4) * 9, unit(seed, i, 5) * 9, varyN(seed, i, 0.06, 6), 0.6 + 0.4 * unit(seed, i, 7))
+    run.weather(k, varyN(seed, i, 0.1, 8), varyN(seed, i, 0.15, 9), 0.2 + 0.2 * unit(seed, i, 10), 0)
+  })
+  return geos.map((g, v) => {
+    const im = keep(instanced(g, mat, runs[v] as Inst, { weather: true, vary: true, shape: false }))
+    keep(im.geometry)
+    im.frustumCulled = false
+    im.userData.info = info
+    return im
+  })
+}
+
+/**
+ * A split-faced block for a wall's footing, in its own units: 2 long (z), 2
+ * high, 2 deep (x), its face toward +x broken into planes as a split stone
+ * is, its arrises knocked off. Flat-shaded, about 40 triangles.
+ */
+/** A footing block's half-size as made: scale instances by the half-size wanted over this. */
+export const BLOCK = { x: 0.18, y: 0.15, z: 0.25 }
+
+export function blockGeo (seed: number): BufferGeometry {
+  // A box of 3 × 2 × 1 cells; the outer face's inner points pushed out and about, every corner drawn in.
+  const xs = [-1, 1]; const ys = [-1, -0.35, 0.3, 1]; const zs = [-1, -0.45, 0.1, 0.55, 1]
+  const P = (x: number, y: number, z: number, i: number) => {
+    const edgeY = Math.abs(y) === 1; const edgeZ = Math.abs(z) === 1
+    let px = x; let py = y; let pz = z
+    if (x > 0) {
+      // The split face: bulged where it is inside, drawn back at its edges.
+      px = (edgeY || edgeZ) ? 0.84 + 0.08 * unit(seed, i, 1) : 1.0 + 0.22 * unit(seed, i, 2)
+      py += edgeY ? 0 : varyN(seed, i, 0.12, 3); pz += edgeZ ? 0 : varyN(seed, i, 0.15, 4)
+    }
+    if (edgeY && edgeZ) { py *= 0.94; pz *= 0.96 }
+    return [px, py, pz]
+  }
+  const pos: number[] = []
+  const quad = (a: number[], b: number[], c: number[], d: number[]) => { pos.push(...a, ...b, ...c, ...a, ...c, ...d) }
+  let n = 0
+  const grid: number[][][] = []
+  for (let j = 0; j < ys.length; j++) { grid[j] = []; for (let k = 0; k < zs.length; k++) { grid[j]![k] = P(1, ys[j]!, zs[k]!, n++) } }
+  // The face.
+  for (let j = 0; j < ys.length - 1; j++) {
+    for (let k = 0; k < zs.length - 1; k++) { quad(grid[j]![k]!, grid[j + 1]![k]!, grid[j + 1]![k + 1]!, grid[j]![k + 1]!) }
+  }
+  const back = (y: number, z: number) => P(-1, y, z, n++)
+  const b00 = back(-1, -1); const b01 = back(-1, 1); const b10 = back(1, -1); const b11 = back(1, 1)
+  const J = ys.length - 1; const K = zs.length - 1
+  // Top, bottom, the ends, and the back.
+  quad(grid[J]![0]!, b10, b11, grid[J]![K]!)
+  quad(grid[0]![K]!, b01, b00, grid[0]![0]!)
+  for (let j = 0; j < J; j++) {
+    quad(grid[j]![0]!, j === 0 ? b00 : grid[j]![0]!.map((v, q) => q === 0 ? -1 : v), j + 1 === J ? b10 : grid[j + 1]![0]!.map((v, q) => q === 0 ? -1 : v), grid[j + 1]![0]!)
+    quad(grid[j + 1]![K]!, j + 1 === J ? b11 : grid[j + 1]![K]!.map((v, q) => q === 0 ? -1 : v), j === 0 ? b01 : grid[j]![K]!.map((v, q) => q === 0 ? -1 : v), grid[j]![K]!)
+  }
+  quad(b00, b01, b11, b10)
+  void xs
+  const g = new BufferGeometry()
+  g.setAttribute('position', new Float32BufferAttribute(pos, 3))
+  // Kept near a real stone's size (36 cm deep, 30 high, 50 long, in units), so its grain is at its own scale.
+  g.scale(BLOCK.x, BLOCK.y, BLOCK.z)
+  g.computeVertexNormals()
+  g.computeBoundingSphere()
+  return g
 }
 
 /** A stone to set: where its ground line is, its radius there, how high it stands above it, its turn and tip. */
@@ -382,6 +527,26 @@ export function setStones (kind: StoneKind, seed: number, variants: number, lod:
     out.push(im)
   })
   return out
+}
+
+/**
+ * Settle a thing's own shadow, so the light's pass (light.ts castIn) leaves
+ * it as it is: it takes shadow, and casts only if told to (stones, shrubs;
+ * never moss, gravel, litter or small plants, which would only speckle).
+ */
+export function ownShadow (o: Object3D, cast: boolean, receive = true) {
+  o.userData.ownShadow = true
+  o.castShadow = cast
+  o.receiveShadow = receive
+}
+
+/** Let the renderer skip what is out of view (and out of the shadow camera's): bounds over every instance. */
+export function cullable (...list: Object3D[]) {
+  for (const o of list) {
+    const im = o as InstancedMesh
+    if (im.isInstancedMesh) { im.computeBoundingSphere() } else { (o as unknown as { geometry?: BufferGeometry }).geometry?.computeBoundingSphere() }
+    o.frustumCulled = true
+  }
 }
 
 // ---------------------------------------------------------------- contact shade

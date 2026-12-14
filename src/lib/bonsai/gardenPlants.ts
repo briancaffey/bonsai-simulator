@@ -228,6 +228,31 @@ function leafMassTexture (seed: number): CanvasTexture {
   return tex(c, { repeat: true, aniso: 8 })
 }
 
+/**
+ * A grass or iris blade's face, along its length (v) and across (u): fine
+ * parallel veins, the midrib paler down the middle, a faint bloom toward the
+ * edges. Drawn pale; the blade's colours tint it.
+ */
+function bladeTexture (seed: number): CanvasTexture {
+  const W = 64; const H = 256
+  const { c, ctx } = canvas(W, H)
+  const r = makeRng(seed)
+  const g = ctx.createLinearGradient(0, 0, W, 0)
+  g.addColorStop(0, 'rgb(196,200,186)'); g.addColorStop(0.42, 'rgb(222,226,210)'); g.addColorStop(0.5, 'rgb(246,248,234)'); g.addColorStop(0.58, 'rgb(222,226,210)'); g.addColorStop(1, 'rgb(196,200,186)')
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H)
+  for (let x = 2; x < W; x += rand(r, 2.5, 4)) {
+    if (Math.abs(x - W / 2) < 3) { continue }
+    ctx.strokeStyle = `rgba(90,100,80,${rand(r, 0.12, 0.25).toFixed(2)})`; ctx.lineWidth = 0.8
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x + rand(r, -0.5, 0.5), H); ctx.stroke()
+  }
+  // Here and there a mark: a scratch, a spot of age.
+  for (let i = 0; i < 18; i++) {
+    ctx.fillStyle = `rgba(120,110,80,${rand(r, 0.1, 0.25).toFixed(2)})`
+    ctx.beginPath(); ctx.ellipse(rand(r, 4, W - 4), rand(r, 0, H), rand(r, 1, 2.5), rand(r, 2, 8), 0, 0, TAU); ctx.fill()
+  }
+  return tex(c, { repeat: false, aniso: 8 })
+}
+
 /** A fern frond: the stalk up the middle, pinnae in pairs, each a row of lobes, longest a third of the way up. */
 function frondTexture (seed: number): CanvasTexture {
   const W = 128; const H = 512
@@ -264,7 +289,7 @@ function frondTexture (seed: number): CanvasTexture {
 // ---------------------------------------------------------------- shaders
 
 const SWAY = /* glsl */`
-uniform float uTime; uniform float uBreeze;
+uniform float uTime; uniform float uBreeze; uniform float uBloom;
 #ifdef PLANT_CARD
 attribute vec2 iCard;
 #endif
@@ -284,6 +309,8 @@ const SWAY_VERTEX = (amount: string) => /* glsl */`
   #ifdef PLANT_CARD
     // Not in this season: folded away to nothing.
     if (mod(floor(iCard.y / uSeasonBit), 2.0) < 0.5) { transformed = vec3(0.0); }
+    // Flowers only while they are out.
+    if (abs(iCard.x - 1.0) < 0.5 && uBloom < 0.5) { transformed = vec3(0.0); }
   #endif
 }
 `
@@ -293,16 +320,18 @@ const SWAY_VERTEX = (amount: string) => /* glsl */`
  * it has one, swaying, lit by the sky as the gardens' things are, wet in
  * rain and white in snow on what faces up.
  */
-function plantMaterial (keep: Keep, wind: PlantWind, o: { map?: CanvasTexture, roughness?: number, sway: string, card?: boolean, sky?: number, key: string, opaque?: boolean }): MeshStandardMaterial & { uSeasonBit: IUniform<number> } {
+function plantMaterial (keep: Keep, wind: PlantWind, o: { map?: CanvasTexture, roughness?: number, sway: string, card?: boolean, sky?: number, key: string, opaque?: boolean }): MeshStandardMaterial & { uSeasonBit: IUniform<number>, uBloom: IUniform<number> } {
   const m = keep(new MeshStandardMaterial({
     map: o.map ?? null, alphaTest: o.map && !o.opaque ? 0.5 : 0, side: DoubleSide, roughness: o.roughness ?? 0.75, vertexColors: true, emissive: new Color('#ffffff')
-  })) as MeshStandardMaterial & { uSeasonBit: IUniform<number> }
+  })) as MeshStandardMaterial & { uSeasonBit: IUniform<number>, uBloom: IUniform<number> }
   m.userData.sky = o.sky ?? 0.12
   const uSeasonBit = { value: 1 }
+  const uBloom = { value: 1 }
+  m.uBloom = uBloom
   m.uSeasonBit = uSeasonBit
   if (o.card) { m.defines = { ...m.defines, PLANT_CARD: '' } }
   m.onBeforeCompile = (s: Shader) => {
-    s.uniforms.uTime = wind.uTime; s.uniforms.uBreeze = wind.uBreeze; s.uniforms.uSeasonBit = uSeasonBit
+    s.uniforms.uTime = wind.uTime; s.uniforms.uBreeze = wind.uBreeze; s.uniforms.uSeasonBit = uSeasonBit; s.uniforms.uBloom = uBloom
     s.vertexShader = s.vertexShader
       .replace('#include <common>', '#include <common>\n' + SWAY + 'uniform float uSeasonBit;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + SWAY_VERTEX(o.sway))
@@ -416,7 +445,7 @@ function irisShape (seed: number): BufferGeometry {
       const c = new Color().setHSL(rand(r, 0.24, 0.3), rand(r, 0.3, 0.45), rand(r, 0.2, 0.28))
       // The fan is flat: its leaves lean out within its plane.
       const a = fa + (k < 0 ? Math.PI : 0)
-      blade(sh, fx, 0, fz, a, Math.abs(k) * 0.45 + 0.04, Math.abs(k) * 0.8 + rand(r, 0, 0.25), len, t => 0.034 * (t > 0.82 ? (1 - t) / 0.18 : 1) * (0.7 + 0.3 * (1 - t)), 0.3, 4, c, c.clone().offsetHSL(0, -0.05, 0.05), Math.PI / 2)
+      blade(sh, fx, 0, fz, a, Math.abs(k) * 0.45 + 0.04, Math.abs(k) * 0.8 + rand(r, 0, 0.25), len, t => 0.034 * (t > 0.82 ? (1 - t) / 0.18 : 1) * (0.7 + 0.3 * (1 - t)), 0.6, 5, c, c.clone().offsetHSL(0, -0.05, 0.05), Math.PI / 2)
     }
     // Last year's leaves, brown and broken over at the foot.
     for (let i = 0; i < 2; i++) {
@@ -523,7 +552,8 @@ export interface CardAt { x: number, y: number, z: number, s: number, yaw: numbe
 
 export interface Planting {
   meshes: InstancedMesh[]
-  setSeason (s: Season): void
+  /** The season, and the day of the year (0 to 119) if known: flowers are out only for their weeks. */
+  setSeason (s: Season, day?: number): void
 }
 
 const _m = new Matrix4(); const _q = new Quaternion(); const _e = new Euler(); const _p = new Vector3(); const _s = new Vector3(); const _c = new Color()
@@ -553,7 +583,7 @@ export function buildPlanting (keep: Keep, wind: PlantWind, seed: number, o: {
   const atlas = keep(atlasTexture(seed + 1))
   const cardMat = plantMaterial(keep, wind, { map: atlas, roughness: 0.75, sway: '0.06', card: true, key: 'card' })
   const bodyMat = plantMaterial(keep, wind, { map: keep(leafMassTexture(seed + 8)), opaque: true, roughness: 0.85, sway: '0.0', key: 'body' })
-  const bladeMat = plantMaterial(keep, wind, { roughness: 0.6, sway: '0.05', key: 'blade' })
+  const bladeMat = plantMaterial(keep, wind, { map: keep(bladeTexture(seed + 11)), opaque: true, roughness: 0.6, sway: '0.05', key: 'blade' })
   const fernMat = plantMaterial(keep, wind, { map: keep(frondTexture(seed + 2)), roughness: 0.7, sway: '0.07', key: 'fern' })
   const flowerMat = plantMaterial(keep, wind, { roughness: 0.5, sway: '0.02', sky: 0.2, key: 'flower' })
   const meshes: InstancedMesh[] = []
@@ -569,7 +599,7 @@ export function buildPlanting (keep: Keep, wind: PlantWind, seed: number, o: {
       m.compose(_p.set(s.x, s.y, s.z), _q.setFromEuler(_e.set(0, s.yaw, 0)), _s.set(s.size, sy, sz))
       body.setMatrixAt(i, m)
       body.setColorAt(i, _c.setRGB(rand(r, 0.85, 1), rand(r, 0.9, 1.05), rand(r, 0.85, 1)))
-      const hue = rand(r, 0.25, 0.3)
+      const hue = rand(r, 0.2, 0.235)
       const count = Math.round(340 * s.size * s.size + 60)
       for (let k = 0; k < count; k++) {
         const u = r(); const v = Math.pow(r(), 0.8) * 0.92
@@ -585,13 +615,13 @@ export function buildPlanting (keep: Keep, wind: PlantWind, seed: number, o: {
         const out = rand(r, 0.01, 0.07)
         cards.push({
           x: p.x + nm.x * out, y: p.y + nm.y * out, z: p.z + nm.z * out, s: rand(r, 0.11, 0.17), yaw: yaw + rand(r, -0.6, 0.6), tilt: tilt + rand(r, -0.7, 0.7),
-          cell: CELL.leaves, seasons: 15, color: new Color().setHSL(hue + rand(r, -0.02, 0.02), rand(r, 0.35, 0.55), rand(r, 0.2, 0.3) * shade)
+          cell: CELL.leaves, seasons: 15, color: new Color().setHSL(hue + rand(r, -0.015, 0.015), rand(r, 0.45, 0.6), rand(r, 0.2, 0.28) * shade)
         })
         // Flowers in spring, over the top and the shoulders.
         if (v < 0.6 && r() < 0.45) {
           cards.push({
             x: p.x + nm.x * 0.035, y: p.y + nm.y * 0.035, z: p.z + nm.z * 0.035, s: rand(r, 0.16, 0.24), yaw: yaw + rand(r, -0.3, 0.3), tilt: tilt + rand(r, -0.2, 0.2),
-            cell: CELL.flowers, seasons: SEASON_BIT.spring, color: s.flower.clone().multiplyScalar(rand(r, 0.88, 1.05))
+            cell: CELL.flowers, seasons: SEASON_BIT.spring | SEASON_BIT.summer, color: s.flower.clone().multiplyScalar(rand(r, 0.88, 1.05))
           })
         }
       }
@@ -638,13 +668,16 @@ export function buildPlanting (keep: Keep, wind: PlantWind, seed: number, o: {
   }
   return {
     meshes,
-    setSeason (s: Season) {
+    setSeason (s: Season, day?: number) {
       const [b, g, f] = tints[s]
+      // Satsuki azaleas flower late in spring into the first days of summer; iris at the start of summer.
+      const d = day === undefined ? -1 : ((day % 120) + 120) % 120
+      cardMat.uBloom.value = (d < 0 ? s === 'spring' : d >= 14 && d < 36) ? 1 : 0
       bodyMat.color.set(b); bladeMat.color.set(g); fernMat.color.set(f)
       // Azalea leaves bronze in winter; cards of the season show.
       cardMat.color.set(s === 'winter' ? '#e8c8b0' : '#ffffff')
       for (const m of [cardMat, bodyMat, bladeMat, fernMat, flowerMat]) { m.uSeasonBit.value = SEASON_BIT[s] }
-      if (flowers) { flowers.visible = s === 'summer' }
+      if (flowers) { flowers.visible = d < 0 ? s === 'summer' : d >= 32 && d < 50 }
     }
   }
 }

@@ -35,7 +35,7 @@
 
 import { Group, Mesh, Object3D, InstancedMesh, Matrix4, Vector3, Quaternion, Color, MeshStandardMaterial, type Points } from 'three'
 import { makeRng, rand, lerp, smooth, noise3 } from './rng'
-import { coverMaterial, coverSheet, setStones, contactShade, stoneMaterial, type StoneAt } from './groundCover'
+import { coverMaterial, coverSheet, setSlabs, contactShade, stoneMaterial, ownShadow, cullable, type StoneAt } from './groundCover'
 import { buildPlanting, plantLit, CELL, SEASON_BIT, type PlantWind, type ShrubAt, type ClumpAt, type CardAt } from './gardenPlants'
 import { poissonDisc } from './variation'
 import type { Season } from './species'
@@ -49,9 +49,7 @@ const TAU = Math.PI * 2
 export interface WestPlanting {
   group: Group
   lit: MeshStandardMaterial[]
-  setSeason (s: Season): void
-  /** For a few frames after mounting: whatever the light made casters of, put back as it should be. */
-  settle (): void
+  setSeason (s: Season, day?: number): void
 }
 
 interface Stone { x: number, z: number, r: number, top: number }
@@ -94,7 +92,7 @@ function retire (niwa: Object3D, waterY: number) {
   for (const o of gone) { o.parent?.remove(o) }
 }
 
-export function mountWest (P: typeof PondModule, benches: typeof Benches, potting: typeof Potting, niwa: Object3D, keep: Keep, wind: PlantWind, seed: number, wallX0: number, wallX1: number, wallZ1: number): WestPlanting {
+export function mountWest (P: typeof PondModule, benches: typeof Benches, potting: typeof Potting, reflect: number, niwa: Object3D, keep: Keep, wind: PlantWind, seed: number, wallX0: number, wallX1: number, wallZ1: number): WestPlanting {
   const r = makeRng(seed)
   const group = new Group()
   group.userData.info = 'niwa'
@@ -178,7 +176,7 @@ export function mountWest (P: typeof PondModule, benches: typeof Benches, pottin
   // ------------------------------------------------------------ the ground
   const mat = keep(coverMaterial({
     layers: ['mossCushion', 'mossCarpet', 'packedEarth', 'gravel'], seed: seed + 3,
-    tint: ['#c4d0a4', '#ccd0a0', '#a49a8a', '#b8b2a6'], bump: [1.5, 1.2, 1.0, 1.2], sheen: [0.5, 0.4, 0, 0], scale: [1, 1, 1, 0.9], sky: 0.14, contrast: [0.45, 0.55, 0.8, 1]
+    tint: ['#dce4ac', '#e4e4a8', '#a89c88', '#bcb6aa'], bump: [1.5, 1.2, 1.0, 1.2], sheen: [0.5, 0.4, 0, 0], scale: [1, 1, 1, 0.9], sky: 0.2, contrast: [0.35, 0.5, 0.8, 1]
   }))
   // Laid over pond.ts's own ground, a few millimetres up: drawn as nearer still, so that sheet never shows through.
   mat.polygonOffset = true; mat.polygonOffsetFactor = -1; mat.polygonOffsetUnits = -4
@@ -196,18 +194,19 @@ export function mountWest (P: typeof PondModule, benches: typeof Benches, pottin
       // Thin and bare where it is dry and open, the earth showing through the carpet.
       const dry = (1 - sh) * (1 - damp) * smooth(0.2, 0.55, n)
       const earth = Math.min(1, Math.max(wr * 0.95, trunk(x, z) * 0.85, nearPotting(x, z), dry * 0.55, s < 0.12 ? 0.8 : 0)) * (1 - gravel)
-      const k = Math.min(1, Math.max(0, 0.1 + 0.8 * sh + 0.55 * damp + 0.6 * collar(x, z) + 0.6 * n))
+      const k = Math.min(1, Math.max(0, 0.05 + 0.45 * sh + 0.3 * damp + 0.45 * collar(x, z) + 0.5 * n))
       const moss = (1 - gravel) * (1 - earth)
       c[0] = moss * k; c[1] = moss * (1 - k); c[2] = earth; c[3] = gravel
     },
     tint: (x, z, out) => {
       const s = P.pondSdf(x, z)
       let ao = 1
-      for (const st of stones) { if (st.r > 0.16) { ao = Math.min(ao, lerp(0.58, 1, smooth(st.r * 0.85, st.r * 1.45, Math.hypot(x - st.x, z - st.z)))) } }
+      for (const st of stones) { if (st.r > 0.16) { ao = Math.min(ao, lerp(0.78, 1, smooth(st.r * 0.85, st.r * 1.45, Math.hypot(x - st.x, z - st.z)))) } }
       const sh = shade(x, z)
       // Damp ground by the water is darker; open moss in the sun yellower; shade deeper.
-      const wet = lerp(0.72, 1, smooth(-0.1, 0.9, s))
-      out.setRGB(ao * wet * lerp(1.06, 0.9, sh), ao * wet * lerp(1.04, 0.97, sh), ao * wet * lerp(0.86, 0.92, sh))
+      // Gentle shifts only: damp deepens it a little, open sun yellows it a little.
+      const wet = lerp(0.9, 1, smooth(-0.1, 0.9, s))
+      out.setRGB(ao * wet * lerp(1.04, 0.96, sh), ao * wet * lerp(1.02, 0.99, sh), ao * wet * lerp(0.9, 0.95, sh))
     }
   }))
   const sheet = new Mesh(geo, mat)
@@ -216,9 +215,12 @@ export function mountWest (P: typeof PondModule, benches: typeof Benches, pottin
   sheet.receiveShadow = true
 
   // ------------------------------------------------------------ the stepping stones
-  const stepMat = keep(stoneMaterial('riverStone', 'step', GY, seed + 8, '#d8d2c6'))
-  const stepList: StoneAt[] = path.map((p, i) => ({ x: p.x, y: height(p.x, p.z) - 0.012, z: p.z, r: p.r, h: rand(r, 0.075, 0.115), yaw: rand(r, 0, TAU) + i * 0.7 }))
-  const stepMeshes = setStones('step', seed + 9, 3, 'mid', stepList, stepMat, 'tobiishi', keep)
+  // Flat slabs of granite, their tops 3 to 6 cm above the moss, worn pale; each outline its own.
+  const stepMat = keep(stoneMaterial('granite', 'slab', GY, seed + 8, '#b2b0a8', 0.6, 0.55))
+  // 40 to 45 cm across: a little more than the plan's footing disc, never closer to the next than a hand.
+  const across = (p: typeof path[number]) => Math.min(p.r * 1.2, 0.46 * Math.min(...path.filter(q => q !== p).map(q => Math.hypot(q.x - p.x, q.z - p.z))))
+  const stepList: StoneAt[] = path.map((p, i) => ({ x: p.x, y: height(p.x, p.z) - 0.01, z: p.z, r: across(p), h: rand(r, 0.085, 0.13), yaw: rand(r, 0, TAU) + i * 0.7 }))
+  const stepMeshes = setSlabs(seed + 9, 2, stepList, stepMat, 'tobiishi', keep)
   for (const m of stepMeshes) { m.receiveShadow = true; group.add(m) }
 
   // ------------------------------------------------------------ the plants
@@ -350,19 +352,28 @@ export function mountWest (P: typeof PondModule, benches: typeof Benches, pottin
     [P.LANTERN_W.x, height(P.LANTERN_W.x, P.LANTERN_W.z), P.LANTERN_W.z, 0.95],
     ...ferns.map(f => [f.x, f.y, f.z, f.s * 0.5] as [number, number, number, number])
   ]
-  group.add(contactShade(shadeAt, keep, 0.5))
+  const shadeMesh = contactShade(shadeAt, keep, 0.5)
+  group.add(shadeMesh)
+
+  // Shadows settled here (the light's pass leaves them): stepping stones and azaleas cast, the rest only takes.
+  ownShadow(sheet, false); ownShadow(shadeMesh, false, false)
+  for (const m of stepMeshes) { ownShadow(m, true) }
+  for (const m of planting.meshes) { ownShadow(m, m.userData.info === 'azalea') }
+  // In the pond's mirror: the coarse things by the water, the azaleas and the iris; nothing small.
+  for (const m of planting.meshes) { if (m.userData.info === 'azalea' || m.userData.info === 'shobu') { m.layers.enable(reflect) } }
+  // Positions are final (the group sits at the garden's origin, in the west wall's frame): bounds for culling.
+  group.updateMatrixWorld(true)
+  cullable(sheet, ...stepMeshes, ...planting.meshes, shadeMesh)
 
   const lit = [mat, stepMat, ...plantLit(planting)]
   for (const m of lit) { m.userData.ownWet = true }
   const tint: Record<Season, string> = { spring: '#ffffff', summer: '#eef4e4', autumn: '#f4ead0', winter: '#dcd6c2' }
-  const casting = [sheet, ...stepMeshes, ...planting.meshes]
   return {
     group,
     lit,
-    setSeason (s: Season) {
+    setSeason (s: Season, day?: number) {
       mat.color.set(tint[s])
-      planting.setSeason(s)
-    },
-    settle () { for (const m of casting) { m.castShadow = false; m.receiveShadow = true } }
+      planting.setSeason(s, day)
+    }
   }
 }

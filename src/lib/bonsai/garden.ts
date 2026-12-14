@@ -16,18 +16,18 @@ import { weathered, addRainWater, OUTSIDE } from './precip'
 import { surface } from './surfaces'
 import { TileField, ShadowShell, layCoping, tileMaterial, woodMaterial, roofEye, type CopingEnd } from './roofs'
 import { skyTexture, mossSurface, stoneSurface, bambooSurface, bambooLeafTexture, dropTexture, type Surface } from './textures'
-import { coverMaterial, coverSheet, setStones, contactShade, stoneMaterial, type StoneAt } from './groundCover'
+import { coverMaterial, coverSheet, setStones, setSlabs, blockGeo, BLOCK, contactShade, stoneMaterial, ownShadow, cullable, type StoneAt } from './groundCover'
 import { buildPlanting, plantLit, CELL, SEASON_BIT, type ShrubAt, type ClumpAt, type CardAt } from './gardenPlants'
 import { mountWest, type WestPlanting } from './westPlanting'
-import { stoneFamily } from './variationStones'
-import { Inst, instanced, stoneCourses } from './variationRuns'
+import { Inst, instanced } from './variationRuns'
 
 export interface Garden {
   group: Group
   /** The plot wall round the west garden: it belongs to the west, and is shown with it. */
   westWall: Group
   setSun (v: number): void
-  setSeason (season: Season): void
+  /** The season, and the day of the year (0 to 119) when known: the flowers keep their weeks. */
+  setSeason (season: Season, day?: number): void
   /** Rain falling, 0..1: the petals and leaves in the air stop, and so do the fireflies. */
   setRain (rain: number): void
   /** Advance what moves. Returns true on the frame the deer scarer knocks. */
@@ -258,19 +258,6 @@ function culm (radial: number, joints: boolean): BufferGeometry {
   return geo
 }
 
-/** Add `src`'s instances to `dst`, each moved by `M` (a run built in its own frame, set in the garden's). */
-function appendInst (dst: Inst, src: Inst, M: Matrix4) {
-  const m = new Matrix4()
-  for (let i = 0; i < src.count; i++) {
-    dst.putMatrix(src.matrix(i, m).premultiply(M))
-    const k = dst.count - 1
-    dst.c.splice(k * 3, 3, ...src.c.slice(i * 3, i * 3 + 3))
-    dst.w.splice(k * 4, 4, ...src.w.slice(i * 4, i * 4 + 4))
-    dst.v.splice(k * 4, 4, ...src.v.slice(i * 4, i * 4 + 4))
-    dst.s.splice(k * 4, 4, ...src.s.slice(i * 4, i * 4 + 4))
-  }
-}
-
 export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
   const g = new Group()
   const DX = edge - E
@@ -387,8 +374,8 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
   bed.receiveShadow = true
 
   // The stones, from the shelf: river stone for the set stones, granite for the stepping stones and the kerb.
-  const setMat = keep(stoneMaterial('riverStone', 'set', GY, seed + 15, '#c4c2ba'))
-  const stepMat = keep(stoneMaterial('riverStone', 'step', GY, seed + 16, '#d8d2c6'))
+  const setMat = keep(stoneMaterial('riverStone', 'set', GY, seed + 15, '#d2d0c8', 0.62))
+  const stepMat = keep(stoneMaterial('granite', 'slab', GY, seed + 16, '#b2b0a8', 0.6, 0.55))
   for (const m of [setMat, stepMat]) { lit.push(m) }
   const stonesGroup = group('rock')
   const at = (x: number, z: number) => dryGround(x, z) - 0.015
@@ -401,14 +388,15 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
     { x: SCARER.x - 0.34, y: at(SCARER.x - 0.34, SCARER.z), z: SCARER.z, r: 0.2, h: 0.18, yaw: 0.4 }
   )
   for (const kind of ['standing', 'boulder'] as const) {
-    for (const m of setStones(kind, seed + (kind === 'standing' ? 40 : 50), 3, 'mid', sets[kind], setMat, 'rock', keep)) { stonesGroup.add(m) }
+    for (const m of setStones(kind, seed + (kind === 'standing' ? 40 : 50), 2, 'near', sets[kind], setMat, 'rock', keep)) { stonesGroup.add(m) }
   }
   const steps = group('tobiishi')
-  const stepList: StoneAt[] = STEPS.map(([x, z, s], i) => ({ x, y: at(x, z) + rand(r, 0.07, 0.11), z, r: s, h: 0.09, yaw: rand(r, 0, TAU) + i }))
-  stepList.push({ x: BASIN.x + 0.78, y: at(BASIN.x + 0.78, BASIN.z - 0.1) + 0.06, z: BASIN.z - 0.1, r: 0.36, h: 0.1, yaw: 0.8 })
+  // Flat slabs, their tops 3 to 6 cm above the sand.
+  const stepList: StoneAt[] = STEPS.map(([x, z, s], i) => ({ x, y: dryGround(x, z) - 0.01, z, r: s, h: rand(r, 0.085, 0.13), yaw: rand(r, 0, TAU) + i }))
+  stepList.push({ x: BASIN.x + 0.78, y: dryGround(BASIN.x + 0.78, BASIN.z - 0.1) - 0.01, z: BASIN.z - 0.1, r: 0.36, h: 0.12, yaw: 0.8 })
   // The shoe stone: broad, standing a hand proud, under the veranda's edge.
-  stepList.push({ x: SHOE.x, y: GY + 0.03, z: SHOE.z, r: 0.62, h: 0.3, yaw: 1.57 })
-  for (const m of setStones('step', seed + 60, 3, 'mid', stepList, stepMat, 'tobiishi', keep)) { steps.add(m) }
+  stepList.push({ x: SHOE.x, y: GY, z: SHOE.z, r: 0.62, h: 0.3, yaw: 1.57 })
+  for (const m of setSlabs(seed + 60, 2, stepList, stepMat, 'tobiishi', keep)) { steps.add(m) }
   // The kerb along the drip line: rounded river stones in a row, almost touching.
   const kerbList: StoneAt[] = []
   for (let z = -7.4; z < 7.4;) {
@@ -416,7 +404,8 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
     if (Math.abs(z + len / 2 - SHOE.z) > 0.75) { kerbList.push({ x: E - 0.5 + rand(r, -0.02, 0.02), y: GY + 0.01, z: z + len / 2, r: len / 2, h: rand(r, 0.07, 0.11), yaw: Math.PI / 2 + rand(r, -0.3, 0.3) }) }
     z += len + rand(r, 0.005, 0.03)
   }
-  for (const m of setStones('river', seed + 70, 2, 'far', kerbList, stepMat, 'amaochi', keep)) { g.add(m) }
+  const kerb = setStones('river', seed + 70, 1, 'far', kerbList, setMat, 'amaochi', keep)
+  for (const m of kerb) { g.add(m) }
 
   // ------------------------------------------------------------ plants
   // Clipped azaleas on the islands; ferns and mondo grass in the shade of the
@@ -493,7 +482,8 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
     ...SHRUBS.map(([x, z, s]) => [x, dryGround(x, z), z, s * 1.15] as [number, number, number, number]),
     [LANTERN.x, at(LANTERN.x, LANTERN.z), LANTERN.z, 0.75], [BASIN.x, at(BASIN.x, BASIN.z), BASIN.z, 0.8]
   ]
-  g.add(contactShade(shadeAt, keep))
+  const shade = contactShade(shadeAt, keep)
+  g.add(shade)
 
   // ------------------------------------------------------------ stone lantern
   // A Kasuga lantern: base, shaft with its belt, platform, fire box, roof and jewel.
@@ -612,17 +602,17 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
   const timber = std(stone, [1, 3], 0.05, { color: '#8a684a', roughness: 0.85 })
   // The coping's tiles and its timbers are roofs.ts's: laid course by course, drawn by distance.
   const copeTile = keep(tileMaterial()); const copeWood = keep(woodMaterial())
-  const footing = std(stone, [4, 1], 0.05, { color: '#6a6252' })
-  // The footing's stones: granite split into blocks, each its own, laid by hand (variationRuns), splashed from the ground.
-  const footMat = keep(stoneMaterial('granite', 'footing', GY, seed + 17, '#a6a296'))
+  // The bed the footing's stones are laid in: lime mortar and small stones packed between them, grey-brown.
+  const footing = std(stone, [4, 1], 0.05, { color: '#b0a690', roughness: 0.95 })
+  // The footing's stones: granite split into blocks, fitted (groundCover.ts), splashed from the ground, mossy low down.
+  const footMat = keep(stoneMaterial('granite', 'footing', GY, seed + 17, '#b8b4a8', 0.7, 0.45))
   lit.push(footMat)
-  const footFam = stoneFamily('granite', seed + 18, 3, 'far')
-  for (const fg of footFam.geos) { keep(fg) }
-  const toFront = new Matrix4().makeTranslation(0.02, 0, 0).multiply(new Matrix4().makeRotationY(-Math.PI / 2))
-  let courseN = 0
+  const footGeos = [0, 1].map(v => keep(blockGeo(seed + 18 + v * 7)))
+  const BACK = new Matrix4().makeTranslation(-0.52, 0, 0).multiply(new Matrix4().makeRotationY(Math.PI))
+  const fr = makeRng(seed + 19)
   const postGeo = keep(new BoxGeometry(0.1, 2.0, 0.22))
   const wallBatches = () => ({
-    fieldstones: footFam.geos.map(() => new Inst()),
+    fieldstones: footGeos.map(() => new Inst()),
     posts: batch(postGeo, timber, 'gardenwall')
   })
   let wb = wallBatches()
@@ -656,7 +646,7 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
       if (basis) { m.multiply(basis) }
       return m.premultiply(part.matrix)
     }
-    add(new BoxGeometry(0.5, FOOT, L), footing, -0.3, FOOT / 2, L / 2, part)
+    add(new BoxGeometry(0.54, FOOT, L), footing, -0.26, FOOT / 2, L / 2, part)
     const face = add(new PlaneGeometry(L, PLATE - FOOT + 0.1), plasterMat, 0, (PLATE + FOOT) / 2, L / 2, part)
     face.rotation.y = Math.PI / 2
     const fu = face.geometry.getAttribute('uv')
@@ -669,12 +659,34 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
     add(new BoxGeometry(0.72, 0.15, L), timber, -0.25, PLATE + 0.075, L / 2, part)
     const nPost = Math.max(2, Math.round(L / 3.4))
     for (let i = 0; i <= nPost; i++) { posts.put(local(0.012, FOOT + 1.0, i * L / nPost, 1, 1, 1), grey(0.8, 1)) }
-    // The footing in two courses, the upper breaking joint with the lower; a wall seen from both sides has it on both.
-    const sides = back ? [toFront, new Matrix4().makeTranslation(-0.54, 0, L).multiply(new Matrix4().makeRotationY(Math.PI / 2))] : [toFront]
-    for (const T of sides) {
-      const course = stoneCourses(seed + 300 + courseN++, footFam, { length: L, courses: [0.34, 0.3], depth: 0.4 })
-      const M = new Matrix4().multiplyMatrices(part.matrix, T)
-      course.forEach((src, v) => { appendInst(fieldstones[v] as Inst, src, M) })
+    // The footing: split stones in two courses, fitted, the upper breaking joint with the lower, its top
+    // level under the sill; small stones packed into the wider joints. A wall seen from both sides has it on both.
+    const sides = back ? [part.matrix.clone(), part.matrix.clone().multiply(BACK).multiply(new Matrix4().makeTranslation(0, 0, -L))] : [part.matrix.clone()]
+    const m = new Matrix4(); const q = new Quaternion(); const e = new Euler(); const p3 = new Vector3(); const s3 = new Vector3()
+    for (const M of sides) {
+      const lay = (z: number, y: number, len: number, h: number, small = false) => {
+        const v = Math.floor(fr() * footGeos.length)
+        const inst = fieldstones[v] as Inst
+        const d = small ? 0.08 : rand(fr, 0.15, 0.21)
+        m.compose(p3.set(0.08 - d + rand(fr, -0.012, 0.012), y + h / 2, z + len / 2), q.setFromEuler(e.set(rand(fr, -0.05, 0.05), rand(fr, -0.05, 0.05), rand(fr, -0.04, 0.04))), s3.set(d / BLOCK.x, h / 2 / BLOCK.y, len / 2 / BLOCK.z))
+        const k = inst.putMatrix(m.premultiply(M))
+        const tone = rand(fr, 0.82, 1.08)
+        inst.color(k, new Color(tone, tone * rand(fr, 0.97, 1.01), tone * rand(fr, 0.93, 0.99)))
+        inst.vary(k, fr() * 9, fr() * 9, rand(fr, -0.06, 0.06), rand(fr, 0.6, 1))
+        inst.weather(k, rand(fr, -0.1, 0.1), rand(fr, -0.1, 0.25), 0, 0)
+      }
+      // The lower course from just below the ground, the upper up to the sill; joints a finger wide.
+      const h0 = rand(fr, 0.27, 0.32)
+      for (const [y, h, off] of [[-0.04, h0 + 0.04, 0], [h0 + 0.012, FOOT - h0 - 0.012, 0.22]] as const) {
+        for (let z = -off; z < L;) {
+          const len = Math.min(rand(fr, 1.3, 2.4) * h, L - z + 0.05)
+          const hh = h * rand(fr, 0.93, 1.0)
+          if (len > 0.06) { lay(Math.max(z, 0), y, len - (z < 0 ? -z : 0) - 0.018, hh) }
+          // A small stone packed into every third joint or so.
+          if (fr() < 0.35 && z + len < L - 0.1) { lay(z + len - 0.05, y + hh * rand(fr, 0.25, 0.55), 0.09, 0.08, true) }
+          z += len
+        }
+      }
     }
   }
   /** Build a wall group's batches, and its footing stones, one draw per shape. */
@@ -683,10 +695,11 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
     for (const b of Object.values(rest)) { b.build(to) }
     fieldstones.forEach((inst, v) => {
       if (!inst.count) { return }
-      const im = keep(instanced(footFam.geos[v] as BufferGeometry, footMat, inst, { weather: true, vary: true, shape: true }))
+      const im = keep(instanced(footGeos[v] as BufferGeometry, footMat, inst, { weather: true, vary: true, shape: false }))
       keep(im.geometry)
       im.frustumCulled = false
       im.userData.info = 'gardenwall'
+      cullable(im)
       to.add(im)
     })
   }
@@ -857,6 +870,7 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
   drift.frustumCulled = false
   g.add(drift)
   let season: Season = 'spring'
+  let today: number | undefined
   let sunNow = 1
 
   // Everything out here gets wet in the rain and takes snow on what faces up.
@@ -868,33 +882,33 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
     o.traverse((c) => { c.castShadow = false; c.receiveShadow = false })
     o.updateMatrixWorld(true)
   }
+  // The ground and what lies on it take shadow and cast none; the stones and the shrubs cast.
+  ownShadow(bed, false)
+  for (const m of [...stonesGroup.children, ...steps.children]) { ownShadow(m, true) }
+  for (const m of planting.meshes) { ownShadow(m, m.userData.info === 'azalea') }
+  ownShadow(shade, false, false)
+  cullable(bed, ...stonesGroup.children, ...steps.children, ...kerb, ...planting.meshes, shade)
 
   // The pond garden's ground and plants (westPlanting.ts) need the pond's shape and what pond.ts has set
   // there; pond.ts imports this file, so it is fetched once both are loaded, and the planting is laid
   // when the west garden is first built beside this garden's west wall.
-  let mods: [typeof import('./pond'), typeof import('./bench'), typeof import('./potting')] | null = null
+  let mods: [typeof import('./pond'), typeof import('./bench'), typeof import('./potting'), typeof import('./pondWater')] | null = null
   let disposed = false
   let west: WestPlanting | null = null
-  let settleFrames = 0
-  void Promise.all([import('./pond'), import('./bench'), import('./potting')]).then((m) => { mods = m })
+  void Promise.all([import('./pond'), import('./bench'), import('./potting'), import('./pondWater')]).then((m) => { mods = m })
   const mountWestWhenReady = () => {
-    if (west) {
-      if (settleFrames-- > 0) { west.settle() }
-      return
-    }
+    if (west) { return }
     const zone = westWall.parent
     if (!mods || !zone || disposed) { return }
     const niwa = zone.children.find(c => c !== westWall && c.userData.info === 'niwa')
     if (!niwa) { return }
-    const [P, B, T] = mods
-    west = mountWest(P, B.WEST_BENCHES, T.POTTING, niwa, keep, wind, seed + 400, WEST_WALL.x0, WEST_WALL.x1, WEST_WALL.z1)
+    const [P, B, T, PW] = mods
+    west = mountWest(P, B.WEST_BENCHES, T.POTTING, PW.REFLECT_LAYER, niwa, keep, wind, seed + 400, WEST_WALL.x0, WEST_WALL.x1, WEST_WALL.z1)
     west.group.position.x = -DX
     westWall.add(west.group)
     west.group.updateMatrixWorld(true)
     for (const m of west.lit) { lit.push(m); m.emissiveIntensity = (m.userData.sky as number) * lerp(0.03, 1, sunNow) }
-    west.setSeason(season)
-    west.settle()
-    settleFrames = 90
+    west.setSeason(season, today)
   }
 
   return {
@@ -906,11 +920,12 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
       skyMat.color.setScalar(lerp(0.035, 0.95, v)).lerp(col.set('#ffb070').multiplyScalar(lerp(0.035, 0.95, v)), Math.max(0, 0.5 - v) * 1.2)
       lampMat.color.set('#ffd68a').multiplyScalar(lerp(2.4, 0.5, v))
     },
-    setSeason (next: Season) {
+    setSeason (next: Season, day?: number) {
       season = next
+      today = day
       groundMat.color.set(GROUND_TINT[next])
-      planting.setSeason(next)
-      west?.setSeason(next)
+      planting.setSeason(next, day)
+      west?.setSeason(next, day)
     },
     setRain (rain: number) { raining = rain },
     update (time: number, dt: number) {

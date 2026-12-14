@@ -52,6 +52,7 @@ Object.assign(VIEWS, {
   'path-far': { eye: [-4.0, GY + 3.6, 7.4], at: [-5.2, GY, 13.5], lens: 30, world: skies[8] },
   'path-dry': { eye: [-7.4, GY + 2.6, -0.9], at: [-11.2, GY, -2.2], lens: 30, world: skies[8] },
   'moss-stone': { eye: [-6.2, GY + 0.75, 13.55], at: [-6.95, GY + 0.1, 14.35], lens: 35, world: skies[8] },
+  'step-close': { eye: [-3.4, GY + 1.5, 13.9], at: [-5.1, GY, 13.6], lens: 35, world: skies[8] },
   'moss-stone-dry': { eye: [-9.9, GY + 0.8, -3.6], at: [-10.9, GY + 0.15, -4.2], lens: 35, world: skies[8] },
   'moss-gravel': { eye: [-9.1, GY + 0.9, 2.0], at: [-10.0, GY, 2.7], lens: 35, world: skies[8] },
   'shrub-dry': { eye: [-9.4, GY + 1.6, 1.0], at: [-11.55, GY + 0.35, 1.95], lens: 35, world: skies[8] },

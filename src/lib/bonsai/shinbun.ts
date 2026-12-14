@@ -54,12 +54,12 @@ import {
   Matrix4, Mesh, MeshStandardMaterial, NoColorSpace, RedFormat, UnsignedByteType, Vector2,
   ClampToEdgeWrapping, CanvasTexture, type Intersection, type Object3D, type Raycaster
 } from 'three'
-import { makeRng, rand } from './rng'
-import { canvas } from './textures'
+import { makeRng, rand, smooth } from './rng'
+import { canvas, hasJapaneseFont } from './textures'
 import { merge } from './roomParts'
 import type { HouseKit } from './room'
 import type { Shades } from './roomsFrame'
-import { FRONT, BEFORE, FILLER, CHANNELS, TV, TV_NOTES, RADIO, RADIO_PROGRAMS, TV_PICK, ADS, AD_COPY, INSIDE, PAPER, eraDate, kanjiNumber, type Story } from './shinbunText'
+import { FRONT, BEFORE, FILLER, CHANNELS, TV, TV_NOTES, RADIO, RADIO_PROGRAMS, TV_PICK, ADS, AD_COPY, INSIDE, PAPER, eraDate, type Story } from './shinbunText'
 
 const MINCHO = '"Hiragino Mincho ProN", "Yu Mincho", "Noto Serif CJK JP", serif'
 const GOTHIC = '"Hiragino Kaku Gothic StdN", "Hiragino Kaku Gothic ProN", "Yu Gothic", "Noto Sans CJK JP", sans-serif'
@@ -86,7 +86,38 @@ const INK = 'rgb(34,34,34)'
 const PAPERC = 'rgb(244,244,244)'
 
 type Ctx = CanvasRenderingContext2D
-interface Page { ctx: Ctx, lod: boolean, yMax: number, r: () => number }
+interface Page {
+  ctx: Ctx, lod: boolean, yMax: number, r: () => number
+  /** What body type must keep out of (headlines with their decks, photographs, captions, the map), with a margin. */
+  keepOut: Rect[]
+  /** The headlines and decks as set, and every line of body type as set: the check compares them. */
+  heads: Rect[]
+  body: Rect[]
+  /** Where each line of body type began and what with, so no two lines side by side begin alike. */
+  starts: Array<{ x: number, d: number, key: string }>
+}
+/** x0, y0, x1, y1 in millimetres on the page. */
+type Rect = [number, number, number, number]
+const meets = (a: Rect, b: Rect) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
+/** Reserve a rectangle: nothing in body type is set across it. */
+const reserve = (p: Page, r: Rect, margin = 1.2, head = true) => {
+  p.keepOut.push([r[0] - margin, r[1] - margin, r[2] + margin, r[3] + margin])
+  if (head) { p.heads.push(r) }
+}
+
+/**
+ * Whether the system has Japanese type (hasJapaneseFont, textures.ts). Without it every character would be a
+ * box (tofu); the paper is then greeked instead: each character a stroke of ink in the same place, heavy type
+ * as heavy bars, so the page keeps its columns, headlines and rhythm and shows no boxes.
+ */
+let greek = false
+/** A cheap scatter for the greeked strokes' broken rhythm. */
+const hash = (x: number, y: number) => { const h = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453; return h - Math.floor(h) }
+function greekCell (ctx: Ctx, cx: number, cy: number, size: number) {
+  if (hash(cx, cy) < 0.1) { return }
+  const heavy = /^(900|800|700)/.test(ctx.font)
+  if (heavy) { ctx.fillRect(cx - size * 0.36, cy - size * 0.4, size * 0.72, size * 0.8) } else { ctx.fillRect(cx - size * 0.11, cy - size * 0.5, size * 0.22, size) }
+}
 
 // ---------------------------------------------------------------- vertical type
 const HANG = '、。，．'
@@ -106,6 +137,7 @@ function cells (s: string) {
 /** One character in a vertical line, centred on (cx, cy), in a cell `size` across. */
 function glyph (ctx: Ctx, ch: string, cx: number, cy: number, size: number) {
   if (ch === '\u3000' || ch === ' ') { return }
+  if (greek) { if (!HANG.includes(ch)) { greekCell(ctx, cx, cy, size) } return }
   if (ch.length > 1 || (ch >= '0' && ch <= '9')) {
     // Tate-chu-yoko: the digits across, squeezed into the cell.
     const w = ctx.measureText(ch).width
@@ -136,13 +168,18 @@ class Text {
   i = 0
   constructor (body: string, more: string[], r: () => number) {
     let t = body
+    // The general prose in an order of its own for each story, starting at a paragraph of its own; then the story again.
     const extra = more.slice().sort(() => r() - 0.5)
-    // Some of the story again from a later paragraph, then the general prose.
-    for (const e of extra) { t += e }
+    const from = Math.floor(r() * Math.max(1, extra.length))
+    for (let k = 0; k < extra.length; k++) { t += extra[(from + k) % extra.length] as string }
     t += body
     this.cs = cells(t.replace(/\n/g, '¶'))
   }
 
+  /** The next few characters, without moving. */
+  key (n = 8) { let s = ''; for (let k = 0; k < n; k++) { s += this.cs[(this.i + k) % this.cs.length] } return s }
+  /** On past the end of the next sentence. */
+  skipSentence () { for (let k = 0; k < 200; k++) { const ch = this.next(); if (ch === '。' || ch === '¶') { break } } }
   peek () { return this.cs[this.i % this.cs.length] as string }
   next () { return this.cs[this.i++ % this.cs.length] as string }
 }
@@ -163,19 +200,32 @@ function flow (p: Page, t: Text, x0: number, x1: number, d0: number, d1: number,
     if (!s) { continue }
     const [a, b] = s
     const y0 = danY(d) + 0.8
-    if (rules && d < d1) { ctx.fillRect(a, danY(d + 1) - 0.12, b - a, 0.24) }
-    if (y0 > p.yMax) { continue }
+    const y1 = y0 + n * cellH
+    // The rule under the band runs under the lines set in it, broken where a headline or photograph stands.
+    let run: [number, number] | null = null
+    const rule = () => { if (run && rules && d < d1) { ctx.fillStyle = INK; ctx.fillRect(run[0], danY(d + 1) - 0.12, run[1] - run[0], 0.24) } run = null }
     let first = true
     for (let x = b - BODY / 2 - 0.3; x - BODY / 2 > a; x -= PITCH) {
+      const line: Rect = [x - BODY / 2, y0, x + BODY / 2, y1]
+      if (p.keepOut.some(k => meets(k, line))) { rule(); continue }
+      run = run ? [x - PITCH / 2, run[1]] : [x - PITCH / 2, x + PITCH / 2]
+      if (run[1] > b) { run[1] = b }
+      if (run[0] < a) { run[0] = a }
       // A new paragraph starts on a new line, one cell in.
       let k = 0
       if (t.peek() === '¶') { t.next(); if (!first) { k = 1 } }
       first = false
+      // Never two lines side by side (in this story or the next) beginning with the same words.
+      for (let tries = 0; tries < 6 && p.starts.some(o => o.d === d && Math.abs(o.x - x) < PITCH * 1.6 && o.key === t.key()); tries++) { t.skipSentence() }
+      p.starts.push({ x, d, key: t.key() })
+      p.body.push(line)
+      if (y0 > p.yMax) { for (let j = 0; j < n; j++) { if (t.next() === '¶') { break } } continue }
+      ctx.fillStyle = INK
       if (p.lod) {
         // Far: the line as a broken run of grey, its length the line's.
         ctx.globalAlpha = 0.32
         let y = y0 + k * cellH
-        while (y < y0 + n * cellH) { const run = rand(p.r, 2, 14) * cellH; ctx.fillRect(x - BODY * 0.3, y, BODY * 0.6, Math.min(run, y0 + n * cellH - y)); y += run + cellH * rand(p.r, 0.3, 1.2) }
+        while (y < y1) { const len = rand(p.r, 2, 14) * cellH; ctx.fillRect(x - BODY * 0.3, y, BODY * 0.6, Math.min(len, y1 - y)); y += len + cellH * rand(p.r, 0.3, 1.2) }
         ctx.globalAlpha = 1
         for (let j = 0; j < 40; j++) { if (t.next() === '¶') { break } }
         continue
@@ -191,6 +241,7 @@ function flow (p: Page, t: Text, x0: number, x1: number, d0: number, d1: number,
       if (HANG.includes(t.peek())) { glyph(ctx, t.next(), 0, (n + 0.5) * cellH / SQ, BODY) }
       ctx.restore()
     }
+    rule()
   }
 }
 
@@ -213,14 +264,18 @@ function heads (p: Page, s: Story, x1: number, y0: number, h: number, o: { size:
     ctx.fillStyle = INK
     vline(ctx, s.head, x - w / 2, y0 + 1.5, size, `${o.gothic === false ? '800' : '900'} ${size}px ${o.gothic === false ? MINCHO : GOTHIC}`)
   }
+  let bottom = y0 + (o.band ? Math.min(h, len * size + 5) : 1.5 + len * size)
   x -= w + 1.6
   ctx.fillStyle = INK
   s.subs.forEach((sub, i) => {
     const n = cells(sub).length
     const sz = Math.min(size * (i === 0 ? 0.56 : 0.42), (h - 4) / n)
     vline(ctx, sub, x - sz / 2, y0 + 2 + i * 1.5, sz, `${i === 0 ? 700 : 600} ${sz}px ${MINCHO}`)
+    bottom = Math.max(bottom, y0 + 2 + i * 1.5 + n * sz)
     x -= sz * 1.25 + 0.8
   })
+  // The headline's whole rectangle, decks and all, is kept clear of body type.
+  reserve(p, [x + 0.4, y0, x1, bottom])
   return x1 - x
 }
 
@@ -372,6 +427,14 @@ function newsprint (ctx: Ctx, x: number, y: number, w: number, h: number, r: () 
 /** Plain horizontal type, left to right, as in the top strip and the television listings. */
 function htext (ctx: Ctx, s: string, x: number, y: number, size: number, font: string, align: CanvasTextAlign = 'left', maxW?: number) {
   ctx.font = font; ctx.textAlign = align; ctx.textBaseline = 'alphabetic'
+  if (greek) {
+    // A bar the text's length: heavy type heavy, small type a hairline.
+    const w = Math.min(ctx.measureText(s).width, maxW ?? Infinity)
+    const x0 = align === 'center' ? x - w / 2 : align === 'right' ? x - w : x
+    const heavy = /^(900|800|700)/.test(font)
+    for (let k = 0; k < w; k += size * 1.1) { if (hash(x0 + k, y) > 0.12) { ctx.fillRect(x0 + k, y - size * (heavy ? 0.75 : 0.45), Math.min(size, w - k), size * (heavy ? 0.7 : 0.2)) } }
+    return
+  }
   if (maxW !== undefined) { ctx.fillText(s, x, y, maxW) } else { ctx.fillText(s, x, y) }
 }
 
@@ -425,6 +488,7 @@ function masthead (p: Page, x: number, y: number, w: number, h: number) {
   ctx.font = font; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
   name.forEach((ch, i) => {
     const cx = x + w / 2; const cy = y + 5 + (i + 0.5) * size
+    if (greek) { ctx.fillStyle = INK; ctx.fillRect(cx - size * 0.4, cy - size * 0.42, size * 0.8, size * 0.84); return }
     ctx.lineJoin = 'round'
     ctx.strokeStyle = PAPERC; ctx.lineWidth = size * 0.12; ctx.strokeText(ch, cx, cy)
     // A brush's edge: the letter laid down three times a hair apart, one a little lighter.
@@ -554,30 +618,31 @@ function frontPage (p: Page, day: Date, lead: Story, second: Story, full: boolea
   const photo = full ? { x0: L + 140, x1: lx1 - used - 2 } : null
   if (photo) {
     halftone(p, photo.x0, TOP + 1.5, photo.x1 - photo.x0, DAN * 4 - 3.2, 0.95, (c, w, h) => paintBonsai(c, w, h, r))
+    reserve(p, [photo.x0, TOP + 1.5, photo.x1, TOP + DAN * 4 - 1.7], 1.2, false)
     // The caption, small Gothic, at the left of the band under the photograph.
     ctx.fillStyle = INK
     let cx = photo.x0 + 16
     const cap = cells(FRONT.lead.caption)
     const per = 13
     for (let i = 0; i < cap.length; i += per) { vline(ctx, (i === 0 ? '▲' : '') + cap.slice(i, i + per).join(''), cx, danY(4) + 1.2, 2.4, `500 2.4px ${GOTHIC}`, 2.4); cx -= 3 }
-    flow(p, t, L + 140, lx1, 4, 5, (d) => d === 4 ? [photo.x0 + 18, lx1] : [L + 140, lx1])
-  } else {
-    flow(p, t, L + 140, lx1, 0, 5, (d) => d < 4 ? [L + 140, lx1 - used] : [L + 140, lx1])
+    reserve(p, [cx + 1.5, danY(4) + 1.2, photo.x0 + 17.2, danY(4) + 1.2 + (per + 1) * 2.4])
   }
+  void used
+  flow(p, t, L + 140, lx1, 0, 5)
   ctx.fillStyle = INK
   ctx.fillRect(L + 138.6, TOP, 0.3, DAN * 6)
   // The second story, left of the lead; the contents box at the left edge.
   indexBox(p, L, TOP + 0.6, 46, DAN * 4 - 1.4)
   {
     const x0 = L + 48; const x1 = L + 137
-    const u = heads(p, second, x1, TOP + 0.8, DAN * 3 - 1, { size: 8.4 })
-    flow(p, new Text(second.body, FILLER, r), x0, x1, 0, 5, (d) => d < 3 ? [x0, x1 - u] : [x0, x1])
+    heads(p, second, x1, TOP + 0.8, DAN * 3 - 1, { size: 8.4 })
+    flow(p, new Text(second.body, FILLER, r), x0, x1, 0, 5)
     ctx.fillStyle = INK; ctx.fillRect(x0 - 1.4, TOP, 0.3, DAN * 6)
   }
   {
     const s = full ? FRONT.safe : { head: '催し', subs: ['県内の主な行事'], body: FILLER.join('') }
-    const u = heads(p, s, L + 46, danY(4) + 1, DAN * 2 - 2, { size: 6.4 })
-    flow(p, new Text(s.body, FILLER, r), L, L + 46, 4, 5, (d) => d === 4 ? [L, L + 46 - u] : [L, L + 46])
+    heads(p, s, L + 46, danY(4) + 1, DAN * 2 - 2, { size: 6.4 })
+    flow(p, new Text(s.body, FILLER, r), L, L + 46, 4, 5)
   }
   // A heavy rule under the top half.
   ctx.fillStyle = INK; ctx.fillRect(L, danY(6) - 0.5, R - L, 0.7)
@@ -586,8 +651,8 @@ function frontPage (p: Page, day: Date, lead: Story, second: Story, full: boolea
   const rx0 = R - 136
   {
     const s = FRONT.rice
-    const u = heads(p, s, R, danY(6) + 1, DAN * 2 - 2, { size: 9 })
-    flow(p, new Text(s.body, FILLER, r), rx0, R, 6, 8, (d) => d < 8 ? [rx0, R - u] : [rx0, R])
+    heads(p, s, R, danY(6) + 1, DAN * 2 - 2, { size: 9 })
+    flow(p, new Text(s.body, FILLER, r), rx0, R, 6, 8)
     ctx.fillStyle = INK; ctx.fillRect(rx0, danY(9) - 0.4, R - rx0, 0.5)
   }
   {
@@ -596,7 +661,8 @@ function frontPage (p: Page, day: Date, lead: Story, second: Story, full: boolea
     // A small map of the new road beside its headline.
     const mx1 = R - u - 1; const mx0 = mx1 - 40; const my0 = danY(9) + 1.5; const my1 = danY(11) - 1.5
     mapOfBypass(p, mx0, my0, mx1 - mx0, my1 - my0)
-    flow(p, new Text(s.body, FILLER, r), rx0, R, 9, 11, (d) => d < 11 ? [rx0, mx0 - 1.5] : [rx0, R])
+    reserve(p, [mx0, my0, mx1, my1], 1.2, false)
+    flow(p, new Text(s.body, FILLER, r), rx0, R, 9, 11)
   }
   ctx.fillStyle = INK; ctx.fillRect(rx0 - 1.4, danY(6), 0.3, DAN * 6)
   const kx0 = L + 120; const kx1 = rx0 - 2.8
@@ -605,23 +671,25 @@ function frontPage (p: Page, day: Date, lead: Story, second: Story, full: boolea
     const u = heads(p, s, kx1, danY(6) + 1, DAN * 3 - 2, { size: 9.6, gothic: false })
     const px1 = kx1 - u - 1.5; const px0 = px1 - 62
     halftone(p, px0, danY(6) + 1.5, px1 - px0, DAN * 2 - 3, 0.95, (c, w, h) => paintKoi(c, w, h, r))
+    reserve(p, [px0, danY(6) + 1.5, px1, danY(8) - 1.5], 1.2, false)
     ctx.fillStyle = INK
     const cap = cells(FRONT.koi.caption)
     let cx = px0 - 1.8
     for (let i = 0; i < cap.length; i += 13) { vline(ctx, (i === 0 ? '▲' : '') + cap.slice(i, i + 13).join(''), cx, danY(6) + 1.5, 2.4, `500 2.4px ${GOTHIC}`, 2.4); cx -= 3 }
-    flow(p, new Text(s.body, FILLER, r), kx0, kx1, 6, 11, (d) => d < 8 ? [kx0, px0 - 9] : d < 9 ? [kx0, kx1 - u] : [kx0, kx1])
+    reserve(p, [cx + 1.5, danY(6) + 1.5, px0 - 0.3, danY(6) + 1.5 + 14 * 2.4])
+    flow(p, new Text(s.body, FILLER, r), kx0, kx1, 6, 11)
   }
   ctx.fillStyle = INK; ctx.fillRect(kx0 - 1.4, danY(6), 0.3, DAN * 6)
   {
     const s = FRONT.fair
-    const u = heads(p, s, L + 117, danY(6) + 1, DAN * 2 - 2, { size: 7.2 })
-    flow(p, new Text(s.body, FILLER, r), L, L + 117, 6, 7, (d) => d === 6 ? [L, L + 117 - u] : [L, L + 117])
+    heads(p, s, L + 117, danY(6) + 1, DAN * 2 - 2, { size: 7.2 })
+    flow(p, new Text(s.body, FILLER, r), L, L + 117, 6, 7)
   }
   column(p, L + 50, L + 117, 8, 11, new Text(FRONT.column.body, [], r))
   {
     const s = FRONT.briefs
-    const u = heads(p, s, L + 48, danY(8) + 1, DAN * 2 - 2, { size: 6.4 })
-    flow(p, new Text(s.body, FILLER, r), L, L + 48, 8, 11, (d) => d < 10 ? [L, L + 48 - u] : [L, L + 48])
+    heads(p, s, L + 48, danY(8) + 1, DAN * 2 - 2, { size: 6.4 })
+    flow(p, new Text(s.body, FILLER, r), L, L + 48, 8, 11)
     ctx.fillStyle = INK; ctx.fillRect(L + 48.8, danY(8), 0.3, DAN * 4)
   }
   footAds(p, 12)
@@ -750,8 +818,8 @@ function insidePage (p: Page, day: Date, page: number) {
     [R - 150, R, 0, 5, heads2[0] as string, 14], [R - 270, R - 152, 0, 5, heads2[1] as string, 9], [L, R - 272, 0, 5, heads2[2] as string, 8]
   ]
   for (const [x0, x1, d0, d1, head, size] of blocks) {
-    const u = heads(p, { head, subs: ['関連記事\u3000' + kanjiNumber(page) + '面'], body: '' }, x1, danY(d0) + 1, DAN * 3, { size, band: size > 12 })
-    flow(p, t, x0, x1, d0, d1, (d) => d < 3 ? [x0, x1 - u] : [x0, x1])
+    heads(p, { head, subs: [`関連記事\u3000⟨${page}⟩面`], body: '' }, x1, danY(d0) + 1, DAN * 3, { size, band: size > 12 })
+    flow(p, t, x0, x1, d0, d1)
     ctx.fillStyle = INK; ctx.fillRect(x0 - 1.4, danY(d0), 0.3, DAN * (d1 - d0 + 1))
   }
   ctx.fillStyle = INK; ctx.fillRect(L, danY(6) - 0.5, R - L, 0.7)
@@ -807,18 +875,39 @@ function insidePage (p: Page, day: Date, page: number) {
 }
 
 // ---------------------------------------------------------------- the canvases
-export interface PaperCanvases { atlas: HTMLCanvasElement, normal: HTMLCanvasElement }
+export interface PaperCanvases {
+  atlas: HTMLCanvasElement, normal: HTMLCanvasElement
+  /** Each page drawn, and where a headline meets body type or another headline (none, if the layout is right). */
+  check: Array<{ page: string, heads: number, lines: number, clashes: string[] }>
+  /** True if the system had no Japanese type and the paper was greeked. */
+  greek: boolean
+}
 
 /** Draw the whole paper: the open spread, what is behind it, the four earlier front pages, the folded edges; and the creases. */
-export function paintNewspaper (seed: number, day = PAPER_DAY): PaperCanvases {
+export function paintNewspaper (seed: number, day = PAPER_DAY, o: { greek?: boolean } = {}): PaperCanvases {
   const r = makeRng(seed)
+  greek = o.greek ?? !hasJapaneseFont()
+  const check: PaperCanvases['check'] = []
   const { c, ctx } = canvas(AW, AH)
   ctx.fillStyle = PAPERC; ctx.fillRect(0, 0, AW, AH)
-  const pageAt = (x: number, y: number, s: number, lod: boolean, yMax: number, draw: (p: Page) => void) => {
+  const pageAt = (x: number, y: number, s: number, lod: boolean, yMax: number, draw: (p: Page) => void, name = '') => {
     ctx.save(); ctx.translate(x, y); ctx.scale(s, s)
     ctx.beginPath(); ctx.rect(0, 0, PW, yMax); ctx.clip()
-    draw({ ctx, lod, yMax, r })
+    const p: Page = { ctx, lod, yMax, r, keepOut: [], heads: [], body: [], starts: [] }
+    draw(p)
     ctx.restore()
+    if (name) {
+      // Only what can be seen counts (the rack's fronts are drawn to their top 130 mm).
+      const seen = (q: Rect) => q[1] < yMax
+      const hs = p.heads.filter(seen); const ls = p.body.filter(seen)
+      const clashes: string[] = []
+      const f = (q: Rect) => q.map(v => v.toFixed(0)).join(',')
+      hs.forEach((h, i) => {
+        for (const l of ls) { if (meets(h, l)) { clashes.push(`headline ${f(h)} meets a line ${f(l)}`); break } }
+        for (let j = i + 1; j < hs.length; j++) { if (meets(h, hs[j] as Rect)) { clashes.push(`headline ${f(h)} meets headline ${f(hs[j] as Rect)}`) } }
+      })
+      check.push({ page: name, heads: hs.length, lines: ls.length, clashes })
+    }
   }
   // Behind: pages 2 and 23 (page 2 is the back of the front page, 23 of the television page), small and plain.
   const bs = B.w / 2 / PW
@@ -830,14 +919,14 @@ export function paintNewspaper (seed: number, day = PAPER_DAY): PaperCanvases {
   newsprint(ctx, F.x, F.y, F.w / 2, F.h, r, c, [B.x + B.w / 2, B.y, B.w / 2, B.h])
   newsprint(ctx, F.x + F.w / 2, F.y, F.w / 2, F.h, r, c, [B.x, B.y, B.w / 2, B.h])
   pageAt(F.x, F.y, fs, false, PH, (p) => tvPage(p, day))
-  pageAt(F.x + F.w / 2, F.y, fs, false, PH, (p) => frontPage(p, day, FRONT.lead, FRONT.plum, true))
+  pageAt(F.x + F.w / 2, F.y, fs, false, PH, (p) => frontPage(p, day, FRONT.lead, FRONT.plum, true), 'front')
   // The rack: the tops of four earlier front pages.
   const ss = S.w / 2 / PW
   BEFORE.forEach((b, i) => {
     const x = S.x + (i % 2) * S.w / 2; const y = S.y + Math.floor(i / 2) * S.h / 2
     newsprint(ctx, x, y, S.w / 2, S.h / 2, r, null)
     const d = new Date(day.getTime() - (i + 1) * 864e5)
-    pageAt(x, y, ss, true, S.h / 2 / ss, (p) => frontPage(p, d, b.lead, b.second, false))
+    pageAt(x, y, ss, true, S.h / 2 / ss, (p) => frontPage(p, d, b.lead, b.second, false), `rack front ${i + 1} (${d.getMonth() + 1}/${d.getDate()})`)
   })
   // The folded edges: many layers of paper seen end on.
   for (let y = E.y; y < E.y + E.h; y++) {
@@ -882,7 +971,8 @@ export function paintNewspaper (seed: number, day = PAPER_DAY): PaperCanvases {
     g.addColorStop(0, `rgba(${128 + dx},${128 + dy},250,0)`); g.addColorStop(0.5, `rgba(${128 + dx},${128 + dy},250,0.5)`); g.addColorStop(1, `rgba(${128 + dx},${128 + dy},250,0)`)
     nx.fillStyle = g; nx.fillRect(x - 6, y - 6, 12, 12)
   }
-  return { atlas: soft, normal: nc }
+  greek = false
+  return { atlas: soft, normal: nc, check, greek: o.greek ?? !hasJapaneseFont() }
 }
 
 // ---------------------------------------------------------------- the paper
@@ -951,7 +1041,8 @@ export function buildShinbun (kit: HouseKit, shades: Shades, o: { table: { x: nu
   const cs = Math.cos(PUT.ry); const sn = Math.sin(PUT.ry)
   const pos: number[] = []; const uv: number[] = []; const col: number[] = []; const sums: number[] = []
   const rr = makeRng(kit.seed + 215)
-  const lip = T.r - 0.005
+  // The paper stands out flat a couple of centimetres past the rim before it bends (and so no long triangle cuts under the rounded edge).
+  const lip = T.r + 0.05
   const bend = 0.24
   for (const v of vs) {
     for (const u of us) {
@@ -970,10 +1061,12 @@ export function buildShinbun (kit: HouseKit, shades: Shades, o: { table: { x: nu
       let z = cz - lu * sn - lv * cs
       // Half a millimetre off the table. The creases stand: the spine, and the fold across the middle of the pages.
       // All of it stays under the lamp's pool of light on the table (chanomaWarmth.ts, 1.6 mm up), which would otherwise be hidden by it.
-      const stand = 0.0024 * Math.exp(-(lu * lu) / 0.0004) + 0.0018 * Math.exp(-(lv * lv) / 0.0004) + 0.0003 * Math.sin(lu * 7 + 1.3) * Math.sin(lv * 5 + 0.4)
-      let y = T.top + Math.min(0.0037, 0.0014 + stand) + lift
-      // Over the rim it bends down round the edge, as paper does: arc length kept.
+      // Toward the rim the pool has faded to little, and the creases may stand their full height (2.5 mm).
       const dx = x - T.x; const dz = z - T.z; const d = Math.hypot(dx, dz)
+      const free = smooth(0.9, 1.06, d)
+      const stand = (1 + 1.6 * free) * (0.0024 * Math.exp(-(lu * lu) / 0.0004) + 0.0018 * Math.exp(-(lv * lv) / 0.0004)) + 0.0003 * Math.sin(lu * 7 + 1.3) * Math.sin(lv * 5 + 0.4)
+      let y = T.top + Math.min(0.0037 + 0.0033 * free, 0.0014 + stand) + lift
+      // Over the rim it bends down round the edge, as paper does: arc length kept.
       if (d > lip) {
         const sArc = d - lip; const ang = sArc / bend
         const horiz = bend * Math.sin(Math.min(ang, Math.PI / 2))
@@ -1064,6 +1157,8 @@ export function buildShinbun (kit: HouseKit, shades: Shades, o: { table: { x: nu
   })
   const geo = keep(parts.length > 1 ? merge(parts.map(g => ({ geo: g }))) : spread)
   const mesh = new Mesh(geo, mat)
+  // For the look script: the layout's check and whether the paper was greeked.
+  mesh.userData.paper = { check: paint.check, greek: paint.greek }
   mesh.receiveShadow = true
   // The rack's papers answer for the rack.
   if (o.rackMesh) {

@@ -19,6 +19,35 @@ export function canvas (w: number, h: number) {
   return { c, ctx: c.getContext('2d') as CanvasRenderingContext2D }
 }
 
+let japanese: boolean | null = null
+/**
+ * Whether the system can draw Japanese in a canvas. Checked once: a kanji in the Japanese faces the canvases ask
+ * for, set beside another kanji and an unassigned code point. Where no font has the glyphs, all three come out as
+ * the same box (tofu), or as nothing; where one does, the two kanji differ from each other and from the box.
+ * A canvas that writes Japanese can greek its text instead of printing boxes.
+ */
+export function hasJapaneseFont () {
+  if (japanese !== null) { return japanese }
+  const S = 40
+  const c = document.createElement('canvas'); c.width = c.height = S
+  const ctx = c.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D
+  ctx.font = '32px "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif CJK JP", "Hiragino Kaku Gothic ProN", "Yu Gothic", "Noto Sans CJK JP", serif'
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+  const ink = (ch: string) => {
+    ctx.clearRect(0, 0, S, S); ctx.fillStyle = '#000'; ctx.fillText(ch, S / 2, S / 2)
+    const d = ctx.getImageData(0, 0, S, S).data
+    const a = new Uint8Array(S * S)
+    for (let i = 0; i < a.length; i++) { a[i] = d[i * 4 + 3] as number }
+    return a
+  }
+  const differ = (a: Uint8Array, b: Uint8Array) => { let n = 0; for (let i = 0; i < a.length; i++) { n += Math.abs((a[i] as number) - (b[i] as number)) } return n > 255 * 20 }
+  const ei = ink('永'); const utsu = ink('鬱'); const none = ink('\u{10FFFD}')
+  let inked = 0
+  for (const v of ei) { inked += v }
+  japanese = inked > 255 * 20 && differ(ei, utsu) && differ(ei, none)
+  return japanese
+}
+
 export function tex (c: HTMLCanvasElement, opts: { repeat?: boolean, srgb?: boolean, aniso?: number } = {}): CanvasTexture {
   const t = new CanvasTexture(c)
   t.colorSpace = opts.srgb === false ? NoColorSpace : SRGBColorSpace

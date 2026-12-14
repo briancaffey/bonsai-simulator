@@ -21,7 +21,7 @@ type Hook = {
 const pieces = (page: Page) => page.evaluate(() => (window as unknown as { __bonsai: Hook }).__bonsai.debug.pieces())
 
 // What is this? The card's small view of the thing: `debug.look()` draws it and reads it back, `debug.lookLive()` counts its renderers.
-type Look = { ready: boolean, centre: number[], corner: number[], print: number, calls: number, round: number, up: number }
+type Look = { ready: boolean, centre: number[], corner: number[], print: number, calls: number, round: number, up: number, pole: boolean, memory: { geometries: number, textures: number } }
 type Asking = {
   debug: {
     look(): Look | null, lookLive(): number, find(key: string): { x: number, y: number } | null
@@ -243,12 +243,14 @@ test('bonsai simulator starts, prunes, grows a tree, changes tools and language,
     await page.mouse.click(box.x + box.width / 2, box.y + box.height * 0.55)
     await expect(page.getByTestId('bonsai-about')).toBeVisible({ timeout: 10_000 })
     await card(page)
-    // Held still (the reset stops it turning by itself), the view stays where it is; dragged, it turns, and the picture changes.
-    // (A tree's leaves may still stir on their own, so stillness is the view's, not every pixel's.)
+    // Held still (the reset stops it turning by itself), the view stays where it is, and so does the thing: no leaf stirs
+    // while the world's wind and clock go on. Dragged, it turns, and the picture changes.
     await page.getByTestId('bonsai-about-reset').click()
+    await page.waitForTimeout(400)
     const still = await look(page)
-    await page.waitForTimeout(300)
+    await page.waitForTimeout(1200)
     expect((await look(page)).round).toBe(still.round)
+    expect((await look(page)).print).toBe(still.print)
     const view = await page.getByTestId('bonsai-about-view').boundingBox()
     if (!view) { throw new Error('no view') }
     await page.mouse.move(view.x + view.width * 0.5, view.y + view.height * 0.5)
@@ -761,6 +763,80 @@ test('what is this? on foot in the bonsai room and in the pond garden', async ({
     await expect(page.getByTestId('bonsai-about')).toBeHidden()
     expect(await live()).toBe(0)
   })
+  expect(errors).toEqual([])
+})
+
+// The card's view on things of every size: a tool on the table stands alone;
+// twenty cards opened and closed on it leave the main renderer holding what
+// it held, and no view alive; a garden pine stands beside a ranging pole, and
+// holds still in the card while its twin in the garden sways.
+test('what is this? a sense of size, stillness, and nothing kept', async ({ page }) => {
+  test.skip(!!process.env.CI, 'needs a real graphics card')
+  test.setTimeout(180_000)
+  type Main = { renderer: { info: { memory: { geometries: number, textures: number } } }, closeAbout(): void, setWalk(on: boolean): void, state: { walk: boolean } }
+  type G = { __bonsai: Asking & Main & { debug: { askAt(x: number, y: number): string | null, sky(o: object): void } } }
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.goto('./?notour')
+  const webgl = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl2'))
+  test.skip(!webgl, 'no WebGL here')
+  await expect(page.getByTestId('bonsai-water')).toBeVisible({ timeout: 90_000 })
+  await page.evaluate(() => (window as unknown as G).__bonsai.debug.sky({ hour: 11, weather: 'clear' }))
+  /** Ask about a thing with this key from where one stands now (as a right-click on it would); its card's view, ready. Found once, then asked at the same place. */
+  let found: { key: string, x: number, y: number } | null = null
+  const ask = async (key: string) => {
+    if (found?.key !== key) {
+      await expect.poll(() => page.evaluate(k => (window as unknown as G).__bonsai.debug.find(k), key), { timeout: 30_000 }).not.toBeNull()
+      found = await page.evaluate((k) => {
+        const g = (window as unknown as G & { __bonsai: { renderer: { domElement: HTMLCanvasElement } } }).__bonsai
+        const at = g.debug.find(k) as { x: number, y: number }
+        const c = g.renderer.domElement.getBoundingClientRect()
+        return { key: k, x: (at.x - c.left) / c.width * 2 - 1, y: 1 - (at.y - c.top) / c.height * 2 }
+      }, key)
+    }
+    const at = found as { x: number, y: number }
+    expect(await page.evaluate(([x, y]) => (window as unknown as G).__bonsai.debug.askAt(x, y), [at.x, at.y] as const)).toBe(key)
+    await expect(page.getByTestId('bonsai-about-view')).toBeVisible({ timeout: 10_000 })
+    return await look(page)
+  }
+  const close = () => page.evaluate(() => (window as unknown as G).__bonsai.closeAbout())
+
+  await test.step('a tool on the table is small enough to hold: no pole', async () => {
+    expect((await ask('saw')).pole).toBe(false)
+    await close()
+  })
+
+  await test.step('twenty cards opened and closed keep nothing', async () => {
+    const memory = () => page.evaluate(() => ({ ...(window as unknown as G).__bonsai.renderer.info.memory }))
+    // Once first, so that anything made once for good (a shader, a baked surface) is made.
+    await ask('saw'); await close()
+    await page.waitForTimeout(500)
+    const before = await memory()
+    let held: Look['memory'] | null = null
+    for (let i = 0; i < 20; i++) {
+      const l = await ask('saw')
+      // Each view holds the same, and lets all of it go.
+      if (held) { expect(l.memory).toEqual(held) }
+      held = l.memory
+      await close()
+      expect(await page.evaluate(() => (window as unknown as G).__bonsai.debug.lookLive())).toBe(0)
+    }
+    await page.waitForTimeout(500)
+    expect(await memory()).toEqual(before)
+  })
+  await test.step('a garden pine stands beside the pole, and is still in the card', async () => {
+    await page.evaluate(() => (window as unknown as G).__bonsai.debug.stand(-6.5, 2, 3.14, 0.2))
+    await page.waitForTimeout(1500)
+    const l = await ask('matsu')
+    expect(l.pole).toBe(true)
+    await page.getByTestId('bonsai-about-reset').click()
+    await page.waitForTimeout(400)
+    const a = (await look(page)).print
+    await page.waitForTimeout(1500)
+    expect((await look(page)).print).toBe(a)
+    await close()
+  })
+
   expect(errors).toEqual([])
 })
 

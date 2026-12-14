@@ -12,9 +12,10 @@
 // Each thing is one mesh of one material with its colours in the vertex
 // colour, so the room gains a draw for each thing and no more.
 
-import { Group, Mesh, BoxGeometry, CylinderGeometry, SphereGeometry, PlaneGeometry, CircleGeometry, TorusGeometry, MeshStandardMaterial, Vector3, type BufferGeometry, type Material, type Object3D } from 'three'
-import { makeRng, rand } from './rng'
-import { merge, at, lathe, tube, tint, type Part } from './roomParts'
+import { Group, Mesh, BoxGeometry, CylinderGeometry, SphereGeometry, PlaneGeometry, CircleGeometry, TorusGeometry, MeshStandardMaterial, MeshPhysicalMaterial, Vector3, type BufferGeometry, type Material, type Object3D } from 'three'
+import { makeRng, rand, noise3 } from './rng'
+import { merge, at, lathe, tube, tint, uvMap, type Part } from './roomParts'
+import { canvas, tex } from './textures'
 import { eased } from './roomFabric'
 import { FLOOR, type HouseKit } from './room'
 import type { Shades } from './roomsFrame'
@@ -34,6 +35,42 @@ export interface Life {
   /** The rack, and where its folded papers stand (they are drawn with the newspaper on the table, shinbun.ts). */
   rack: Mesh
   rackPapers: Array<{ x: number, y: number, z: number, lean: number }>
+}
+
+/**
+ * The television's case: the printed wood-grain of its cabinet (the top three
+ * quarters), and below, the printed faces of its two dials and a plain corner
+ * the other parts take their colour over.
+ */
+function tvTexture (seed: number) {
+  const N = 512
+  const { c, ctx } = canvas(N, N)
+  const r = makeRng(seed)
+  // The print: a warm walnut, its figure in long dark lines that drift and wave, a few cathedral arches.
+  ctx.fillStyle = '#6e4a2c'; ctx.fillRect(0, 0, N, N * 0.75)
+  for (let i = 0; i < 260; i++) {
+    const y = r() * N * 0.75; const a = 2 + r() * 6; const ph = r() * 6
+    ctx.strokeStyle = `rgba(${r() < 0.7 ? '40,22,10' : '150,105,62'},${0.12 + r() * 0.25})`
+    ctx.lineWidth = 0.6 + r() * 2.2
+    ctx.beginPath()
+    for (let x = 0; x <= N; x += 8) { const yy = y + Math.sin(x / N * Math.PI * a + ph) * (2 + r() * 0.5) + noise3(x * 0.01, y * 0.02, 0, seed % 50) * 6; if (x === 0) { ctx.moveTo(x, yy) } else { ctx.lineTo(x, yy) } }
+    ctx.stroke()
+  }
+  ctx.fillStyle = '#ffffff'; ctx.fillRect(0, N * 0.75, N, N * 0.25)
+  // The dials' faces: brushed silver, numbers round the edge, the pointer.
+  const dial = (cx: number, nums: string[]) => {
+    const cy = N * 0.875; const R = N * 0.115
+    const g = ctx.createRadialGradient(cx - R * 0.3, cy - R * 0.3, 2, cx, cy, R)
+    g.addColorStop(0, '#e8e8e4'); g.addColorStop(1, '#9c9c98')
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.fill()
+    ctx.fillStyle = '#1a1a1a'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = `bold ${Math.round(R * 0.2)}px sans-serif`
+    nums.forEach((t, i) => { const a = -Math.PI / 2 + i / nums.length * Math.PI * 2; ctx.fillText(t, cx + Math.cos(a) * R * 0.75, cy + Math.sin(a) * R * 0.75) })
+    ctx.fillStyle = '#2a2a2a'; ctx.beginPath(); ctx.arc(cx, cy, R * 0.32, 0, Math.PI * 2); ctx.fill()
+    ctx.fillStyle = '#c03020'; ctx.fillRect(cx - 2, cy - R * 0.6, 4, R * 0.3)
+  }
+  dial(N * 0.125, ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'])
+  dial(N * 0.375, ['U', '13', '20', '30', '40', '50', '62', '', ''])
+  return tex(c, { repeat: false })
 }
 
 export function buildLife (kit: HouseKit, g: Group, shades: Shades, wood: Material, ware: Material, o: { table: { x: number, z: number, top: number }, chest: { x: number, z: number, h: number } }): Life {
@@ -56,52 +93,110 @@ export function buildLife (kit: HouseKit, g: Group, shades: Shades, wood: Materi
   const box = (w: number, h: number, d: number, x: number, y: number, z: number, c: RGB, rr = 0.006): Part => ({ geo: hue(rr > 0 ? eased(w, h, d, { r: rr, lod: 'far' }) : new BoxGeometry(w, h, d), c), m: at(x, y, z) })
 
   // ------------------------------------------------------------ the television
-  // Built facing +z, turned to face the room. A wood-grain case with rounded edges, the tube's face bulging, a panel of dials and a speaker grille to its right.
+  // A colour set of the mid-eighties, an 18-inch tube, from photographs of living rooms of the time: a cabinet of printed
+  // wood-grain on chipboard, its edges rounded; the face a dark plastic bezel round a convex grey-green tube with rounded
+  // corners; to its right a silver panel with the VHF dial (1 to 12) and the UHF dial, the small knobs, the push switch, and
+  // a grille of slots for the speaker; the flat brown feeder from the roof aerial looping from its back to the terminal on the
+  // wall. On its own low stand, the video deck on the shelf beneath; a lace cloth and a kokeshi on top. Off, its glass shows the
+  // room and the window, and the reflection moves as the eye does (the room's photograph, no render of its own).
+  // Built facing +z, turned to face the room. The cabinet, stand, deck and things on top are one mesh; the glass another.
   {
     const T = LIFE.tv
     const W = 1.3; const H = 1.02; const D = 0.95; const SH = 0.82
-    const grain: RGB = [0.3, 0.17, 0.09]
+    const plain = (geo: BufferGeometry) => uvMap(geo, () => [0.88, 0.08])
+    const grained = (geo: BufferGeometry) => uvMap(geo, (q, n) => {
+      const ax = Math.abs(n.x); const ay = Math.abs(n.y); const az = Math.abs(n.z)
+      const u = ay > ax && ay > az ? 0.5 + q.x * 0.55 + q.z * 0.05 : az > ax ? 0.5 + q.x * 0.55 : 0.5 + q.z * 0.55
+      const v = ay > ax && ay > az ? 0.3 + 0.6 * (0.5 + q.z * 0.5) : 0.27 + 0.7 * Math.min(1, Math.max(0, q.y / 2.0))
+      return [u, v]
+    })
+    // Each part is coloured by its vertex colour over the case texture: the grain (white keeps the print), or the plain corner.
     const p: Part[] = []
-    // The stand: a low cabinet of the same veneer, open in front, the video deck on its shelf.
-    p.push(box(W + 0.1, 0.05, D, 0, SH - 0.025, 0, grain, 0.012))
-    for (const s of [-1, 1]) { p.push(box(0.05, SH - 0.05, D, s * (W / 2 + 0.025), (SH - 0.05) / 2, 0, grain, 0.008)) }
-    p.push(box(W + 0.1, 0.04, D, 0, 0.06, 0, grain))
-    p.push(box(W, SH - 0.1, 0.02, 0, (SH - 0.05) / 2, -D / 2 + 0.01, [0.2, 0.13, 0.08], 0))
-    p.push(box(1.05, 0.22, 0.75, 0, 0.19, 0.02, [0.16, 0.16, 0.17]))
-    p.push(box(1.0, 0.05, 0.01, 0.0, 0.2, 0.4, [0.7, 0.7, 0.68], 0))
-    p.push(box(0.3, 0.035, 0.012, -0.2, 0.25, 0.4, [0.05, 0.05, 0.05], 0))
-    // The set.
+    const wood = (w2: number, h2: number, d2: number, x: number, y: number, z: number, rr = 0.008, k: RGB = [1, 1, 1]): Part => ({ geo: hue(grained(rr > 0 ? eased(w2, h2, d2, { r: rr, lod: 'far' }) : new BoxGeometry(w2, h2, d2)), k), m: at(x, y, z) })
+    const flat = (w2: number, h2: number, d2: number, x: number, y: number, z: number, c: RGB, rr = 0): Part => ({ geo: hue(plain(rr > 0 ? eased(w2, h2, d2, { r: rr, lod: 'far' }) : new BoxGeometry(w2, h2, d2)), c), m: at(x, y, z) })
+    // The stand: a low cabinet of the same print, open in front.
+    p.push(wood(W + 0.1, 0.05, D, 0, SH - 0.025, 0, 0.012))
+    for (const s2 of [-1, 1]) { p.push(wood(0.05, SH - 0.05, D, s2 * (W / 2 + 0.025), (SH - 0.05) / 2, 0)) }
+    p.push(wood(W + 0.1, 0.04, D, 0, 0.06, 0, 0))
+    p.push(flat(W, SH - 0.1, 0.02, 0, (SH - 0.05) / 2, -D / 2 + 0.01, [0.16, 0.1, 0.06]))
+    // The video deck: a silver-grey case, the cassette door, a row of piano keys, the dark window of its clock.
+    const vy = 0.19
+    p.push(flat(1.05, 0.22, 0.75, 0, vy, 0.02, [0.5, 0.5, 0.5], 0.006))
+    p.push(flat(1.02, 0.18, 0.01, 0, vy + 0.005, 0.4, [0.62, 0.62, 0.6]))
+    p.push(flat(0.46, 0.08, 0.008, -0.2, vy + 0.03, 0.408, [0.1, 0.1, 0.1]))
+    for (let i = 0; i < 7; i++) { p.push(flat(0.05, 0.03, 0.04, 0.12 + i * 0.054, vy - 0.045, 0.41, i === 0 ? [0.55, 0.12, 0.1] : [0.78, 0.78, 0.76], 0)) }
+    p.push(flat(0.16, 0.045, 0.006, 0.3, vy + 0.04, 0.408, [0.04, 0.07, 0.05]))
+    // The set: the cabinet, and its face of dark plastic.
     const y0 = SH + H / 2
-    p.push({ geo: hue(eased(W, H, D, { r: 0.05 }), grain), m: at(0, y0, 0) })
-    p.push(box(W - 0.12, H - 0.12, 0.02, 0, y0, D / 2 + 0.005, [0.24, 0.22, 0.2], 0))
-    // The tube: a bulging face with rounded corners, dark green-grey glass.
-    const scr = new PlaneGeometry(0.82, 0.66, 12, 10)
-    const sp = scr.getAttribute('position')
-    for (let i = 0; i < sp.count; i++) {
-      const u = sp.getX(i) / 0.41; const v = sp.getY(i) / 0.33
-      const k = Math.max(Math.abs(u), Math.abs(v)) > 0.9 ? 0.96 : 1
-      sp.setXYZ(i, sp.getX(i) * k, sp.getY(i) * k, 0.035 * (1 - u * u * 0.9) * (1 - v * v * 0.9))
+    p.push(wood(W, H, D, 0, y0, 0, 0.05))
+    p.push(flat(W - 0.08, H - 0.08, 0.03, 0, y0, D / 2 + 0.006, [0.12, 0.11, 0.1], 0.02))
+    // The tube's bezel: a frame of the dark plastic stepping in to the glass.
+    const sx = -0.15; const sw = 0.84; const sh2 = 0.64
+    for (const s2 of [-1, 1]) {
+      p.push(flat(sw + 0.1, 0.05, 0.04, sx, y0 + s2 * (sh2 / 2 + 0.03), D / 2 + 0.03, [0.07, 0.07, 0.07], 0.012))
+      p.push(flat(0.05, sh2 + 0.1, 0.04, sx + s2 * (sw / 2 + 0.03), y0, D / 2 + 0.03, [0.07, 0.07, 0.07], 0.012))
     }
-    scr.computeVertexNormals()
-    p.push({ geo: hue(scr, [0.07, 0.09, 0.085]), m: at(-0.17, y0 + 0.02, D / 2 + 0.016) })
-    // The panel: channel dial, volume, the push switch; the grille below.
-    p.push(box(0.26, H - 0.2, 0.012, 0.47, y0, D / 2 + 0.017, [0.66, 0.62, 0.55], 0))
-    for (const [dy, rr] of [[0.28, 0.07], [0.1, 0.05]] as const) {
-      const dial = new CylinderGeometry(rr, rr * 1.05, 0.05, 20); dial.rotateX(Math.PI / 2)
-      p.push({ geo: hue(dial, [0.78, 0.77, 0.74]), m: at(0.47, y0 + dy, D / 2 + 0.045) })
+    // The panel: brushed silver; the two dials, their knurled knobs and printed faces; the small knobs; the push switch; the grille.
+    const px = 0.465
+    p.push(flat(0.26, H - 0.16, 0.012, px, y0, D / 2 + 0.024, [0.7, 0.7, 0.68]))
+    const dialFace = (rr: number, x: number, y: number, region: number) => {
+      const f2 = new CircleGeometry(rr, 28)
+      uvMap(f2, (_q, _n, u, v) => [region * 0.25 + 0.01 + u * 0.23, 0.01 + v * 0.23])
+      return { geo: hue(f2, [1, 1, 1]), m: at(x, y, D / 2 + 0.072) }
     }
-    p.push(box(0.08, 0.04, 0.03, 0.47, y0 - 0.05, D / 2 + 0.03, [0.15, 0.15, 0.15], 0))
-    for (let i = 0; i < 7; i++) { p.push(box(0.2, 0.012, 0.006, 0.47, y0 - 0.15 - i * 0.03, D / 2 + 0.025, [0.12, 0.1, 0.09], 0)) }
+    for (const [dy, rr, region] of [[0.3, 0.075, 0], [0.11, 0.055, 1]] as const) {
+      const knob = new CylinderGeometry(rr, rr * 1.04, 0.04, 48); knob.rotateX(Math.PI / 2)
+      const kp = knob.getAttribute('position')
+      for (let i = 0; i < kp.count; i++) { const a2 = Math.atan2(kp.getY(i), kp.getX(i)); const k2 = 1 + 0.03 * Math.cos(a2 * 12); if (Math.hypot(kp.getX(i), kp.getY(i)) > rr * 0.9) { kp.setX(i, kp.getX(i) * k2); kp.setY(i, kp.getY(i) * k2) } }
+      knob.computeVertexNormals()
+      p.push({ geo: hue(plain(knob), [0.2, 0.2, 0.2]), m: at(px, y0 + dy, D / 2 + 0.05) })
+      p.push(dialFace(rr * 0.82, px, y0 + dy, region))
+    }
+    for (const dx of [-0.07, 0.0, 0.07]) {
+      const k3 = new CylinderGeometry(0.018, 0.02, 0.03, 12); k3.rotateX(Math.PI / 2)
+      p.push({ geo: hue(plain(k3), [0.15, 0.15, 0.15]), m: at(px + dx, y0 - 0.02, D / 2 + 0.045) })
+    }
+    p.push(flat(0.09, 0.04, 0.03, px, y0 - 0.09, D / 2 + 0.035, [0.82, 0.82, 0.8], 0.006))
+    for (let i = 0; i < 9; i++) { p.push(flat(0.2, 0.009, 0.006, px, y0 - 0.16 - i * 0.024, D / 2 + 0.031, [0.05, 0.05, 0.05])) }
+    // The maker's badge, under the tube, unreadable at this distance.
+    p.push(flat(0.16, 0.025, 0.006, sx, y0 - sh2 / 2 - 0.035, D / 2 + 0.05, [0.85, 0.83, 0.78]))
+    // The feeder: flat brown twin-lead, from the terminal on the back down behind the stand and along the floor to the wall.
+    {
+      const lead = tube([new Vector3(0.3, y0 + 0.3, -D / 2 - 0.01), new Vector3(0.35, y0 + 0.1, -D / 2 - 0.08), new Vector3(0.45, SH - 0.2, -D / 2 - 0.12), new Vector3(0.62, 0.012, -D / 2 - 0.15), new Vector3(0.85, 0.012, -D / 2 - 0.2), new Vector3(0.95, 0.15, -D / 2 - 0.26)], () => 0.009, 4)
+      p.push({ geo: hue(plain(lead), [0.32, 0.22, 0.14]) })
+      // The wall terminal it ends at: a small cream plate on the skirting.
+      p.push(flat(0.1, 0.12, 0.03, 0.95, 0.2, -D / 2 - 0.27, [0.86, 0.84, 0.76], 0.008))
+    }
     // The lace cloth on top, hanging over the front, and a kokeshi doll standing on it.
     const lace = new CircleGeometry(0.42, 24); lace.rotateX(-Math.PI / 2)
-    const lp = lace.getAttribute('position')
-    for (let i = 0; i < lp.count; i++) { const d = Math.hypot(lp.getX(i), lp.getZ(i)); if (d > 0.3) { lp.setY(i, -(d - 0.3) * 0.15) } }
-    p.push({ geo: hue(lace, (q) => { const a = Math.atan2(q.z, q.x); const w = 0.9 + 0.08 * Math.sin(a * 24); return [w, w, w * 0.97] }), m: at(0.1, SH + H + 0.004, 0.15) })
+    const lp2 = lace.getAttribute('position')
+    for (let i = 0; i < lp2.count; i++) { const d = Math.hypot(lp2.getX(i), lp2.getZ(i)); if (d > 0.3) { lp2.setY(i, -(d - 0.3) * 0.15) } }
+    p.push({ geo: hue(plain(lace), (q) => { const a2 = Math.atan2(q.z, q.x); const w2 = 0.9 + 0.08 * Math.sin(a2 * 24); return [w2, w2, w2 * 0.97] }), m: at(0.1, SH + H + 0.004, 0.15) })
     const body = lathe([[0, 0], [0.05, 0], [0.055, 0.02], [0.045, 0.12], [0.05, 0.2], [0.03, 0.22], [0, 0.22]], 16)
-    p.push({ geo: hue(body, (q) => q.y > 0.05 && q.y < 0.18 && Math.sin(q.y * 90) > 0.3 ? [0.75, 0.12, 0.1] : [0.86, 0.72, 0.5]), m: at(0.32, SH + H + 0.005, 0.18) })
+    p.push({ geo: hue(plain(body), (q) => q.y > 0.05 && q.y < 0.18 && Math.sin(q.y * 90) > 0.3 ? [0.75, 0.12, 0.1] : [0.86, 0.72, 0.5]), m: at(0.32, SH + H + 0.005, 0.18) })
     const head = new SphereGeometry(0.06, 14, 10); head.scale(1, 0.9, 0.95)
-    p.push({ geo: hue(head, (q) => q.y > 0.015 ? [0.08, 0.07, 0.07] : [0.94, 0.88, 0.8]), m: at(0.32, SH + H + 0.27, 0.18) })
-    thing('terebi', p, sheen, T.x, FLOOR, T.z, Math.PI / 2)
+    p.push({ geo: hue(plain(head), (q) => q.y > 0.015 ? [0.08, 0.07, 0.07] : [0.94, 0.88, 0.8]), m: at(0.32, SH + H + 0.27, 0.18) })
+    const caseMat = keep(new MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.4, map: keep(tvTexture(kit.seed + 1510)) }))
+    thing('terebi', p, caseMat, T.x, FLOOR, T.z, Math.PI / 2)
+    // The tube: a bulging face with rounded corners, dark grey-green glass, glossy.
+    const scr = new PlaneGeometry(sw, sh2, 16, 12)
+    const sp = scr.getAttribute('position')
+    for (let i = 0; i < sp.count; i++) {
+      const u = sp.getX(i) / (sw / 2); const v = sp.getY(i) / (sh2 / 2)
+      // Corners rounded: the tube's face is a rounded rectangle; what lies past a corner's arc is drawn onto it.
+      const cr = 0.11; const hx = sw / 2 - cr; const hy = sh2 / 2 - cr
+      let x = sp.getX(i); let y = sp.getY(i)
+      const dx = Math.abs(x) - hx; const dy = Math.abs(y) - hy
+      if (dx > 0 && dy > 0) { const k = Math.min(1, cr / Math.hypot(dx, dy)); x = Math.sign(x) * (hx + dx * k); y = Math.sign(y) * (hy + dy * k) }
+      sp.setXYZ(i, x, y, 0.05 * (1 - u * u * 0.85) * (1 - v * v * 0.85))
+    }
+    scr.computeVertexNormals()
+    const glass = keep(new MeshPhysicalMaterial({ color: '#232926', roughness: 0.07, metalness: 0, clearcoat: 0.6, clearcoatRoughness: 0.04, envMapIntensity: 1.5 }))
+    const tg = new Group(); tg.position.set(T.x, FLOOR, T.z); tg.rotation.y = Math.PI / 2; g.add(tg)
+    const tube2 = new Mesh(keep(scr), glass)
+    tube2.position.set(sx, y0, D / 2 + 0.035)
+    tube2.userData.info = 'terebi'
+    tg.add(tube2)
     shades.flat(T.x, FLOOR + 0.004, T.z, D + 0.5, W + 0.5, 0.6, 'rect', Math.PI / 2)
   }
 

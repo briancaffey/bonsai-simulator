@@ -27,8 +27,9 @@
 import {
   Group, Mesh, PlaneGeometry, CylinderGeometry, TorusGeometry, SphereGeometry, BoxGeometry, ExtrudeGeometry, ShapeGeometry, Shape, Path,
   MeshStandardMaterial, MeshPhysicalMaterial, MeshBasicMaterial, PointsMaterial, Points, BufferGeometry, Float32BufferAttribute,
-  Color, Vector2, Vector3, Matrix4, Quaternion, Euler, DoubleSide, AdditiveBlending, CatmullRomCurve3, type Object3D
+  Color, Vector2, Vector3, Matrix4, Quaternion, Euler, DoubleSide, AdditiveBlending, CatmullRomCurve3, EquirectangularReflectionMapping, NearestFilter, type Object3D, type Material
 } from 'three'
+import { KITCHEN_LAMP, kitchenLamp } from './light'
 import { rand, lerp, smooth, noise3, makeRng } from './rng'
 import { canvas, tex } from './textures'
 import { lump } from './pot'
@@ -47,7 +48,7 @@ export const DAIDOKORO = { x0: NORTH.x0, x1: IN.line, z0: NORTH.mid, z1: NORTH.z
 export const KAMADO = { x0: 16.1, x1: IN.x1, z0: 0.1, z1: 2.42, top: DOMA + 1.3, holes: [0.72, 1.8], hx: 16.8, hr: 0.35 }
 /** The window over the sink, in the north wall. */
 export const WINDOW = { z0: 2.6, z1: 4.0, y0: 1.25, y1: 2.55 }
-const SINK = { x0: 16.72, z0: 2.5, z1: 4.1, top: DOMA + 1.95 }
+const SINK = { x0: 16.25, z0: 2.5, z1: 4.1, top: DOMA + 1.95 }
 const JAR = { x: 16.98, z: 4.5, r: 0.42, h: 1.35 }
 /** The back door, west onto the garden. */
 const BACK = { x0: 14.75, x1: 16.35, head: 2.9 }
@@ -56,8 +57,8 @@ const STONE = { x: 15.55, z: 5.68, top: -1.18 }
 const PATH: ReadonlyArray<readonly [number, number, number]> = [[14.55, 6.45, 0.4], [13.45, 7.15, 0.42], [12.3, 7.7, 0.4], [11.05, 8.15, 0.42]]
 const CUPBOARD = { x0: 12.62, x1: 14.42, z0: 4.42, z1: IN.z1, h: 1.9 }
 const BALE = { x: 14.98, z: 1.0, r: 0.27 }
-/** The fluorescent ring, hung from the round beam. */
-const LAMP = { x: 15.95, y: 3.2, z: 3.3 }
+/** The fluorescent ring, hung from the round beam over the way between the stove and the sink; its tubes where light.ts lights the room from. */
+const LAMP = { x: KITCHEN_LAMP.x, y: KITCHEN_LAMP.y + 0.04, z: KITCHEN_LAMP.z }
 /** The sack of rice, and the bucket under the sink. */
 const SACK = { x: 14.95, z: 4.45 }
 /** The refrigerator, its back to the living room's fusuma beside the cupboard; the rice tub by the step. */
@@ -132,15 +133,16 @@ function tileTexture (seed: number) {
   const W = 512; const n = 8; const s = W / n
   const { c, ctx } = canvas(W, W)
   const r = makeRng(seed)
-  ctx.fillStyle = '#3a3632'; ctx.fillRect(0, 0, W, W)
+  // The grout: a few millimetres of cement, gone grey-brown.
+  ctx.fillStyle = '#7a7268'; ctx.fillRect(0, 0, W, W)
   for (let i = 0; i < n; i++) {
     for (let j = 0; j < n; j++) {
       const l = 84 + r() * 7
       ctx.fillStyle = `hsl(${36 + r() * 10}, ${16 + r() * 12}%, ${l}%)`
-      ctx.fillRect(i * s + 4, j * s + 4, s - 8, s - 8)
+      ctx.fillRect(i * s + 1.5, j * s + 1.5, s - 3, s - 3)
       const g = ctx.createRadialGradient(i * s + s / 2, j * s + s / 2, s * 0.2, i * s + s / 2, j * s + s / 2, s * 0.7)
       g.addColorStop(0, 'rgba(255,255,255,0.08)'); g.addColorStop(1, 'rgba(90,70,40,0.12)')
-      ctx.fillStyle = g; ctx.fillRect(i * s + 3, j * s + 3, s - 6, s - 6)
+      ctx.fillStyle = g; ctx.fillRect(i * s + 1.5, j * s + 1.5, s - 3, s - 3)
     }
   }
   return tex(c)
@@ -173,6 +175,138 @@ function puffTexture () {
   return tex(c, { repeat: false })
 }
 
+/**
+ * The sink's top, seen from above (u along its length, v from the front back):
+ * colour, roughness and metalness (green, blue), and the normal. Brushed along
+ * its length; the drainer pressed in ribs; limescale dried in rings where the
+ * water stands and round the drain, chalky and dull; the bowl's floor scuffed.
+ */
+function sinkTextures (seed: number, at: { drain: [number, number], drainer: [number, number, number, number], bowl: [number, number, number, number], ribs: number }) {
+  const N = 256
+  const r = makeRng(seed)
+  const hgt = new Float32Array(N * N); const rough = new Float32Array(N * N); const lime = new Float32Array(N * N); const dirt = new Float32Array(N * N)
+  // The brushing: a random value per row, drifting slowly along it.
+  const row = Array.from({ length: N }, () => r())
+  const [du0, du1, dv0, dv1] = at.drainer
+  const [bu0, bu1, bv0, bv1] = at.bowl
+  const spots: Array<[number, number, number]> = []
+  for (let i = 0; i < 70; i++) {
+    // Most of the drops dried where water stands: in the bowl, on the drainer, under the tap.
+    const k = r()
+    const u = k < 0.5 ? lerp(bu0, bu1, r()) : k < 0.85 ? lerp(du0, du1, r()) : r()
+    const v = k < 0.5 ? lerp(bv0, bv1, r()) : k < 0.85 ? lerp(dv0, dv1, r()) : r()
+    spots.push([u, v, 0.006 + r() * 0.02])
+  }
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const u = x / N; const v = y / N; const i = y * N + x
+      const brush = ((row[y] as number) - 0.5) * 0.6 + noise3(u * 6, v * 90, 0, seed % 97) * 0.4
+      let h = brush * 0.012
+      const inDrainer = u > du0 && u < du1 && v > dv0 && v < dv1
+      if (inDrainer) {
+        // Ribs pressed across the front-to-back, running toward the bowl.
+        const ph = (v - dv0) * at.ribs
+        const k2 = Math.min(smooth(du0, du0 + 0.03, u), smooth(du1, du1 - 0.03, u), smooth(dv0, dv0 + 0.02, v), smooth(dv1, dv1 - 0.02, v))
+        h += k2 * (0.5 - 0.5 * Math.cos(ph * Math.PI * 2)) * 2.2
+      }
+      // Limescale: rings where drops dried, a tide line round the drain, a film along the drainer's grooves.
+      let l = 0
+      for (const [su, sv, sr] of spots) {
+        const d = Math.hypot(u - su, v - sv) / sr
+        if (d < 1.3) { l = Math.max(l, Math.exp(-Math.pow((d - 1) / 0.18, 2)) * 0.8 + (d < 1 ? 0.15 : 0)) }
+      }
+      const dd = Math.hypot(u - at.drain[0], (v - at.drain[1]) * 1.3)
+      l = Math.max(l, Math.exp(-Math.pow((dd - 0.13) / 0.025, 2)) * 0.6)
+      if (inDrainer) { l = Math.max(l, 0.25 * Math.pow(0.5 + 0.5 * Math.cos((v - dv0) * at.ribs * Math.PI * 2), 6) * (0.5 + 0.5 * noise3(u * 30, v * 30, 1, 5))) }
+      const inBowl = u > bu0 && u < bu1 && v > bv0 && v < bv1
+      // The bowl's floor scuffed by pans: rougher, in swirls.
+      const scuff = inBowl ? 0.06 * (0.5 + 0.5 * noise3(u * 40, v * 40, 3, 11)) : 0
+      // The first rows are kept plain: the sink's other pieces (its apron, splash-back, lip) take their finish from there.
+      const kept = v < 0.035 ? 0 : 1
+      hgt[i] = h; lime[i] = Math.min(1, l) * kept; rough[i] = 0.26 + brush * 0.05 + scuff
+      dirt[i] = Math.exp(-Math.pow(dd / 0.09, 2)) * 0.4 * kept
+    }
+  }
+  const make = (fn: (i: number) => [number, number, number]) => {
+    const { c, ctx } = canvas(N, N)
+    const img = ctx.createImageData(N, N)
+    for (let i = 0; i < N * N; i++) { const [a, b, d] = fn(i); img.data[i * 4] = a; img.data[i * 4 + 1] = b; img.data[i * 4 + 2] = d; img.data[i * 4 + 3] = 255 }
+    ctx.putImageData(img, 0, 0)
+    return c
+  }
+  const map = tex(make((i) => {
+    const l = lime[i] as number; const k = 1 - (dirt[i] as number)
+    return [Math.round(255 * k * lerp(1, 0.97, l)), Math.round(255 * k * lerp(1, 0.96, l)), Math.round(255 * k * lerp(1, 0.9, l))]
+  }), { repeat: false })
+  const orm = tex(make((i) => {
+    const l = lime[i] as number
+    return [255, Math.round(255 * Math.min(1, lerp(rough[i] as number, 0.75, l) + (dirt[i] as number) * 0.3)), Math.round(255 * lerp(1, 0.2, l))]
+  }), { repeat: false, srgb: false })
+  const normal = tex(make((i) => {
+    const x = i % N; const y = Math.floor(i / N)
+    const hx = (hgt[y * N + Math.min(N - 1, x + 1)] as number) - (hgt[y * N + Math.max(0, x - 1)] as number)
+    const hy = (hgt[Math.min(N - 1, y + 1) * N + x] as number) - (hgt[Math.max(0, y - 1) * N + x] as number)
+    const nx = -hx * 0.5; const ny = hy * 0.5; const nz = 1
+    const k = 1 / Math.hypot(nx, ny, nz)
+    return [Math.round((nx * k * 0.5 + 0.5) * 255), Math.round((ny * k * 0.5 + 0.5) * 255), Math.round((nz * k * 0.5 + 0.5) * 255)]
+  }), { repeat: false, srgb: false })
+  return { map, orm, normal }
+}
+
+/**
+ * What the kitchen's glossy things see round them, as a picture of the whole
+ * sphere (u round from the north, the window over the sink, v from the zenith
+ * down): by day the window over the sink, bright with the north garden behind
+ * its bars, the back door's light low to the west, the earth walls, the black
+ * roof; after dark the window black, the walls and the ring of the lamp in its
+ * shade the only light.
+ */
+function kitchenEnv (night: boolean) {
+  const W = 256; const H = 128
+  const { c, ctx } = canvas(W, H)
+  const rr = makeRng(night ? 871 : 870)
+  // Rows: up is the top; the horizon in the middle. Columns: u = 0.5 looks north (+x), 0.75 west (+z), 0.25 south.
+  const sky = ctx.createLinearGradient(0, 0, 0, H)
+  if (night) {
+    sky.addColorStop(0, '#141210'); sky.addColorStop(0.35, '#3a3630'); sky.addColorStop(0.5, '#4a443c'); sky.addColorStop(0.62, '#34302a'); sky.addColorStop(1, '#1a1714')
+  } else {
+    sky.addColorStop(0, '#1d1915'); sky.addColorStop(0.3, '#4a443c'); sky.addColorStop(0.5, '#6e675c'); sky.addColorStop(0.56, '#4c443a'); sky.addColorStop(1, '#2e2924')
+  }
+  ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H)
+  // Blotches in the plaster and the smoke.
+  for (let i = 0; i < 90; i++) { ctx.fillStyle = `rgba(${rr() < 0.5 ? '0,0,0' : '255,240,220'},${0.03 + rr() * 0.05})`; ctx.fillRect(rr() * W, rr() * H * 0.9, 4 + rr() * 30, 3 + rr() * 14) }
+  // The window over the sink: north, from a little above the horizon to high up.
+  const wx0 = W * 0.4; const wx1 = W * 0.6; const wy0 = H * 0.1; const wy1 = H * 0.42
+  if (night) {
+    ctx.fillStyle = '#030404'; ctx.fillRect(wx0, wy0, wx1 - wx0, wy1 - wy0)
+  } else {
+    const g = ctx.createLinearGradient(0, wy0, 0, wy1)
+    g.addColorStop(0, '#f4f6f6'); g.addColorStop(0.45, '#dfe6e4'); g.addColorStop(0.75, '#a9b996'); g.addColorStop(1, '#7d8d68')
+    ctx.fillStyle = g; ctx.fillRect(wx0, wy0, wx1 - wx0, wy1 - wy0)
+  }
+  // Its bamboo bars and frame.
+  ctx.fillStyle = night ? '#0c0b0a' : '#3a3024'
+  for (let x = wx0; x <= wx1; x += (wx1 - wx0) / 9) { ctx.fillRect(x - 1, wy0, 2.5, wy1 - wy0) }
+  ctx.fillRect(wx0 - 3, wy0 - 3, wx1 - wx0 + 6, 4); ctx.fillRect(wx0 - 3, wy1, wx1 - wx0 + 6, 4)
+  if (!night) {
+    // The back door's daylight, low in the west wall.
+    const d = ctx.createLinearGradient(0, H * 0.35, 0, H * 0.62)
+    d.addColorStop(0, 'rgba(200,210,205,0.55)'); d.addColorStop(1, 'rgba(120,120,100,0.3)')
+    ctx.fillStyle = d; ctx.fillRect(W * 0.71, H * 0.35, W * 0.07, H * 0.27)
+  } else {
+    // The walls toward the lamp lit, the rest falling away; the lamp's ring and the inside of its shade, overhead toward the room.
+    const wash = ctx.createRadialGradient(W * 0.1, H * 0.3, 2, W * 0.1, H * 0.3, W * 0.4)
+    wash.addColorStop(0, 'rgba(150,142,128,0.5)'); wash.addColorStop(1, 'rgba(0,0,0,0)')
+    ctx.fillStyle = wash; ctx.fillRect(0, 0, W, H); ctx.fillStyle = wash; ctx.save(); ctx.translate(W, 0); ctx.fillRect(-W, 0, W, H); ctx.restore()
+    const lg = ctx.createRadialGradient(W * 0.1, H * 0.16, 1, W * 0.1, H * 0.16, W * 0.09)
+    lg.addColorStop(0, 'rgba(255,255,252,1)'); lg.addColorStop(0.35, 'rgba(240,244,240,0.85)'); lg.addColorStop(0.7, 'rgba(120,118,110,0.35)'); lg.addColorStop(1, 'rgba(0,0,0,0)')
+    ctx.fillStyle = lg; ctx.fillRect(0, 0, W * 0.25, H * 0.4)
+  }
+  const t = tex(c, { repeat: false })
+  t.mapping = EquirectangularReflectionMapping
+  return t
+}
+
 export function buildDaidokoro (kit: HouseKit): Daidokoro {
   const g = new Group()
   g.userData.info = 'daidokoro'
@@ -192,6 +326,8 @@ export function buildDaidokoro (kit: HouseKit): Daidokoro {
   type RGB = [number, number, number]
   const glazeKitchen = keep(new MeshPhysicalMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.3, clearcoat: 0.6 }))
   const enamel = keep(new MeshPhysicalMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.3, clearcoat: 0.6, clearcoatRoughness: 0.2 }))
+  /** What reflects the room: given the kitchen's own surroundings (`kitchenEnv`), by day and after dark, not the bonsai room's photograph. */
+  const glossy: Material[] = [iron, steel, glazeKitchen, enamel]
   const hue = (geo: BufferGeometry, c: [number, number, number] | ((p: Vector3) => [number, number, number])) => tint(geo, typeof c === 'function' ? c : () => c)
   /** Over the earth floor the kitchen is open to the roof: the underside of its boards, black with smoke, is this high. */
   const OPEN = CEIL + 0.9
@@ -360,6 +496,7 @@ export function buildDaidokoro (kit: HouseKit): Daidokoro {
     const tiles = keep(tileTexture(kit.seed + 806))
     tiles.repeat.set(0.5, 0.5)
     const glazed = keep(new MeshPhysicalMaterial({ color: '#e4ddd0', vertexColors: true, map: tiles, roughness: 0.4, clearcoat: 0.5, clearcoatRoughness: 0.3 }))
+    glossy.push(glazed)
     add(kamado, body, glazed, 0, 0, 0, { cast: true })
     // The floor of each fire hole, deep in: ash and embers.
     for (const hz of K.holes) {
@@ -441,6 +578,7 @@ export function buildDaidokoro (kit: HouseKit): Daidokoro {
     const bail: Vector3[] = []
     for (let i = 0; i <= 14; i++) { const a = i / 14 * Math.PI; bail.push(new Vector3(Math.cos(a) * 0.17, 0.25 + Math.sin(a) * 0.17, 0)) }
     const alu = keep(new MeshStandardMaterial({ color: '#b8b6b0', roughness: 0.42, metalness: 0.75, map: kit.speckle.map }))
+    glossy.push(alu)
     const kg = new Group(); kg.position.copy(kettleAt); kg.rotation.y = -0.9
     kettle.add(kg)
     add(kg, merge([{ geo: body }, { geo: lid }, { geo: spout }, { geo: tube(bail, () => 0.007, 5) }]), alu, 0, 0, 0, { cast: true })
@@ -519,65 +657,143 @@ export function buildDaidokoro (kit: HouseKit): Daidokoro {
   {
     const S = SINK
     const w = IN.x1 - S.x0; const l = S.z1 - S.z0; const cx = (S.x0 + IN.x1) / 2; const cz = (S.z0 + S.z1) / 2
-    // A pressed stainless sink of the seventies: a ribbed drainer toward the stove, the bowl beyond, a splash-back up the wall; on a stand of square steel tube.
-    const bz0 = S.z0 + 0.72; const bz1 = S.z1 - 0.08; const bx0 = S.x0 + 0.1; const bx1 = IN.x1 - 0.12; const bd = 0.42
-    // Stainless, brushed along its length: one mesh, the bowl darker where it is wet, a few drops left in it, the front edge rolled.
-    const ss: Part[] = []
-    const sheet: RGB = [0.92, 0.93, 0.94]; const wet: RGB = [0.58, 0.6, 0.62]
-    const sbx = (w2: number, h2: number, d2: number, x: number, y: number, z: number, c: RGB) => { ss.push({ geo: hue(new BoxGeometry(w2, h2, d2), c), m: at(x, y, z) }) }
-    const top = S.top - 0.0125
-    sbx(w, 0.025, bz0 - S.z0, cx, top, (S.z0 + bz0) / 2, sheet)
-    sbx(w, 0.025, S.z1 - bz1, cx, top, (bz1 + S.z1) / 2, sheet)
-    sbx(bx0 - S.x0, 0.025, bz1 - bz0, (S.x0 + bx0) / 2, top, (bz0 + bz1) / 2, sheet)
-    sbx(IN.x1 - bx1, 0.025, bz1 - bz0, (bx1 + IN.x1) / 2, top, (bz0 + bz1) / 2, sheet)
-    const lip = tube([new Vector3(S.x0 - 0.005, S.top - 0.015, S.z0), new Vector3(S.x0 - 0.005, S.top - 0.015, S.z1)], () => 0.02, 10)
-    ss.push({ geo: hue(lip, [1, 1, 1]) })
-    sbx(0.012, 0.09, l, S.x0 + 0.005, S.top - 0.07, cz, sheet)
-    for (let i = 0; i < 6; i++) { ss.push({ geo: hue(tube([new Vector3(S.x0 + 0.12, S.top + 0.001, S.z0 + 0.1 + i * 0.1), new Vector3(IN.x1 - 0.2, S.top + 0.001, S.z0 + 0.1 + i * 0.1)], () => 0.008, 6), sheet) }) }
-    sbx(0.012, bd, bz1 - bz0, bx0, S.top - bd / 2, (bz0 + bz1) / 2, wet)
-    sbx(0.012, bd, bz1 - bz0, bx1, S.top - bd / 2, (bz0 + bz1) / 2, wet)
-    sbx(bx1 - bx0, bd, 0.012, (bx0 + bx1) / 2, S.top - bd / 2, bz0, wet)
-    sbx(bx1 - bx0, bd, 0.012, (bx0 + bx1) / 2, S.top - bd / 2, bz1, wet)
-    sbx(bx1 - bx0, 0.012, bz1 - bz0, (bx0 + bx1) / 2, S.top - bd, (bz0 + bz1) / 2, [0.5, 0.52, 0.54])
-    ss.push({ geo: hue(new CylinderGeometry(0.05, 0.05, 0.006, 16), [0.18, 0.18, 0.2]), m: at((bx0 + bx1) / 2, S.top - bd + 0.008, (bz0 + bz1) / 2) })
-    for (let i = 0; i < 7; i++) {
-      const d = new SphereGeometry(0.012 + r() * 0.008, 8, 5); d.scale(1, 0.35, 1)
-      ss.push({ geo: hue(d, [1, 1, 1]), m: at(rand(r, bx0 + 0.05, bx1 - 0.05), S.top - bd + 0.008, rand(r, bz0 + 0.05, bz1 - 0.05)) })
+    // A stainless sink of the seventies, pressed from one sheet: the deck with its ribbed drainer toward the stove, sloping a
+    // little to the bowl; the bowl deep, its corners and floor rounded by the press; the front rolled under, a splash-back up the
+    // wall. One mesh, a height field over the top, its grid drawn in close where the sheet bends.
+    const bz0 = S.z0 + 0.7; const bz1 = S.z1 - 0.09; const bx0 = S.x0 + 0.14; const bx1 = IN.x1 - 0.12; const bd = 0.45; const br = 0.1
+    const dz1 = bz0 - 0.09
+    const bowlSD = (x: number, z: number) => {
+      const qx = Math.abs(x - (bx0 + bx1) / 2) - ((bx1 - bx0) / 2 - br); const qz = Math.abs(z - (bz0 + bz1) / 2) - ((bz1 - bz0) / 2 - br)
+      return Math.hypot(Math.max(qx, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qz), 0) - br
     }
-    sbx(0.02, 0.42, l, IN.x1 - 0.01, S.top + 0.21, cz, sheet)
-    add(sink, merge(ss), keep(new MeshPhysicalMaterial({ color: '#cdd3d8', vertexColors: true, metalness: 1, roughness: 0.3, anisotropy: 0.85, clearcoat: 0.2 })), 0, 0, 0, { cast: true })
+    const height = (x: number, z: number) => {
+      const sd = bowlSD(x, z)
+      if (sd < 0) {
+        // Down the wall with a little draft, round at the floor; the floor falls to the drain.
+        const t = Math.min(1, -sd / 0.07)
+        const drain = Math.hypot(x - (bx0 + bx1) / 2, z - (bz0 + bz1) / 2)
+        return -bd * (1 - (1 - t) * (1 - t)) - 0.012 * t * Math.max(0, 1 - drain / 0.45)
+      }
+      // The drainer: pressed down a little, its ribs in the normal map, falling toward the bowl.
+      const inX = smooth(S.x0 + 0.08, S.x0 + 0.13, x) * smooth(IN.x1 - 0.08, IN.x1 - 0.13, x)
+      const inZ = smooth(S.z0 + 0.06, S.z0 + 0.11, z) * smooth(dz1 + 0.04, dz1 - 0.01, z)
+      return -inX * inZ * (0.008 + 0.014 * (z - S.z0) / (dz1 - S.z0))
+    }
+    /** Grid lines: every `step`, and close together where the sheet bends. */
+    const lines = (a0: number, a1: number, step: number, bends: number[]) => {
+      const v: number[] = []
+      for (let a = a0; a < a1; a += step) { v.push(a) }
+      v.push(a1)
+      for (const e of bends) { for (const d of [-0.03, -0.012, 0, 0.008, 0.018, 0.03, 0.045, 0.062, 0.08]) { v.push(e + d) } }
+      return v.filter(a => a >= a0 && a <= a1).sort((p, q) => p - q).filter((a, i, arr) => i === 0 || a - (arr[i - 1] as number) > 0.004)
+    }
+    const xsAll = lines(S.x0 + 0.03, IN.x1 - 0.02, 0.07, [S.x0 + 0.08, IN.x1 - 0.12, bx0, bx1 - 0.08])
+    const zsAll = lines(S.z0, S.z1, 0.07, [S.z0 + 0.06, dz1 - 0.01, bz0, bz1 - 0.08])
+    const nx = xsAll.length; const nz = zsAll.length
+    const pos = new Float32Array(nx * nz * 3); const uvs = new Float32Array(nx * nz * 2); const col = new Float32Array(nx * nz * 3)
+    for (let i = 0; i < nx; i++) {
+      for (let j = 0; j < nz; j++) {
+        const x = xsAll[i] as number; const z = zsAll[j] as number; const k = i * nz + j
+        const h = height(x, z)
+        pos[k * 3] = x; pos[k * 3 + 1] = S.top + h; pos[k * 3 + 2] = z
+        uvs[k * 2] = (z - S.z0) / l; uvs[k * 2 + 1] = 1 - (x - S.x0) / w
+        // Wet and dull down in the bowl; rubbed bright along the front edge where hands go.
+        const wetK = smooth(-0.05, -0.3, h) * 0.22
+        const rub = Math.exp(-Math.pow((x - S.x0 - 0.05) / 0.06, 2)) * 0.08
+        const c = 1 - wetK + rub
+        col[k * 3] = c; col[k * 3 + 1] = c; col[k * 3 + 2] = c * 1.01
+      }
+    }
+    const idx: number[] = []
+    for (let i = 0; i < nx - 1; i++) { for (let j = 0; j < nz - 1; j++) { const a = i * nz + j; const b2 = a + nz; idx.push(a, a + 1, b2, b2, a + 1, b2 + 1) } }
+    const deck = new BufferGeometry()
+    deck.setAttribute('position', new Float32BufferAttribute(pos, 3))
+    deck.setAttribute('uv', new Float32BufferAttribute(uvs, 2))
+    deck.setAttribute('color', new Float32BufferAttribute(col, 3))
+    deck.setIndex(idx)
+    deck.computeVertexNormals()
+    const ss: Part[] = [{ geo: deck }]
+    // The other pieces take the textures' plain front margin, laid so that no face's coordinates collapse (the normal map needs them to turn).
+    const plain = (geo: BufferGeometry, c: RGB) => {
+      hue(geo, c)
+      const p = geo.getAttribute('position'); const a = new Float32Array(p.count * 2)
+      for (let i = 0; i < p.count; i++) { a[i * 2] = 0.5 + 0.1 * (p.getZ(i) - 3.3) + 0.15 * p.getY(i); a[i * 2 + 1] = 0.985 - 0.01 * (p.getX(i) - 16.9 + 0.5 * p.getY(i)) }
+      geo.setAttribute('uv', new Float32BufferAttribute(a, 2))
+      return geo
+    }
+    // The front: the sheet rolled over and down into an apron; the splash-back turned up the wall, its top folded back.
+    ss.push({ geo: plain(tube([new Vector3(S.x0 + 0.018, S.top - 0.012, S.z0 - 0.01), new Vector3(S.x0 + 0.018, S.top - 0.012, S.z1 + 0.01)], () => 0.016, 12), [0.98, 0.98, 0.99]) })
+    ss.push({ geo: plain(new BoxGeometry(0.01, 0.13, l + 0.02), [0.9, 0.9, 0.91]), m: at(S.x0 + 0.006, S.top - 0.085, cz) })
+    for (const z of [S.z0 - 0.005, S.z1 + 0.005]) { ss.push({ geo: plain(new BoxGeometry(w, 0.13, 0.01), [0.88, 0.88, 0.89]), m: at(cx, S.top - 0.085, z) }) }
+    ss.push({ geo: plain(new BoxGeometry(0.012, 0.4, l + 0.02), [0.95, 0.95, 0.96]), m: at(IN.x1 - 0.014, S.top + 0.2, cz) })
+    ss.push({ geo: plain(tube([new Vector3(IN.x1 - 0.03, S.top + 0.4, S.z0 - 0.01), new Vector3(IN.x1 - 0.03, S.top + 0.4, S.z1 + 0.01)], () => 0.014, 8), [0.98, 0.98, 0.99]) })
+    // Where the splash-back meets the deck, a rounded cove.
+    ss.push({ geo: plain(tube([new Vector3(IN.x1 - 0.03, S.top + 0.012, S.z0), new Vector3(IN.x1 - 0.03, S.top + 0.012, S.z1)], () => 0.014, 8), [0.92, 0.92, 0.93]) })
+    // The drain: a slotted cap in the bowl's floor, and a few drops left on the deck.
+    ss.push({ geo: plain(new CylinderGeometry(0.055, 0.058, 0.01, 20), [0.42, 0.42, 0.43]), m: at((bx0 + bx1) / 2, S.top - bd - 0.008, (bz0 + bz1) / 2) })
+    for (let i = 0; i < 9; i++) {
+      const d = new SphereGeometry(0.008 + r() * 0.008, 8, 5); d.scale(1, 0.3, 1)
+      const x = rand(r, bx0 + 0.04, bx1 - 0.04); const z = rand(r, i < 5 ? bz0 + 0.04 : S.z0 + 0.12, i < 5 ? bz1 - 0.04 : dz1 - 0.05)
+      ss.push({ geo: plain(d, [1.1, 1.1, 1.12]), m: at(x, S.top + height(x, z) + 0.002, z) })
+    }
+    // Its textures are laid over the top as seen from above, the length (z) across, the front (x0) at the top.
+    const steelTex = sinkTextures(kit.seed + 843, {
+      drain: [((bz0 + bz1) / 2 - S.z0) / l, ((bx0 + bx1) / 2 - S.x0) / w],
+      drainer: [0.11 / l, (dz1 - S.z0) / l, 0.13 / w, (IN.x1 - 0.13 - S.x0) / w],
+      bowl: [(bz0 - S.z0) / l, (bz1 - S.z0) / l, (bx0 - S.x0) / w, (bx1 - S.x0) / w],
+      ribs: w / 0.065
+    })
+    for (const t of Object.values(steelTex)) { keep(t) }
+    const steelMat = keep(new MeshPhysicalMaterial({ color: '#b9bec2', vertexColors: true, metalness: 1, roughness: 1, map: steelTex.map, roughnessMap: steelTex.orm, metalnessMap: steelTex.orm, normalMap: steelTex.normal, normalScale: new Vector2(0.6, 0.6), anisotropy: 0, envMapIntensity: 1 }))
+    glossy.push(steelMat)
+    add(sink, merge(ss), steelMat, 0, 0, 0, { cast: true })
     // The stand: square tube painted grey-green, chipped.
     const stand = batch()
     for (const z of [S.z0 + 0.06, S.z1 - 0.06]) {
-      for (const x of [S.x0 + 0.07, IN.x1 - 0.08]) { stand.box(0.06, S.top - 0.03 - DOMA, 0.06, x, (DOMA + S.top - 0.03) / 2, z, { r: 0.008 }) }
+      for (const x of [S.x0 + 0.07, IN.x1 - 0.08]) { stand.box(0.06, S.top - 0.12 - DOMA, 0.06, x, (DOMA + S.top - 0.12) / 2, z, { r: 0.008 }) }
       stand.box(w - 0.12, 0.04, 0.04, cx, DOMA + 0.3, z, { r: 0.006 })
     }
     // A rail across the front where the dish cloth hangs.
-    stand.box(0.025, 0.025, l - 0.2, S.x0 - 0.05, S.top - 0.16, cz, { r: 0.01 })
-    for (const z of [S.z0 + 0.12, S.z1 - 0.12]) { stand.box(0.07, 0.02, 0.02, S.x0 - 0.02, S.top - 0.16, z) }
+    stand.box(0.025, 0.025, l - 0.2, S.x0 - 0.05, S.top - 0.2, cz, { r: 0.01 })
+    for (const z of [S.z0 + 0.12, S.z1 - 0.12]) { stand.box(0.07, 0.02, 0.02, S.x0 - 0.02, S.top - 0.2, z) }
     stand.build(sink, surface('paintedSteel', { seed: kit.seed + 842, age: 0.5 }), { cast: true })
     shade(cx, DOMA + 0.004, cz, w + 0.5, l + 0.5, 0.45)
-    // One brass tap from the wall over the bowl, its handle a cross, the spout turned down.
+    // The tap from the wall over the bowl: chrome on brass, worn to the brass on the handle's arms, green where the pipe meets
+    // the wall; its spout turned down, and on it a short nozzle of soft rubber against the splashing.
     const tz = (bz0 + bz1) / 2; const ty = S.top + 0.62
     const tap: Part[] = [
       { geo: new CylinderGeometry(0.035, 0.035, 0.02, 14), m: at(IN.x1 - 0.03, ty, tz, 0, 0, Math.PI / 2) },
       { geo: new CylinderGeometry(0.016, 0.016, 0.16, 10), m: at(IN.x1 - 0.11, ty, tz, 0, 0, Math.PI / 2) },
       { geo: lathe([[0, -0.04], [0.026, -0.04], [0.034, -0.01], [0.03, 0.03], [0.014, 0.05], [0, 0.05]], 14), m: at(IN.x1 - 0.21, ty, tz) },
-      { geo: tube([new Vector3(IN.x1 - 0.22, ty - 0.02, tz), new Vector3(IN.x1 - 0.29, ty - 0.035, tz), new Vector3(IN.x1 - 0.33, ty - 0.1, tz)], t => 0.014 - 0.003 * t, 10) },
+      { geo: tube([new Vector3(IN.x1 - 0.22, ty - 0.02, tz), new Vector3(IN.x1 - 0.3, ty - 0.035, tz), new Vector3(IN.x1 - 0.35, ty - 0.1, tz)], t => 0.014 - 0.003 * t, 10) },
       { geo: new CylinderGeometry(0.008, 0.008, 0.05, 8), m: at(IN.x1 - 0.21, ty + 0.07, tz) },
       { geo: new BoxGeometry(0.11, 0.012, 0.016), m: at(IN.x1 - 0.21, ty + 0.095, tz, 0.5) },
       { geo: new BoxGeometry(0.11, 0.012, 0.016), m: at(IN.x1 - 0.21, ty + 0.095, tz, 0.5 + Math.PI / 2) }
     ]
-    // Green verdigris where the pipe meets the wall and round the joints.
-    tap.forEach((q, i) => hue(q.geo, i < 2 ? [0.55, 0.78, 0.66] : i === 2 ? [0.9, 0.95, 0.85] : [1, 1, 1]))
-    const tapMesh = add(sink, merge(tap), keep(new MeshStandardMaterial({ color: '#c8a050', vertexColors: true, roughness: 0.34, metalness: 0.9 })))
+    tap.forEach((q, i) => hue(q.geo, i < 2 ? [0.62, 0.72, 0.62] : i >= 5 ? (p: Vector3) => Math.abs(p.x) > 0.04 || Math.abs(p.z) > 0.04 ? [1.0, 0.78, 0.48] : [1, 1, 1] : [1, 1, 1]))
+    const tapMat = keep(new MeshStandardMaterial({ color: '#dcdedf', vertexColors: true, roughness: 0.16, metalness: 1 }))
+    glossy.push(tapMat)
+    const tapMesh = add(sink, merge(tap), tapMat)
     tapMesh.userData.info = 'jaguchi'
-    // Below the tap, a scrubbing brush of palm fibre on the bowl's back edge.
-    add(sink, lump(1, 0.25, kit.seed + 803), matte(kit, '#6a4a2a', { roughness: 1, normalScale: new Vector2(3, 3) }), IN.x1 - 0.06, S.top + 0.03, bz1 - 0.12).scale.set(0.05, 0.04, 0.09)
+    // Soft things by the bowl, one mesh: the rubber nozzle on the tap, the scrubbing brush of palm fibre and a sponge scourer
+    // on the deck's back corner, the bar of soap in its dish.
+    {
+      const soft: Part[] = []
+      const nz2 = lathe([[0.0, 0], [0.016, 0], [0.018, 0.01], [0.016, 0.055], [0.019, 0.06], [0.0, 0.06]], 12)
+      soft.push({ geo: hue(nz2, [0.92, 0.88, 0.74]), m: at(IN.x1 - 0.35, ty - 0.16, tz) })
+      const tw = lump(1, 0.25, kit.seed + 803); tw.scale(0.06, 0.045, 0.1)
+      soft.push({ geo: hue(tw, [0.42, 0.3, 0.18]), m: at(IN.x1 - 0.08, S.top + 0.03, bz1 - 0.06) })
+      const sponge = eased(0.07, 0.04, 0.11, { r: 0.008, lod: 'far' })
+      soft.push({ geo: hue(sponge, (q: Vector3) => q.y > 0.006 ? [0.2, 0.42, 0.18] : [0.95, 0.82, 0.3]), m: at(IN.x1 - 0.09, S.top + 0.022, bz0 - 0.05, 0, 0.3) })
+      const soapDish = lathe([[0, 0], [0.05, 0], [0.065, 0.02], [0.062, 0.022], [0.045, 0.006], [0, 0.006]], 16); soapDish.scale(1, 1, 0.7)
+      soft.push({ geo: hue(soapDish, [0.6, 0.78, 0.86]), m: at(IN.x1 - 0.1, S.top + 0.002, S.z1 - 0.06 - 0.0) })
+      soft.push({ geo: hue(eased(0.07, 0.025, 0.045, { r: 0.01, lod: 'far' }), [0.95, 0.96, 0.9]), m: at(IN.x1 - 0.1, S.top + 0.022, S.z1 - 0.06, 0, 0.2) })
+      add(sink, merge(soft), keep(new MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.8, map: kit.speckle.map, normalMap: kit.speckle.normalMap, normalScale: new Vector2(1.5, 1.5) })))
+    }
     // On the drainer, a rack of white-coated wire with the morning's bowls and a plate draining in it.
     const rack = part('mizukiri', sink)
     {
-      const rx0 = S.x0 + 0.12; const rx1 = IN.x1 - 0.12; const rz0 = S.z0 + 0.06; const rz1 = bz0 - 0.08; const ry0 = S.top + 0.03; const rh = 0.28
+      const rx0 = S.x0 + 0.14; const rx1 = IN.x1 - 0.12; const rz0 = S.z0 + 0.06; const rz1 = bz0 - 0.08; const ry0 = S.top + 0.03; const rh = 0.28
       const wires: Part[] = []
       const ring = (y: number) => {
         const pts = [new Vector3(rx0, y, rz0), new Vector3(rx1, y, rz0), new Vector3(rx1, y, rz1), new Vector3(rx0, y, rz1), new Vector3(rx0, y, rz0)]
@@ -592,18 +808,28 @@ export function buildDaidokoro (kit: HouseKit): Daidokoro {
         for (const x of [rx0, rx1]) { wires.push({ geo: tube([new Vector3(x, ry0, z), new Vector3(x, ry0 + rh, z)], () => 0.004, 4) }) }
       }
       // Feet.
-      for (const x of [rx0, rx1]) { for (const z of [rz0, rz1]) { wires.push({ geo: tube([new Vector3(x, ry0, z), new Vector3(x, S.top, z)], () => 0.006, 4) }) } }
-      add(rack, merge(wires), keep(new MeshStandardMaterial({ color: '#dcdee2', roughness: 0.14, metalness: 1 })))
+      for (const x of [rx0, rx1]) { for (const z of [rz0, rz1]) { wires.push({ geo: tube([new Vector3(x, ry0, z), new Vector3(x, S.top - 0.01, z)], () => 0.006, 4) }) } }
+      const wireMat = keep(new MeshStandardMaterial({ color: '#e4e6e8', roughness: 0.22, metalness: 0.6 }))
+      glossy.push(wireMat)
+      add(rack, merge(wires), wireMat)
       const dishes: Part[] = []
       const bowl = lathe([[0, 0], [0.04, 0], [0.042, 0.012], [0.07, 0.03], [0.1, 0.075], [0.105, 0.085], [0.1, 0.085], [0.065, 0.04], [0.035, 0.02], [0, 0.02]], 20)
       // Rice bowls and soup bowls leaning on edge, a plate upright.
       for (const [z, c, tip] of [[rz0 + 0.12, [0.92, 0.9, 0.84], 1.2], [rz0 + 0.3, [0.36, 0.46, 0.56], 1.15], [rz0 + 0.46, [0.55, 0.2, 0.15], 1.25]] as const) {
-        dishes.push({ geo: hue(bowl.clone(), [c[0], c[1], c[2]]), m: at(rx0 + 0.2, ry0 + 0.1, z, Math.PI / 2, 0, tip) })
+        // Stood on edge across the rack, their mouths to the room, as they are put to drain.
+        dishes.push({ geo: hue(bowl.clone(), [c[0], c[1], c[2]]), m: at(rx0 + 0.22, ry0 + 0.13, z, 0, 0, tip).multiply(new Matrix4().makeScale(1.3, 1.3, 1.3)) })
       }
       dishes.push({ geo: hue(new CylinderGeometry(0.17, 0.14, 0.016, 22), [0.94, 0.93, 0.9]), m: at(rx1 - 0.16, ry0 + 0.17, (rz0 + rz1) / 2 + 0.05, 0, Math.PI / 2 - 0.2) })
       dishes.push({ geo: hue(lathe([[0, 0], [0.04, 0], [0.05, 0.08], [0.052, 0.1], [0.045, 0.1], [0, 0.01]], 16), [0.86, 0.82, 0.72]), m: at(rx1 - 0.18, ry0 + 0.06, rz0 + 0.1, 0, 0.4, Math.PI - 0.3) })
       bowl.dispose()
-      add(rack, merge(dishes), keep(new MeshPhysicalMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.25, clearcoat: 0.6, map: kit.speckle.map })))
+      // In the sink's bowl, the washing-up tub of pale blue plastic, a little water in it and a cup left to soak.
+      const tubX = (bx0 + bx1) / 2 + 0.03; const tubZ = (bz0 + bz1) / 2 - 0.04; const tubY = S.top - bd + 0.002
+      dishes.push({ geo: hue(lathe([[0, 0], [0.2, 0], [0.22, 0.01], [0.26, 0.2], [0.272, 0.21], [0.266, 0.214], [0.25, 0.2], [0.21, 0.02], [0, 0.015]], 28), [0.62, 0.8, 0.86]), m: at(tubX, tubY, tubZ) })
+      dishes.push({ geo: hue(new CylinderGeometry(0.228, 0.228, 0.004, 28), [0.32, 0.38, 0.38]), m: at(tubX, tubY + 0.1, tubZ) })
+      dishes.push({ geo: hue(lathe([[0, 0], [0.035, 0], [0.04, 0.01], [0.045, 0.09], [0.041, 0.09], [0.036, 0.012], [0, 0.01]], 16), [0.95, 0.94, 0.9]), m: at(tubX + 0.07, tubY + 0.05, tubZ - 0.05, 0.9, 0, 0.6) })
+      const dishMat = keep(new MeshPhysicalMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.2, clearcoat: 0.8, clearcoatRoughness: 0.1 }))
+      glossy.push(dishMat)
+      add(rack, merge(dishes), dishMat)
     }
     // Under it, the pickle tub with its lid and its weight stone.
     const tub = part('tsukemono', sink)
@@ -622,7 +848,26 @@ export function buildDaidokoro (kit: HouseKit): Daidokoro {
     for (const z of [WINDOW.z0 - 0.04, WINDOW.z1 + 0.04]) { wb.box(0.2, WINDOW.y1 - WINDOW.y0 + 0.16, 0.08, IN.line, wy, z, { grain: 'y' }) }
     wb.box(0.24, 0.06, WINDOW.z1 - WINDOW.z0 + 0.16, IN.line - 0.02, WINDOW.y0 - 0.03, wz, { r: 0.008, grain: 'z' })
     wb.box(0.2, 0.1, WINDOW.z1 - WINDOW.z0 + 0.16, IN.line, WINDOW.y1 + 0.05, wz, { grain: 'z' })
+    // The sash: two glazed leaves of thin timber, shut, inside the bars; the near one a little open.
+    const sw2 = (WINDOW.z1 - WINDOW.z0) / 2 + 0.03
+    const leaves: Array<[number, number]> = [[IN.line - 0.035, WINDOW.z0 + sw2 / 2 - 0.01], [IN.line - 0.065, WINDOW.z1 - sw2 / 2 - 0.12]]
+    for (const [x, z] of leaves) {
+      for (const s2 of [-1, 1]) { wb.box(0.03, WINDOW.y1 - WINDOW.y0, 0.035, x, wy, z + s2 * (sw2 / 2 - 0.018), { grain: 'y' }) }
+      for (const y of [WINDOW.y0 + 0.02, WINDOW.y1 - 0.02, wy]) { wb.box(0.03, y === wy ? 0.022 : 0.04, sw2, x, y, z, { grain: 'z' }) }
+    }
     wb.build(part('mado'), kit.post, { cast: true })
+    // The glass: thin, faintly green at its edges, reflecting the room (black at night, the lamp in it).
+    const glassMat = keep(new MeshStandardMaterial({ color: '#1c2422', roughness: 0.04, metalness: 0, transparent: true, opacity: 0.22, depthWrite: false, envMapIntensity: 2.2 }))
+    glossy.push(glassMat)
+    const panes: Part[] = []
+    for (const [x, z] of leaves) {
+      for (const [y0, y1] of [[WINDOW.y0 + 0.04, wy - 0.011], [wy + 0.011, WINDOW.y1 - 0.04]] as const) {
+        const q = new PlaneGeometry(sw2 - 0.07, y1 - y0); q.rotateY(-Math.PI / 2)
+        panes.push({ geo: q, m: at(x, (y0 + y1) / 2, z) })
+      }
+    }
+    const glassMesh = add(part('mado'), merge(panes), glassMat, 0, 0, 0, { receive: false })
+    glassMesh.renderOrder = 1
     const bars = batch()
     for (let z = WINDOW.z0 + 0.12; z < WINDOW.z1 - 0.05; z += 0.15) { bars.put(new CylinderGeometry(0.022, 0.022, WINDOW.y1 - WINDOW.y0, 7), at(IN.line + 0.05, wy, z)) }
     bars.put(new CylinderGeometry(0.018, 0.018, WINDOW.z1 - WINDOW.z0, 7), at(IN.line + 0.05, wy + 0.3, wz, 0, Math.PI / 2))
@@ -647,6 +892,7 @@ export function buildDaidokoro (kit: HouseKit): Daidokoro {
     const J = JAR
     const body = lathe([[0, 0], [0.26, 0], [0.3, 0.05], [0.38, 0.3], [J.r, 0.62], [0.41, 0.95], [0.37, 1.2], [0.34, 1.29], [0.355, 1.33], [0.36, 1.35], [0.33, 1.35], [0.31, 1.3], [0.3, 1.0], [0, 1.0]], 32, 40)
     const glaze = keep(new MeshPhysicalMaterial({ color: '#3a2a20', roughness: 0.35, clearcoat: 0.6, clearcoatRoughness: 0.3, map: kit.speckle.map, normalMap: kit.speckle.normalMap, normalScale: new Vector2(0.3, 0.3) }))
+    glossy.push(glaze)
     add(jar, body, glaze, J.x, DOMA, J.z, { cast: true })
     const lid = batch()
     for (const s of [-1, 1]) { lid.box(0.32, 0.04, 0.72, J.x + s * 0.165, DOMA + J.h + 0.02, J.z, { r: 0.008, grain: 'z' }) }
@@ -768,6 +1014,7 @@ export function buildDaidokoro (kit: HouseKit): Daidokoro {
       const label = new PlaneGeometry(rr * 0.7, h * 0.35); label.rotateY(Math.PI)
       shelfWare.push({ geo: hue(label, (q) => Math.abs(q.x) < 0.006 && Math.abs(q.y) < h * 0.13 ? [0.1, 0.1, 0.1] : [0.95, 0.92, 0.84]), m: at(x, y0 + h * 0.45, sz + 0.02 - rr * 1.0 - 0.003) })
     }
+    glossy.push(glazeW)
     add(tana, merge(shelfWare), glazeW, 0, 0, 0, { cast: true })
     // The mortar on the shelf's end: glazed inside, combed with grooves; the pestle of prickly-ash wood leaning in it.
     const mortar = part('suribachi', tana)
@@ -842,7 +1089,7 @@ export function buildDaidokoro (kit: HouseKit): Daidokoro {
     const cp = cl.getAttribute('position')
     for (let i = 0; i < cp.count; i++) { const y = cp.getY(i); const fold = y > 0 ? 0 : 1; const yy = Math.abs(y); cp.setXYZ(i, cp.getX(i), -yy * 0.9, (fold ? -1 : 1) * (0.02 + yy * 0.05) + 0.01 * Math.sin(cp.getX(i) * 30)) }
     cl.rotateY(Math.PI / 2); cl.computeVertexNormals()
-    one('fukin', [{ geo: hue(cl, (q) => Math.abs(q.z % 0.08) < 0.012 ? [0.3, 0.42, 0.7] : [0.95, 0.94, 0.9]), m: at(SINK.x0 - 0.05, SINK.top - 0.15, SINK.z0 + 0.4) }])
+    one('fukin', [{ geo: hue(cl, (q) => Math.abs(q.z % 0.08) < 0.012 ? [0.3, 0.42, 0.7] : [0.95, 0.94, 0.9]), m: at(SINK.x0 - 0.05, SINK.top - 0.19, SINK.z0 + 0.4) }])
     // A galvanised bucket under the sink.
     const bk = lathe([[0, 0], [0.13, 0], [0.135, 0.01], [0.165, 0.3], [0.17, 0.31], [0.16, 0.31], [0.128, 0.015], [0, 0.012]], 24)
     one('baketsu', [{ geo: hue(bk, (q) => Math.abs(q.y - 0.1) < 0.01 || Math.abs(q.y - 0.22) < 0.01 ? [0.6, 0.6, 0.58] : [0.78, 0.79, 0.78]) }, { geo: hue(tube(Array.from({ length: 9 }, (_, i) => { const a = i / 8 * Math.PI; return new Vector3(Math.cos(a) * 0.17, 0.31 + Math.sin(a) * 0.04, 0) }), () => 0.004, 4), [0.5, 0.5, 0.5]), m: at(0, 0, 0, 0, -1.2) }].map(q => ({ ...q, m: (q.m ?? at(0, 0, 0)).premultiply(at(17.02, DOMA, 2.8)) })), keep(new MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.4, metalness: 0.7, map: kit.speckle.map })))
@@ -892,7 +1139,9 @@ export function buildDaidokoro (kit: HouseKit): Daidokoro {
       { geo: tube([new Vector3(R.x1 - 0.01, hy + 0.3, hz), new Vector3(R.x1 + 0.06, hy + 0.27, hz), new Vector3(R.x1 + 0.065, hy, hz), new Vector3(R.x1 + 0.06, hy - 0.27, hz), new Vector3(R.x1 - 0.01, hy - 0.3, hz)], () => 0.018, 8) },
       { geo: new BoxGeometry(0.01, 0.05, 0.3), m: at(R.x1 - 0.005, BOARD_Y + h - 0.28, (R.z0 + R.z1) / 2 + 0.1) }
     ]
-    add(fr, merge(chrome), keep(new MeshStandardMaterial({ color: '#e8eaec', roughness: 0.12, metalness: 1 })))
+    const chromeMat = keep(new MeshStandardMaterial({ color: '#e8eaec', roughness: 0.12, metalness: 1 }))
+    glossy.push(chromeMat)
+    add(fr, merge(chrome), chromeMat)
     shade(R.x0 + w / 2, BOARD_Y + 0.004, (R.z0 + R.z1) / 2, w + 0.4, d + 0.4, 0.6)
     wallShade(R.x0 + 0.02, BOARD_Y + h / 2, (R.z0 + R.z1) / 2, d + 0.4, h + 0.3, 0.3, Math.PI / 2)
   }
@@ -907,32 +1156,59 @@ export function buildDaidokoro (kit: HouseKit): Daidokoro {
     add(ohitsu, merge([{ geo: new CylinderGeometry(0.235, 0.235, 0.03, 22), m: at(0, 0.225, 0) }, { geo: woodBox(0.06, 0.012, 0.3, { r: 0.004, grain: 'z' }), m: at(0.02, 0.247, 0.02, 0.5) }]), cedar, ox, BOARD_Y, oz)
     shade(ox, BOARD_Y + 0.004, oz, 0.7, 0.7, 0.55, 'round')
   }
-  // A bare circular fluorescent lamp under the ceiling over the boards: two rings of tube under a white steel shade, a pull-cord.
-  const lampTube = keep(new MeshStandardMaterial({ color: '#f2f4f0', emissive: new Color('#e4eeff'), emissiveIntensity: 0.05, roughness: 0.3 }))
-  /** Light pools: the day's, cool, under the window and inside the back door; the lamp's at night on the sink and the earth. */
+  // The lamp (丸型蛍光灯): two rings of fluorescent tube, a 32 and a 30, held in three clips under a shallow shade of
+  // white-enamelled steel with a rolled rim; the starter and the little night bulb in the middle; the pull-switch's cord with its
+  // knob of white plastic. Hung on its flex from the round beam. The tubes and the inside of the shade are one mesh, glowing:
+  // the tubes white, the shade's underside lit by them, the night bulb amber.
+  const lampGlow = (() => {
+    const { c, ctx } = canvas(8, 1)
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, 4, 1)
+    ctx.fillStyle = '#3a3b3a'; ctx.fillRect(4, 0, 2, 1)
+    ctx.fillStyle = '#ff9a40'; ctx.fillRect(6, 0, 2, 1)
+    const t = tex(c, { repeat: false }); t.minFilter = t.magFilter = NearestFilter; t.generateMipmaps = false
+    return t
+  })()
+  const lampTube = keep(new MeshStandardMaterial({ color: '#f2f4f0', emissive: new Color('#f4f8ff'), emissiveMap: keep(lampGlow), emissiveIntensity: 0.05, roughness: 0.3 }))
+  /** The day's light pools, cool, under the window and inside the back door. */
   const dayPool = keep(new MeshBasicMaterial({ map: keep(glowTexture()), color: '#cfdcf0', transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false }))
-  const nightPool = keep(new MeshBasicMaterial({ map: keep(glowTexture()), color: '#dfe8ff', transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false }))
   {
     const lamp = part('keikoto')
-    // Hung on its flex from the round beam over the earth floor, above the way between the stove and the sink.
-    const lx = LAMP.x; const lz = LAMP.z; const ly = LAMP.y; const hang = 4.07
+    const lx = LAMP.x; const lz = LAMP.z; const ly = LAMP.y; const hang = 4.08
+    const beamX = 15.8
+    const shadeR = 0.46
     const fit: Part[] = [
-      { geo: hue(new CylinderGeometry(0.03, 0.03, 0.04, 10), [0.2, 0.2, 0.2]), m: at(0, hang - ly - 0.02, 0) },
-      { geo: hue(new CylinderGeometry(0.006, 0.006, hang - ly - 0.04, 5), [0.15, 0.15, 0.15]), m: at(0, (hang - ly) / 2, 0) },
-      { geo: hue(lathe([[0, 0.06], [0.08, 0.06], [0.42, 0.0], [0.44, -0.015], [0.43, -0.02], [0.4, -0.006], [0.08, 0.05], [0, 0.05]], 36), [0.96, 0.96, 0.94]) },
-      { geo: hue(new CylinderGeometry(0.06, 0.06, 0.05, 16), [0.85, 0.85, 0.82]), m: at(0, 0.02, 0) },
-      // The pull-cord from the switch, with its bead.
-      { geo: hue(tube([new Vector3(0.05, 0.0, 0.04), new Vector3(0.08, -0.4, 0.06), new Vector3(0.09, -1.05, 0.06)], () => 0.004, 4), [0.92, 0.9, 0.85]) },
-      { geo: hue(new SphereGeometry(0.022, 8, 6), [0.92, 0.9, 0.85]), m: at(0.09, -1.07, 0.06) }
+      // The ceiling rose on the beam's underside, the flex, the cord grip over the shade.
+      { geo: hue(new CylinderGeometry(0.035, 0.04, 0.035, 12), [0.9, 0.88, 0.84]), m: at(beamX - lx, hang - ly - 0.01, 0) },
+      { geo: hue(tube([new Vector3(beamX - lx, hang - ly - 0.03, 0), new Vector3((beamX - lx) * 0.5, (hang - ly) * 0.55, 0.003), new Vector3(0, 0.1, 0)], () => 0.006, 5), [0.12, 0.12, 0.12]) },
+      // The shade: a shallow cone, its rim rolled under.
+      { geo: hue(lathe([[0, 0.1], [0.07, 0.1], [0.09, 0.085], [shadeR - 0.03, 0.012], [shadeR, -0.004], [shadeR + 0.012, -0.018], [shadeR, -0.03], [shadeR - 0.012, -0.022]], 40, 30), [0.97, 0.97, 0.95]) },
+      // The housing in the middle: ballast and starter under a cap.
+      { geo: hue(lathe([[0, 0.07], [0.085, 0.07], [0.09, 0.05], [0.085, -0.02], [0.07, -0.035], [0, -0.035]], 20), [0.93, 0.93, 0.9]), m: at(0, 0, 0) },
+      // The pull-cord from the switch, and its knob.
+      { geo: hue(tube([new Vector3(0.06, -0.02, 0.03), new Vector3(0.075, -0.45, 0.05), new Vector3(0.08, -1.0, 0.05)], () => 0.0035, 4), [0.92, 0.9, 0.85]) },
+      { geo: hue(lathe([[0, -0.06], [0.014, -0.058], [0.02, -0.04], [0.016, -0.01], [0.006, 0], [0, 0]], 10), [0.95, 0.94, 0.9]), m: at(0.08, -1.0, 0.05) }
     ]
+    // The three clips that hold the outer ring.
+    for (let i = 0; i < 3; i++) {
+      const a = i / 3 * Math.PI * 2 + 0.3
+      fit.push({ geo: hue(new BoxGeometry(0.03, 0.07, 0.016), [0.85, 0.85, 0.82]), m: at(Math.cos(a) * 0.36, -0.01, Math.sin(a) * 0.36, 0, -a) })
+    }
     add(lamp, merge(fit), enamel, lx, ly, lz)
-    const tubes = merge([{ geo: new TorusGeometry(0.34, 0.03, 8, 40), m: at(0, -0.03, 0, 0, Math.PI / 2) }, { geo: new TorusGeometry(0.22, 0.028, 8, 32), m: at(0, -0.03, 0, 0, Math.PI / 2) }])
+    // The glowing parts, their brightness in the glow texture's columns.
+    const glowUV = (geo: BufferGeometry, u: number) => { const n = geo.getAttribute('position').count; const a = new Float32Array(n * 2); for (let i = 0; i < n; i++) { a[i * 2] = u; a[i * 2 + 1] = 0.5 } geo.setAttribute('uv', new Float32BufferAttribute(a, 2)); return geo }
+    const underside = lathe([[0, 0.068], [0.09, 0.068], [shadeR - 0.022, -0.004], [shadeR - 0.012, -0.02]], 40)
+    // Turned to face down: the lathe faces out from its axis, the underside is seen from below.
+    { const ix = underside.getIndex(); if (ix) { const q = ix.array; for (let i = 0; i < q.length; i += 3) { const t = q[i + 1] as number; q[i + 1] = q[i + 2] as number; q[i + 2] = t } } underside.computeVertexNormals() }
+    const tubes = merge([
+      { geo: glowUV(new TorusGeometry(0.36, 0.03, 10, 56), 0.2), m: at(0, -0.05, 0, 0, Math.PI / 2) },
+      { geo: glowUV(new TorusGeometry(0.245, 0.028, 10, 44), 0.2), m: at(0, -0.05, 0, 0, Math.PI / 2) },
+      { geo: glowUV(underside, 0.62) },
+      { geo: glowUV(new SphereGeometry(0.022, 10, 8), 0.9), m: at(0, -0.05, 0) }
+    ])
     add(lamp, tubes, lampTube, lx, ly, lz, { receive: false })
     const flat = (w: number, d: number, x: number, y: number, z: number): Part => { const q = new PlaneGeometry(w, d); q.rotateX(-Math.PI / 2); return { geo: q, m: at(x, y, z) } }
     const dm = ghost(add(lamp, merge([flat(1.6, 2.0, IN.x1 - 1.2, DOMA + 0.01, (WINDOW.z0 + WINDOW.z1) / 2), flat(1.0, 1.4, SINK.x0 + 0.3, SINK.top + 0.004, SINK.z0 + 0.35), flat(2.2, 1.8, (BACK.x0 + BACK.x1) / 2, DOMA + 0.01, IN.z1 - 0.9)]), dayPool, 0, 0, 0, { receive: false }))
     dm.renderOrder = 2
-    const nm = ghost(add(lamp, merge([flat(1.4, 1.6, SINK.x0 + 0.35, SINK.top + 0.005, (SINK.z0 + SINK.z1) / 2), flat(3.4, 3.4, lx, DOMA + 0.012, lz)]), nightPool, 0, 0, 0, { receive: false }))
-    nm.renderOrder = 2
   }
   // A rack of ladles on the wall by the stove: a bar on two brackets, S-hooks, the soup ladle, the skimmer, the fish slice, a wooden rice paddle.
   {
@@ -1072,6 +1348,9 @@ export function buildDaidokoro (kit: HouseKit): Daidokoro {
   const mouth = new Vector3(K.x0 - 0.05, DOMA + 0.62, (h1 + h2) / 2)
   const lidEdge = new Vector3(K.hx - 0.25, K.top + 0.24, h2)
   let sun = 1
+  const envDay = keep(kitchenEnv(false)); const envNight = keep(kitchenEnv(true))
+  let envNow = envDay
+  for (const m of glossy) { (m as MeshStandardMaterial).envMap = envDay }
 
   return {
     group: g,
@@ -1081,10 +1360,14 @@ export function buildDaidokoro (kit: HouseKit): Daidokoro {
       sun = v
       mouthMat.emissiveIntensity = lerp(2.2, 1.1, v)
       pool.opacity = lerp(0.42, 0.14, v)
-      // The fluorescent ring is switched on as the light goes.
-      lampTube.emissiveIntensity = lerp(2.2, 0.05, Math.min(1, v * 1.6))
-      nightPool.opacity = lerp(0.3, 0, Math.min(1, v * 1.6))
+      // The fluorescent ring is switched on as the light goes: it lights the room (light.ts), and its tubes glow.
+      const on = 1 - smooth(0.12, 0.45, v)
+      kitchenLamp.on = on
+      lampTube.emissiveIntensity = lerp(0.04, 2.6, on)
       dayPool.opacity = 0.32 * Math.min(1, v * 1.3)
+      // What the glossy things see round them follows.
+      const env = on > 0.5 ? envNight : envDay
+      if (env !== envNow) { envNow = env; for (const m of glossy) { (m as MeshStandardMaterial).envMap = env } }
     },
     setSeason (season: Season) {
       seasonal.onion.visible = season === 'spring' || season === 'summer'

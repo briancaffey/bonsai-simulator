@@ -6,8 +6,11 @@
 //   node scripts/rooms-look.mjs --tag before         into look-out/rooms/before/
 //   node scripts/rooms-look.mjs --tag after --only hearth-close --hours 21
 //   node scripts/rooms-look.mjs --calls --at living  draw calls by group (table, living, kitchen, entrance, hearth)
+//   node scripts/rooms-look.mjs --dir rooms3 --tag before --set third   the third round's views into look-out/rooms3/before/
 //
-// Options: --port (4198), --url <running app>, --size 1440x900, --hours 8,12,21.
+// Options: --port (4198), --url <running app>, --size 1440x900, --hours 8,12,21,
+// --dir (rooms), --set (all views, or `third`: the third round's list). A view
+// may carry its own `hours` and `day` (the season); `table` stands at the table.
 // Stand views use debug.stand (the eye as a visitor's); close views use the
 // film camera, paused and stepped. look-out/ is not committed.
 
@@ -53,16 +56,36 @@ const VIEWS = {
   'entrance-in': { stand: [13.2, -2.6, -PI / 2, -0.05], doors: { genkan: 1 } },
   'entrance-e': { stand: [15.8, -0.9, 0.1, -0.1], doors: {} },
   'entrance-w': { stand: [15.9, -4.2, PI, -0.1], doors: { genkanDaidokoro: 1 } },
-  'entrance-hall': { stand: [16.9, -2.0, PI / 2, -0.15], doors: { genkanChanoma: 1 } }
+  'entrance-hall': { stand: [16.9, -2.0, PI / 2, -0.15], doors: { genkanChanoma: 1 } },
+  // The third round: the kitchen's lamp and sink, the television, the entrance's glass, the alcove by the season.
+  'kitchen-kneel': { stand: [13.3, 2.4, -PI / 2 + 0.1, 0.12, true], doors: {}, hours: [12, 18.3, 21] },
+  'sink-close': { cam: [[15.5, 1.25, 2.2], [17.15, 0.45, 3.4], 34], doors: {}, hours: [12, 21] },
+  'sink-near': { cam: [[16.2, 1.0, 2.75], [17.1, 0.5, 3.5], 30], doors: {}, hours: [12, 21] },
+  'lamp-up': { cam: [[14.0, 0.6, 2.2], [15.95, 3.0, 3.3], 34], doors: {}, hours: [12, 21] },
+  'tv-close': { cam: [[7.7, 0.55, -2.5], [5.95, 0.35, -3.3], 34], doors: { chanomaWest: 1 }, hours: [12, 21] },
+  'tv-side': { cam: [[7.3, 0.45, -4.4], [5.95, 0.4, -3.2], 34], doors: { chanomaWest: 1 }, hours: [12] },
+  'glass-in': { cam: [[15.2, 0.7, -1.4], [17.5, 0.9, -2.6], 34], doors: {}, hours: [12, 18.3, 21] },
+  'glass-out': { cam: [[21.6, 0.7, -1.6], [17.5, 0.8, -2.5], 34], doors: {}, hours: [12, 18.3, 21] },
+  'alcove-spring': { cam: [[-0.6, 0.9, -1.6], [-2.4, 0.2, -4.9], 35], doors: {}, day: 12, hours: [10, 21] },
+  'alcove-summer': { cam: [[-0.6, 0.9, -1.6], [-2.4, 0.2, -4.9], 35], doors: {}, day: 42, hours: [10] },
+  'alcove-autumn': { cam: [[-0.6, 0.9, -1.6], [-2.4, 0.2, -4.9], 35], doors: {}, day: 72, hours: [10] },
+  'alcove-winter': { cam: [[-0.6, 0.9, -1.6], [-2.4, 0.2, -4.9], 35], doors: {}, day: 102, hours: [10] },
+  'alcove-close': { cam: [[-0.7, -0.05, -3.0], [-1.6, -0.45, -4.6], 32], doors: {}, day: 12, hours: [10] },
+  'alcove-kneel': { stand: [-1.9, -1.2, 0, -0.05, true], doors: {}, day: 12, hours: [10] },
+  // Shot first in a set (the page opens there): the eye is never brought back to it.
+  'table-view': { table: true, doors: {}, day: 12, hours: [10, 21] }
 }
+const THIRD = ['table-view', 'kitchen-door', 'kitchen-n', 'kitchen-kneel', 'kitchen-s', 'counter-close', 'stove-close', 'sink-close', 'sink-near', 'lamp-up',
+  'living-door', 'living-w', 'living-s', 'tv-close', 'tv-side', 'entrance-out', 'entrance-in', 'entrance-hall', 'glass-in', 'glass-out',
+  'alcove-spring', 'alcove-summer', 'alcove-autumn', 'alcove-winter', 'alcove-close', 'alcove-kneel']
 const only = opt('only', '')
-const views = only ? only.split(',') : Object.keys(VIEWS)
+const views = only ? only.split(',') : opt('set', '') === 'third' ? THIRD : Object.keys(VIEWS)
 for (const v of views) { if (!VIEWS[v]) { console.error(`no view ${v}: ${Object.keys(VIEWS).join(' ')}`); process.exit(1) } }
 const tag = opt('tag', 'now')
 const [W, H] = opt('size', '1440x900').split('x').map(Number)
 const port = Number(opt('port', 4198))
 const hours = opt('hours', '8,12,21').split(',').map(Number)
-const out = resolve(root, 'look-out', 'rooms', tag)
+const out = resolve(root, 'look-out', opt('dir', 'rooms'), tag)
 mkdirSync(out, { recursive: true })
 
 async function waitFor (u, ms) {
@@ -232,9 +255,9 @@ try {
   } else {
     await page.evaluate(() => document.documentElement.classList.add('bonsai-filming'))
     for (const v of views) {
-      for (const hour of hours) {
-        const at = VIEWS[v]
-        const world = { day: 74, hour, weather: 'clear' }
+      const at = VIEWS[v]
+      for (const hour of (opt('hours', '') ? hours : at.hours ?? hours)) {
+        const world = { day: at.day ?? 74, hour, weather: 'clear' }
         const file = join(out, `${v}-${hour}.png`)
         if (at.cam) {
           const [eye, look, lens] = at.cam
@@ -251,13 +274,14 @@ try {
           }, { eye, look, lens, world, doors: at.doors })
           writeFileSync(file, Buffer.from(data.split(',')[1], 'base64'))
         } else {
-          await page.evaluate(({ world, stand, doors }) => {
+          await page.evaluate(({ world, stand, doors, table }) => {
             const g = window.__bonsai
             g.debug.sky(world)
             for (const id of ['south', 'west', 'fusuma', 'chanomaWest', 'chanomaDaidokoro', 'genkanChanoma', 'genkanDaidokoro', 'genkan', 'katte']) { g.debug.door(id, doors[id] ?? 0) }
             g.debug.door('south', 1)
-            g.debug.stand(...stand)
-          }, { world, stand: at.stand, doors: at.doors })
+            // The table: the view the page opens on, so it is shot first, before the eye has moved.
+            if (!table) { g.debug.stand(...stand) }
+          }, { world, stand: at.stand, doors: at.doors, table: !!at.table })
           await page.waitForTimeout(2600)
           await page.screenshot({ path: file })
         }

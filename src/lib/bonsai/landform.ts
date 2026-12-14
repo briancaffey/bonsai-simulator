@@ -129,15 +129,63 @@ export const ROAD = spline([
 /** Its width, kerb to kerb: 4 m, one lane with room to pass. */
 export const ROAD_WIDTH = 10
 export const ROAD_HALF = ROAD_WIDTH / 2
+/**
+ * Passing places (待避所), one toward each end: the asphalt widened on the
+ * south side by `w` over `s1 - s0` (tapering over `taper` at each end), as
+ * one-lane country roads have them, for passing and for turning round. By
+ * distance along the road (`along`); the wood and its planting are not
+ * changed by them (land.ts leaves trees out of them after drawing them).
+ */
+export const BAYS: ReadonlyArray<{ s0: number, s1: number, w: number, taper: number }> = [
+  // East: between the stayed pole and the curve mirror, on the bend.
+  { s0: 42, s1: 64, w: 8, taper: 6 },
+  // West: where the guard rail ends, before the land's edge.
+  { s0: 189.5, s1: 213, w: 8, taper: 6 }
+]
+/** How much wider than the lane the asphalt is at `s` on the south side (0 but in a passing place). */
+export function bayAt (s: number): number {
+  for (const b of BAYS) {
+    if (s > b.s0 && s < b.s1) { return b.w * smooth(b.s0, b.s0 + b.taper, s) * (1 - smooth(b.s1 - b.taper, b.s1, s)) }
+  }
+  return 0
+}
+/** The road's half-width on the side of a point (`nearest`'s answer): wider on the south in a passing place. */
+export const halfAt = (rd: { s: number, side: number }) => ROAD_HALF + (rd.side > 0 ? bayAt(rd.s) : 0)
+/** Whether a point is on a passing place's widening, or within `m` of its edge. */
+export function inBay (x: number, z: number, m = 0): boolean {
+  const rd = nearest(ROAD, x, z)
+  return rd.side > 0 && bayAt(rd.s) > 0 && rd.d > ROAD_HALF - 0.5 && rd.d < halfAt(rd) + m
+}
+/**
+ * Where the lane goes out of sight at each end: past the last place it is
+ * walked, it climbs over a low brow, from `from` to its crest at `crest`
+ * (by distance along the road), `rise` units higher, and falls away beyond
+ * toward the land's edge, and the wood stands thick over it (land.ts), so
+ * that looking down the road no sky shows where the land is cut off.
+ */
+export const BROWS: ReadonlyArray<{ from: number, crest: number, rise: number }> = [
+  { from: 31, crest: 18, rise: 2.2 },
+  { from: 216, crest: 229, rise: 2.2 }
+]
+/** How much a brow lifts the road at `s`. */
+function browAt (s: number): number {
+  let y = 0
+  for (const b of BROWS) {
+    const dir = Math.sign(b.crest - b.from)
+    const t = (s - b.from) * dir; const c = (b.crest - b.from) * dir
+    if (t > 0) { y += b.rise * (t < c ? smooth(0, c, t) : 1 - 0.6 * smooth(c, c + 6, t)) }
+  }
+  return y
+}
 /** How far along the road the gate is. */
 export const ROAD_GATE = nearest(ROAD, GATE.x + 7, GATE.z).s
 
 /** An even rise that starts level: t - k(1 - e^(-t/k)). */
 const soft = (t: number, k: number) => t <= 0 ? 0 : t - k * (1 - Math.exp(-t / k))
 
-/** The height of the road's surface `s` along it: level at the gate, climbing 3 % to the east, falling 3.4 % to the west. */
+/** The height of the road's surface `s` along it: level at the gate, climbing 3 % to the east, falling 3.4 % to the west, over a brow at each end. */
 export function roadY (s: number): number {
-  return SHELF + 0.04 + 0.03 * soft(ROAD_GATE - s, 8) - 0.034 * soft(s - ROAD_GATE, 10)
+  return SHELF + 0.04 + 0.03 * soft(ROAD_GATE - s, 8) - 0.034 * soft(s - ROAD_GATE, 10) + browAt(s)
 }
 
 /** The retaining wall on the uphill (north) side, its height above the road. */
@@ -261,7 +309,7 @@ function northGround (x: number, z: number, d: number, yR: number, s: number): n
 export function heightAt (x: number, z: number): number {
   const rd = nearest(ROAD, x, z)
   const yR = roadY(rd.s)
-  const d = rd.d - ROAD_HALF
+  const d = rd.d - halfAt(rd)
   if (d <= 0) { return yR }
   if (rd.side < 0) { return northGround(x, z, d, yR, rd.s) }
   const h = southGround(x, z)
@@ -272,7 +320,7 @@ export function heightAt (x: number, z: number): number {
 }
 
 /** Whether a point lies on the road's surface (kerb to kerb). */
-export function onRoad (x: number, z: number): boolean { return nearest(ROAD, x, z).d < ROAD_HALF }
+export function onRoad (x: number, z: number): boolean { const rd = nearest(ROAD, x, z); return rd.d < halfAt(rd) }
 
 /** Whether a point lies inside the land's block. */
 export const inLand = (x: number, z: number) => x >= LAND.x0 && x <= LAND.x1 && z >= LAND.z0 && z <= LAND.z1
@@ -299,7 +347,7 @@ export interface Cover { wood: number, verge: number, paddy: number, bed: number
 
 export function cover (x: number, z: number): Cover {
   const rd = nearest(ROAD, x, z)
-  const d = rd.d - ROAD_HALF
+  const d = rd.d - halfAt(rd)
   const st = nearest(STREAM, x, z)
   const ox = Math.max(PLOT.x0 - x, 0, x - PLOT.x1); const oz = Math.max(PLOT.z0 - z, 0, z - PLOT.z1)
   const out = Math.hypot(ox, oz)

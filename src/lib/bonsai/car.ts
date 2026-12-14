@@ -149,7 +149,12 @@ const QUALITY: Record<Lod, Q> = {
 
 /** The door shut lines along the side, and where each door ends. */
 const DOOR_F = 0.785; const DOOR_B = -0.285; const DOOR_R = -1.005
-const PART_C = { doorFR: 6, doorFL: 7, doorRR: 8, doorRL: 9, bonnet: 10, boot: 11 } as const
+const PART_C = { doorFR: 6, doorFL: 7, doorRR: 8, doorRL: 9, bonnet: 10, boot: 11, needleS: 12, needleT: 13, wiperA: 14, wiperB: 15 } as const
+/**
+ * The binnacle's dials, in the root's metres: their faces stand plumb at `GX`, facing the driver, centred at `GY`;
+ * the speedometer outboard (right), the tachometer inboard. The needles turn about x on their own pivots.
+ */
+const GX = 0.43; const GY = 0.855; const GZ_S = 0.36 + 0.078; const GZ_T = 0.36 - 0.078
 
 function buildCrown (lod: Lod) {
   const q = QUALITY[lod]
@@ -351,6 +356,16 @@ function buildCrown (lod: Lod) {
     }
     deck(XF, xBonnet, bonnetY, 0.835, [xBonnet + 0.012], PART_C.bonnet, true)
     deck(XBL, XR, bootY, 0.83, [XBL - 0.03], PART_C.boot, false)
+    // The Royal Saloon's mascot: a small chrome crown standing on the bonnet's nose, on a little foot.
+    if (!far) {
+      const mx = 2.1; const my = bonnetY(mx, 0)
+      S.set({ ch: CH.chrome, col: '#ffffff', grime: 0 })
+      S.rbox(mx, my + 0.006, 0, 0.022, 0.007, 0.012, 0.005, 1)
+      S.box(mx + 0.004, my + 0.02, 0, 0.004, 0.01, 0.003)
+      S.set({ ch: CH.decalChrome })
+      S.decal(new Vector3(mx + 0.002, my + 0.046, 0), new Vector3(0, 0, 1), new Vector3(0, 1, 0), 0.02, 0.02, ATLAS.crownEmblem)
+      S.decal(new Vector3(mx + 0.006, my + 0.046, 0), new Vector3(0, 0, -1), new Vector3(0, 1, 0), 0.02, 0.02, ATLAS.crownEmblem)
+    }
     // The bonnet's nose: rolls under to the grille's top.
     S.both(() => {
       paint()
@@ -841,11 +856,14 @@ function buildCrown (lod: Lod) {
     S.box(-1.78, yBelt(-1.78), zC(-1.78) - 0.03, 0.012, 0.006, 0.012)
     // Wipers parked at the screen's foot, the washer jets on the cowl.
     S.set({ ch: CH.satin, col: '#0c0c0c', grime: 0.1 })
-    for (const [z0, z1] of [[0.62, -0.05], [-0.05, -0.68]] as Array<[number, number]>) {
+    // Each on its own pivot: they sweep up the screen in rain (drive.ts).
+    for (const [z0, z1, part] of [[0.62, -0.05, PART_C.wiperA], [-0.05, -0.68, PART_C.wiperB]] as Array<[number, number, number]>) {
       const y0 = yTop(XWS) - 0.01
+      S.part = part
       S.tube([new Vector3(XWS + 0.02, y0, z0), new Vector3(XWS + 0.01, y0 + 0.012, (z0 + z1) / 2), new Vector3(XWS - 0.005, y0 + 0.02, z1)], 0.006, 5)
       S.box(XWS + 0.025, y0 - 0.01, z0, 0.02, 0.012, 0.015)
     }
+    S.part = PART.body
     if (near) {
       for (const z of [-0.2, 0.2]) { S.box(xBonnet - 0.02, yBelt(xBonnet) + 0.012, z, 0.008, 0.006, 0.006) }
     }
@@ -1056,41 +1074,97 @@ function cabin (S: Shape, lod: Lod) {
     S.set({ ch: CH.velour, col: '#f0eeea' })
     S.rbox(tx, ty + 0.045, tz, 0.012, 0.015, 0.02, 0.01, 1)
   }
-  // The dashboard: a long padded top, the binnacle hooded over the gauges before the driver, the console, wood trim.
+  // The dashboard, as an S120's: long and low, a padded top running the width under the screen, the binnacle's hood
+  // over two big dials before the driver, the console with the radio and the heater's panel, wood along the face.
   S.set({ ch: CH.plastic, col: DASH })
-  S.rbox(0.55, 0.86, 0, 0.2, 0.08, 0.7, 0.04, seg)
+  // (The pad starts behind the dials, so they stand clear in front of it under their hood.)
+  S.rbox(0.62, 0.85, 0, 0.16, 0.072, 0.7, 0.04, seg)
+  S.rbox(0.4, 0.82, -0.285, 0.08, 0.04, 0.415, 0.03, seg)
   S.rbox(0.42, 0.67, 0, 0.12, 0.13, 0.69, 0.03, seg)
-  S.rbox(0.38, 0.95, 0.36, 0.09, 0.045, 0.21, 0.03, seg)
   S.rbox(0.35, 0.55, 0, 0.12, 0.22, 0.12, 0.02, seg)
+  // The binnacle: a box behind the dials, and the hood over them with its lip forward toward the driver.
+  S.set({ col: '#232427' })
+  S.box(GX + 0.04, GY - 0.005, 0.36, 0.036, 0.075, 0.215)
+  S.set({ col: DASH })
+  S.rbox(GX + 0.03, GY + 0.083, 0.36, 0.06, 0.016, 0.225, 0.014, seg)
+  S.rbox(GX - 0.027, GY + 0.071, 0.36, 0.008, 0.012, 0.222, 0.006, 1)
   S.set({ ch: CH.wood, col: '#5d3519' })
-  S.box(0.31, 0.78, -0.25, 0.012, 0.02, 0.4)
+  S.box(0.317, 0.835, -0.3, 0.006, 0.016, 0.38)
   if (near) {
-    // The gauges, behind the binnacle's lip, lit with the lamps.
+    // The dials, lit with the lamps; thin bright bezels; the small fuel and water gauges either side.
     S.set({ ch: CH.gauge, lamp: LAMP.dash })
-    S.decal(new Vector3(0.36, 0.91, 0.36), new Vector3(0, 0, 1), new Vector3(-0.25, 1, 0).normalize(), 0.15, 0.04, ATLAS.carGauges)
-    S.set({ lamp: LAMP.none })
-    // The shift lever: a column shift on a Royal Saloon automatic would be on the column; this one has the floor selector.
+    const R = 0.06
+    S.decal(new Vector3(GX, GY, GZ_S), new Vector3(0, 0, 1), new Vector3(0, 1, 0), R, R, ATLAS.crownSpeedo)
+    S.decal(new Vector3(GX, GY, GZ_T), new Vector3(0, 0, 1), new Vector3(0, 1, 0), R, R, ATLAS.crownTacho)
+    S.decal(new Vector3(GX, GY - 0.02, 0.36 + 0.178), new Vector3(0, 0, 1), new Vector3(0, 1, 0), 0.03, 0.03, ATLAS.crownTemp)
+    S.decal(new Vector3(GX, GY - 0.02, 0.36 - 0.178), new Vector3(0, 0, 1), new Vector3(0, 1, 0), 0.03, 0.03, ATLAS.crownFuel)
+    S.set({ ch: CH.chrome, col: '#9a9ea3', lamp: LAMP.none })
+    for (const z of [GZ_S, GZ_T]) {
+      const ring: Vector3[] = []
+      for (let k = 0; k <= 24; k++) { const a = k / 24 * Math.PI * 2; ring.push(new Vector3(GX - 0.003, GY + Math.cos(a) * (R + 0.002), z + Math.sin(a) * (R + 0.002))) }
+      S.tube(ring, 0.0025, 4)
+    }
+    // The needles, orange, lit with the dials, each on its pivot at its dial's middle, made pointing straight up.
+    for (const [z, part, len] of [[GZ_S, PART_C.needleS, 0.048], [GZ_T, PART_C.needleT, 0.048]] as Array<[number, number, number]>) {
+      S.set({ part, ch: CH.plastic, col: '#ff6a1a', lamp: LAMP.dash })
+      S.box(GX - 0.006, GY + len / 2 - 0.006, z, 0.0012, len / 2, 0.0016)
+      S.set({ ch: CH.plastic, col: '#101010', lamp: LAMP.none })
+      S.box(GX - 0.008, GY, z, 0.002, 0.006, 0.006)
+    }
+    // The small gauges' needles stay where they read: three-quarters full, the water warm.
+    for (const z of [0.36 + 0.178, 0.36 - 0.178]) {
+      S.set({ part: PART.body, ch: CH.plastic, col: '#ff6a1a', lamp: LAMP.dash })
+      S.box(GX - 0.003, GY - 0.02 + 0.014, z + (z > 0.36 ? -0.004 : 0.004), 0.001, 0.012, 0.0012)
+    }
+    S.set({ part: PART.body, lamp: LAMP.none })
+    // The radio and the heater's panel on the console's face, lit faintly at night; a knob either end of the radio.
+    S.set({ ch: CH.gauge, lamp: LAMP.dash })
+    S.decal(new Vector3(0.297, 0.772, -0.02), new Vector3(0, 0, 1), new Vector3(0, 1, 0), 0.09, 0.0225, ATLAS.crownRadio)
+    S.decal(new Vector3(0.297, 0.715, -0.02), new Vector3(0, 0, 1), new Vector3(0, 1, 0), 0.09, 0.0225, ATLAS.crownHeater)
+    S.set({ ch: CH.plastic, col: '#2c2d30', lamp: LAMP.none })
+    for (const z of [-0.02 - 0.073, -0.02 + 0.075]) { S.box(0.289, 0.769, z, 0.008, 0.009, 0.009) }
+    // The shift lever: the Royal Saloon's automatic, on the floor.
     S.set({ ch: CH.plastic, col: '#1c1c1d' })
     S.box(0.05, 0.44, 0, 0.1, 0.012, 0.06)
     S.set({ ch: CH.chrome, col: '#ffffff' })
     S.tube([new Vector3(0.05, 0.44, 0.02), new Vector3(0.02, 0.56, 0.02)], 0.007, 6)
     S.set({ ch: CH.plastic, col: '#202022' })
     S.rbox(0.02, 0.575, 0.02, 0.022, 0.03, 0.018, 0.012, 2)
+    // The rear-view mirror, high in the middle of the screen: its stem from the roof, a dark housing, the glass.
+    S.set({ ch: CH.plastic, col: '#1b1b1c' })
+    S.tube([new Vector3(0.15, yTop(0.15) - 0.015, 0.02), new Vector3(0.125, 1.27, 0.02)], 0.006, 5)
+    S.rbox(0.12, 1.25, 0.02, 0.014, 0.032, 0.1, 0.01, 2)
+    S.set({ ch: CH.chrome, col: '#4a4f54' })
+    S.face(new Vector3(0.105, 1.225, 0.115), new Vector3(0.105, 1.225, -0.075), new Vector3(0.105, 1.275, -0.075), new Vector3(0.105, 1.275, 0.115))
   }
-  // The steering wheel, on its own pivot: a thin rim, two spokes, the boss with the crown.
+  // The steering wheel, on its own pivot: a thin black rim, two spokes falling in a shallow V, the wide horn pad.
+  const sx = 0.24; const sy = 0.82; const sz = 0.36; const tilt = 0.42
+  // The stalks on the column behind the wheel, which do not turn with it: lamps and indicators right, wipers left.
+  S.set({ ch: CH.plastic, col: '#19191a' })
+  {
+    const cx = sx + Math.cos(tilt) * 0.075; const cy = sy - Math.sin(tilt) * 0.075
+    S.rbox(cx, cy, sz, 0.045, 0.04, 0.04, 0.015, near ? 2 : 1)
+    for (const k of [1, -1]) {
+      S.tube([new Vector3(cx - 0.01, cy + 0.005, sz + k * 0.035), new Vector3(cx - 0.035, cy + 0.012, sz + k * 0.15)], 0.0055, 5)
+      S.box(cx - 0.036, cy + 0.012, sz + k * 0.155, 0.008, 0.008, 0.012)
+    }
+  }
   S.set({ part: PART.steering, ch: CH.plastic, col: '#1d1d1f' })
-  const sx = 0.2; const sy = 0.88; const sz = 0.36; const tilt = 0.42
   S.at(sx, sy, sz, () => {
     // The wheel's plane: square to the column, which falls forward at `tilt` from level.
     S.with(new Matrix4().makeRotationZ(-tilt), () => {
       const rim: Vector3[] = []
-      const n = near ? 32 : 12
-      for (let k = 0; k <= n; k++) { const a = k / n * Math.PI * 2; rim.push(new Vector3(0, Math.cos(a) * 0.185, Math.sin(a) * 0.185)) }
-      S.tube(rim, 0.014, near ? 8 : 4)
-      S.tube([new Vector3(0, 0, 0), new Vector3(0, -0.04, 0.18)], 0.016, 5)
-      S.tube([new Vector3(0, 0, 0), new Vector3(0, -0.04, -0.18)], 0.016, 5)
-      S.rbox(0.02, -0.02, 0, 0.03, 0.06, 0.07, 0.025, seg)
-      S.tube([new Vector3(0.03, 0, 0), new Vector3(0.3, 0, 0)], 0.035, 6)
+      const n = near ? 36 : 12
+      for (let k = 0; k <= n; k++) { const a = k / n * Math.PI * 2; rim.push(new Vector3(0, Math.cos(a) * 0.19, Math.sin(a) * 0.19)) }
+      S.tube(rim, 0.0105, near ? 8 : 4)
+      for (const k of [1, -1]) { S.tube([new Vector3(0.012, -0.02, k * 0.05), new Vector3(0.004, -0.07, k * 0.183)], 0.011, 5) }
+      S.rbox(0.022, -0.025, 0, 0.024, 0.045, 0.08, 0.025, seg)
+      if (near) {
+        S.set({ ch: CH.decalChrome })
+        S.decal(new Vector3(-0.003, -0.02, 0), new Vector3(0, 0, 1), new Vector3(0, 1, 0), 0.016, 0.016, ATLAS.crownEmblem)
+        S.set({ ch: CH.plastic, col: '#1d1d1f' })
+      }
+      S.tube([new Vector3(0.03, 0, 0), new Vector3(0.3, 0, 0)], 0.032, 6)
     })
   })
   S.set({ part: PART.body })
@@ -1133,7 +1207,11 @@ export function crownSpec (): VehicleSpec {
       { name: 'wheelFR', id: PART.wheelFR, at: [0, 0, 0], parent: 'steerFR' },
       { name: 'wheelRL', id: PART.wheelRL, at: [-AX, CROWN.hub, -CROWN.trackR / 2], parent: 'root' },
       { name: 'wheelRR', id: PART.wheelRR, at: [-AX, CROWN.hub, CROWN.trackR / 2], parent: 'root' },
-      { name: 'steering', id: PART.steering, at: [0.2, 0.88, 0.36] },
+      { name: 'steering', id: PART.steering, at: [0.24, 0.82, 0.36] },
+      { name: 'needleS', id: PART_C.needleS, at: [GX - 0.006, GY, GZ_S] },
+      { name: 'wiperA', id: PART_C.wiperA, at: [XWS + 0.025, yTop(XWS) - 0.01, 0.62] },
+      { name: 'wiperB', id: PART_C.wiperB, at: [XWS + 0.025, yTop(XWS) - 0.01, -0.05] },
+      { name: 'needleT', id: PART_C.needleT, at: [GX - 0.006, GY, GZ_T] },
       // Doors hang on hinges at their front edges, a little inboard of the skin.
       { name: 'doorFR', id: PART_C.doorFR, at: [DOOR_F - 0.01, 0.6, 0.8] },
       { name: 'doorFL', id: PART_C.doorFL, at: [DOOR_F - 0.01, 0.6, -0.8] },
@@ -1149,7 +1227,9 @@ export function crownSpec (): VehicleSpec {
     steerRatio: 16,
     column: [-Math.cos(0.42), Math.sin(0.42), 0],
     seat: [-0.25, 0.47, 0.36],
-    eyeHeight: 1.13,
+    // The screen leans back about 32 degrees: its normal, and 1.9 m up the glass for each metre of height.
+    wipers: { axis: [0.527, 0.85, 0], foot: yTop(XWS), slant: 1.9, z: [0.62, -0.05], reach: 0.67, sweep: 1.85 },
+    eyeHeight: 1.16,
     wheelRadius: CROWN.tyreR - 0.012,
     wheelbase: CROWN.wheelbase,
     track: CROWN.trackF,

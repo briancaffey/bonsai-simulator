@@ -547,7 +547,7 @@ export class BonsaiGame {
     this.raf = requestAnimationFrame(this.frame)
     // The rest of the house is built once the room is up, when the page is idle.
     window.setTimeout(() => {
-      const go = () => { if (!this.disposed) { this.house.build() } }
+      const go = () => { if (!this.disposed) { this.house.build(); this.prewarm(this.scene) } }
       if ('requestIdleCallback' in window) { window.requestIdleCallback(go, { timeout: 4000 }) } else { go() }
     }, 2500)
     // The valley round the house is built once the room is on screen.
@@ -572,6 +572,7 @@ export class BonsaiGame {
     this.land.setSky(this.sky)
     this.scene.add(this.land.group)
     this.scene.fog = this.land.fog
+    this.prewarm(this.land.group)
     // The open sky, photographed for the light outdoors, is the land's own dome.
     const dome = this.land.group.children.find(o => o.userData.info === 'sky')
     if (dome) { this.skyEnv = new SkyEnv(this.pmrem); this.skyEnv.setSky(dome) }
@@ -582,6 +583,17 @@ export class BonsaiGame {
       const m = (o as Mesh).material as { transmission?: number } | undefined
       if (m && typeof m.transmission === 'number' && m.transmission > 0 && !this.glass.some(x => x.mat === m)) { this.glass.push({ mat: m as { transmission: number }, was: m.transmission }) }
     })
+  }
+
+  /**
+   * Compile the shaders of everything under `root` now, in the background where the browser can (hidden levels of
+   * detail and the vehicles' cabins included): otherwise each is compiled the first time it comes into view, and
+   * that frame stalls for 50 to 200 ms, as when the house first shows from the road.
+   */
+  private prewarm (root: Object3D) {
+    if (this.disposed) { return }
+    const go = () => { if (!this.disposed) { void this.renderer.compileAsync(root, this.camera, this.scene).catch(() => {}) } }
+    if ('requestIdleCallback' in window) { window.requestIdleCallback(go, { timeout: 3000 }) } else { setTimeout(go, 200) }
   }
 
   // ------------------------------------------------------------ the collection
@@ -1448,7 +1460,11 @@ export class BonsaiGame {
    * The lens: narrow at the table, to keep a tree whole and undistorted,
    * wider on foot, nearer what the eye takes in, so the room can be walked.
    */
-  private fovGoal () { return this.state.aerial ? AERIAL.fov : this.state.walk ? Math.min(66, this.lens * 1.45) : this.lens }
+  private fovGoal () {
+    // From a driver's seat the lens is wider still: the wheel and the dash are close, and the road must show over them.
+    if (this.drive?.inCabin) { return Math.min(70, this.lens * 1.75) }
+    return this.state.aerial ? AERIAL.fov : this.state.walk ? Math.min(66, this.lens * 1.45) : this.lens
+  }
 
   private snapshot (): SaveData {
     // Nothing a film does is kept: while one plays, the garden is saved as it was before.
@@ -1914,6 +1930,8 @@ export class BonsaiGame {
     pieces: () => this.pieces.length,
     eye: () => ({ x: this.camera.position.x, y: this.camera.position.y, z: this.camera.position.z }),
     info: () => ({ ...this.renderer.info.render, pixelRatio: this.pixelRatio, shadowEvery: this.shadowEvery }),
+    /** The renderer itself, for timing what a slow frame did (scripts/drive-look.mjs --spikes). */
+    renderer: () => this.renderer,
     /** Where the eye is in the house, what is drawn, and what is underfoot. */
     house: () => ({ here: this.house.here, shown: this.house.shown, underfoot: this.underfoot, built: this.house.built, doors: Object.fromEntries(this.house.doors.map(d => [d.plan.id, Math.round(d.open * 100) / 100])) }),
     /** Slide a door at once, for checks and pictures. */

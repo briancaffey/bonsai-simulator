@@ -18,7 +18,7 @@ import { POTTING } from './potting'
 import { GENKAN_DOORS, GENKAN_FLOORS, GENKAN_WALLS, GENKAN_SOLIDS } from './genkan'
 import { DAIDOKORO_DOORS, DAIDOKORO_FLOORS, DAIDOKORO_WALLS, DAIDOKORO_SOLIDS } from './daidokoro'
 import { KADO_DOORS, KADO_FLOORS, KADO_WALLS, KADO_SOLIDS } from './kado'
-import { heightAt, woodAt, nearest, along, ROAD, ROAD_HALF, RAIL, YARD, PLOT, LAND } from './landform'
+import { heightAt, woodAt, nearest, along, ROAD, ROAD_HALF, halfAt, BAYS, RAIL, YARD, PLOT, LAND } from './landform'
 import { roadPosts } from './road'
 
 export type { ZoneId } from './doors'
@@ -247,7 +247,7 @@ function outdoorOf (x: number, z: number): Outdoor | null {
   if (inPlot(x, z, 0.6)) { return null }
   const rd = nearest(ROAD, x, z)
   if (rd.s < ROAD_OPEN[0] || rd.s > ROAD_OPEN[1]) { return null }
-  const d = rd.d - ROAD_HALF
+  const d = rd.d - halfAt(rd)
   if (d <= 0) { return 'road' }
   // Uphill, the wall; downhill, the verge (where the rail does not run) and the yard's side of the road.
   if (rd.side < 0) { return d < WALL_FOOT ? 'road' : null }
@@ -280,7 +280,7 @@ function overhangOf (x: number, z: number): boolean {
   if (rd.s < ROAD_OPEN[0] || rd.s > ROAD_OPEN[1]) { return false }
   // Uphill, only over the wall's foot; downhill, over the bank and the edge of the undergrowth.
   if (rd.side < 0) { return rd.d - ROAD_HALF < 1.2 }
-  return !railed(rd.s) && rd.d - ROAD_HALF < VERGE + 3
+  return !railed(rd.s) && rd.d - halfAt(rd) < VERGE + 3
 }
 
 /** The same, kept on the height grid's points (0 not yet asked, 1 nothing, 2.. the kinds), read at the nearest. */
@@ -332,7 +332,7 @@ export function edgeEnd (x: number, z: number): { k: number, dx: number, dz: num
 export function roadInfo (s?: number, x?: number, z?: number) {
   const at = typeof s === 'number' ? s : nearest(ROAD, x ?? 0, z ?? 0).s
   const p = along(ROAD, at)
-  return { s: at, x: p.x, z: p.z, dx: p.dx, dz: p.dz, open: ROAD_OPEN }
+  return { s: at, x: p.x, z: p.z, dx: p.dx, dz: p.dz, open: ROAD_OPEN, bays: BAYS }
 }
 
 // ---------------------------------------------------------------- queries

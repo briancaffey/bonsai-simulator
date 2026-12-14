@@ -30,11 +30,12 @@
 
 import {
   Group, Mesh, BufferGeometry, Float32BufferAttribute, MeshStandardMaterial, MeshBasicMaterial, Color, Vector3, DoubleSide,
-  type IUniform, type Intersection, type Raycaster
+  type IUniform, type Intersection, type Raycaster, type Material
 } from 'three'
 import { makeRng, rand, clamp, lerp, smooth, fbm3, hash3 } from './rng'
-import { ROAD, ROAD_HALF, ROAD_GATE, roadY, wallHeight, GUTTER, RAIL, STREAM, LAND, GATE, SHELF, heightAt, along, nearest } from './landform'
+import { ROAD, ROAD_HALF, bayAt, BAYS, ROAD_GATE, roadY, wallHeight, GUTTER, RAIL, STREAM, LAND, GATE, SHELF, heightAt, along, nearest } from './landform'
 import { surface } from './surfaces'
+import { lampLit } from './carLamp'
 
 // ---------------------------------------------------------------- a builder
 
@@ -187,15 +188,31 @@ const POLES: Array<{ s: number, off: number, transformer?: boolean, lamp?: boole
 ]
 /** Where the service drop reaches the house: under the eave at the north-east corner (houseShell.ts: walls to x 17.56, z -5.06). */
 const DROP_AT = new Vector3(17.66, 5.3, -4.4)
-/** The curve mirror, on the outside of the bend. */
-const MIRROR_S = nearest(ROAD, 44, -51).s
+/**
+ * The curve mirror, on the outside of the bend, just west of the east
+ * passing place (landform.ts BAYS), where it faces the bend and stands clear
+ * of the widening, so a vehicle turning there is not pinned against its pole.
+ */
+const MIRROR_S = Math.max(nearest(ROAD, 44, -51).s, BAYS[0]!.s1 + 2.5)
+/** How far out from the road's middle it stands: beyond a passing place's widening where one reaches it. */
+const MIRROR_OFF = ROAD_HALF + 1.2 + bayAt(MIRROR_S)
 
 /** Where the poles and the mirror's pole stand, and how thick they are at the foot: solids for a walker or a car (plan.ts). */
 export function roadPosts (): Array<{ x: number, z: number, r: number }> {
   const out = POLES.map(pl => { const p = at(pl.s, pl.off); return { x: p.x, z: p.z, r: 0.45 } })
-  const m = at(MIRROR_S, ROAD_HALF + 1.2)
+  const m = at(MIRROR_S, MIRROR_OFF)
   out.push({ x: m.x, z: m.z, r: 0.12 })
   return out
+}
+
+/** A material of the road's that is also lit by a driven vehicle's lamps (carLamp.ts), on top of its own hooks. */
+function lampHooked (m: Material) {
+  if (m.userData.lampHooked) { return }
+  m.userData.lampHooked = true
+  const before = m.onBeforeCompile.bind(m)
+  const key = m.customProgramCacheKey.bind(m)
+  m.onBeforeCompile = (shader, renderer) => { before(shader, renderer); lampLit(shader) }
+  m.customProgramCacheKey = () => key() + '|lamp'
 }
 
 export function buildRoad (seed: number, wet: IUniform<number>): Road {
@@ -218,8 +235,10 @@ export function buildRoad (seed: number, wet: IUniform<number>): Road {
     const start = A.n
     for (let i = 0; i <= rows; i++) {
       const s = Math.min(s1, s0 + i * step)
+      // In a passing place the south edge goes out with the widening (landform.ts BAYS), level with the lane's edge.
+      const bay = bayAt(s)
       for (const o of offs) {
-        const p = inside(at(s, o), s)
+        const p = inside(at(s, o + (o > 4.6 ? bay : o > 3.9 ? bay * 0.5 : 0)), s)
         const ps = nearest(ROAD, p.x, p.z).s
         p.y = roadY(ps) + (Math.abs(o) > 4.6 ? -0.01 : 0) - 0.03 * (Math.abs(o) / ROAD_HALF) ** 2
         // The tone of the surface: dusty and pale at the edges, polished darker in the wheel tracks, an oil line between.
@@ -261,6 +280,7 @@ export function buildRoad (seed: number, wet: IUniform<number>): Road {
   }
   const asphalt = surface('asphalt', { seed: seed % 97 + 31, age: 0.7, wet, mapping: 'uv' })
   asphalt.vertexColors = true
+  lampHooked(asphalt)
   asphalt.needsUpdate = true
   const asphaltMesh = new Mesh(keep(A.geometry()), asphalt)
   asphaltMesh.userData.info = 'michi'
@@ -736,8 +756,10 @@ export function buildRoad (seed: number, wet: IUniform<number>): Road {
   {
     const s = MIRROR_S
     const fr = frame(s)
-    const b = at(s, ROAD_HALF + 1.2); b.y = heightAt(b.x, b.z) - 0.3
-    posts.push([b.x, b.z])
+    // Where it stood before the passing place: the wood's planting keeps clear of that spot, so that nothing in it moves.
+    const was = at(nearest(ROAD, 44, -51).s, ROAD_HALF + 1.2)
+    posts.push([was.x, was.z])
+    const b = at(s, MIRROR_OFF); b.y = heightAt(b.x, b.z) - 0.3
     const H = 7.8
     // The pole: orange, with white reflective bands low down.
     P.m = Mat.Paint
@@ -872,6 +894,7 @@ export function buildRoad (seed: number, wet: IUniform<number>): Road {
   const concrete = surface('concrete', { seed: seed % 89 + 17, age: 0.75, wet, mapping: 'box' })
   concrete.vertexColors = true
   concrete.needsUpdate = true
+  lampHooked(concrete)
   const concreteMesh = new Mesh(keep(C.geometry()), concrete)
   concreteMesh.userData.info = 'sokko'
   concreteMesh.receiveShadow = true
@@ -882,6 +905,7 @@ export function buildRoad (seed: number, wet: IUniform<number>): Road {
   paint.onBeforeCompile = (shader) => {
     shader.uniforms.uNight = uNight
     shader.uniforms.uWet = wet
+    lampLit(shader)
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float aMat; attribute float aGlow; varying float vMat; varying float vGlow; varying vec2 vUv2; varying vec3 vWp;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMat = aMat; vGlow = aGlow; vUv2 = uv; vWp = (modelMatrix * vec4(position, 1.0)).xyz;')
@@ -923,7 +947,10 @@ export function buildRoad (seed: number, wet: IUniform<number>): Road {
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
         metalnessFactor = mt == 2.0 ? 1.0 : mt == 1.0 ? 0.6 : 0.0;`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        totalEmissiveRadiance += diffuseColor.rgb * vGlow * (0.05 + uNight * 6.0);`)
+        // Reflectors: a faint glow of their own at night, and bright where the headlamps reach them, as such glass
+        // sends the light straight back toward its source, beside which the driver sits.
+        vec3 rfL; vec3 rf = carBeam(vWp, rfL);
+        totalEmissiveRadiance += diffuseColor.rgb * vGlow * (0.05 + uNight * 0.8 + 220.0 * (rf.r + rf.g) * 0.5);`)
   }
   const paintMesh = new Mesh(keep(P.geometry()), paint)
   paintMesh.userData.info = 'denchu'
@@ -940,7 +967,7 @@ export function buildRoad (seed: number, wet: IUniform<number>): Road {
       S.box(b.clone().add(new Vector3(0, 29.3, 0)).addScaledVector(fr.fwd, 0.34), fr.left.clone().multiplyScalar(2.3), new Vector3(0, 0.15, 0), fr.fwd.clone().multiplyScalar(0.12))
       if (pl.transformer) { S.post(b.clone().add(new Vector3(0, 23, 0)).addScaledVector(fr.left, 1.15), 2.1, 0.62, 0.62, 6) }
     }
-    const m = at(MIRROR_S, ROAD_HALF + 1.2); m.y = heightAt(m.x, m.z)
+    const m = at(MIRROR_S, MIRROR_OFF); m.y = heightAt(m.x, m.z)
     S.post(m, 7.8, 0.1, 0.1, 4)
     S.post(m.clone().add(new Vector3(0, 6.2, 0)), 2.2, 1.1, 1.1, 8)
     const sg = keep(S.geometry())

@@ -8,6 +8,7 @@
 import { Color, Vector3, type IUniform, type WebGLProgramParametersWithUniforms } from 'three'
 import { smooth, lerp } from './rng'
 import type { Wind } from './garden'
+import { CAR_LAMP, CAR_LAMP_GLSL } from './carLamp'
 
 export interface LandShade {
   /**
@@ -85,13 +86,13 @@ export function makeLandShade (wind: Wind): LandShade {
     uniforms: u as Record<string, IUniform>,
     sunDir,
     apply (shader, relight) {
-      Object.assign(shader.uniforms, u)
+      Object.assign(shader.uniforms, u, CAR_LAMP)
       const sunlit = relight?.sunlit
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vLandW;' + (sunlit ? `\nattribute float ${sunlit};\nvarying float vLandSun;` : ''))
         .replace('#include <fog_vertex>', '#include <fog_vertex>\nvLandW = (inverse(viewMatrix) * mvPosition).xyz;' + (sunlit ? `\nvLandSun = ${sunlit};` : ''))
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vLandW;\n' + (sunlit ? 'varying float vLandSun;\n' : '') + LAND_GLSL)
+        .replace('#include <common>', '#include <common>\nvarying vec3 vLandW;\n' + (sunlit ? 'varying float vLandSun;\n' : '') + LAND_GLSL + CAR_LAMP_GLSL)
         .replace('#include <opaque_fragment>', [
           '{',
           '  vec3 lsV = normalize(cameraPosition - vLandW);',
@@ -113,6 +114,8 @@ export function makeLandShade (wind: Wind): LandShade {
               '  float lsRim = pow(1.0 - clamp(dot(lsN_, lsV), 0.0, 1.0), 3.0) * (0.25 + 0.75 * max(dot(lsN_, uLandSun), 0.0));',
               '  outgoingLight += mix(diffuseColor.rgb, vec3(1.0), 0.35) * uGold * lsRim * 0.5;'
             ].join('\n'),
+          // A driven vehicle's lamps (carLamp.ts), at night.
+          '  outgoingLight += carLampOn(diffuseColor.rgb, vLandW, lsN_);',
           '  outgoingLight = landHaze(outgoingLight, vLandW, length(vViewPosition));',
           '}',
           '#include <opaque_fragment>'

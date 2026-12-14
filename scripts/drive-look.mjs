@@ -11,7 +11,8 @@
 //
 // Options: --port (4199), --url <running app>, --only crown|kei,
 // --conditions day,night (some of day, dusk, night, rain, snow),
-// --skip-pictures, --skip-timing, --turns (only turning round at each end). The timed drive runs uncapped (as the
+// --skip-pictures, --skip-timing, --turn-runs n (only turning round at each end, n times), --spikes (on the timed
+// drive, say what each frame's work over 25 ms did: shaders compiled, textures and geometries made). The timed drive runs uncapped (as the
 // measure does), so its frame times say how much room there is; judge them
 // against each other, and the counts against the budget (350 calls, 1.5
 // million triangles).
@@ -61,15 +62,18 @@ process.on('SIGINT', () => { stopServer(); process.exit(130) })
  * Installed in the page as `window.__pilot(plan)`. A plan is one leg:
  * `{ road: +1 | -1, until: s, speed }` follows the road's centre that way
  * until `s` along it (or until the end stops it); `{ points: [[x, z], ...],
- * speed }` goes through points; `{ turn: heading }` turns round on the spot
- * with full lock forward and back until it faces `heading` (radians).
+ * speed }` goes through points (`stop: true` brakes to a stand at the end
+ * of either); `{ turn: heading, way, first }` turns round with full lock
+ * forward and back until it faces `heading` (radians): `way` the lock
+ * going forward (-1 left, +1 right; reversing, the other), `first` -1 to
+ * begin by reversing.
  * Resolves with what the leg saw: frames, the worst counts each second.
  */
 function installPilot () {
   window.__pilot = (plan) => new Promise((resolve) => {
     const g = window.__bonsai; const d = g.debug
     const t0 = performance.now(); let last = t0; let sec = t0
-    const frames = []; const samples = []; let moves = 0; let phase = 1; let phaseT = t0; let stuck = 0
+    const frames = []; const samples = []; let moves = 0; let phase = plan.first ?? 1; let phaseT = t0; let stuck = 0; let braking = false
     d.perfReset()
     const wrap = a => Math.atan2(Math.sin(a), Math.cos(a))
     const tick = () => {
@@ -85,6 +89,13 @@ function installPilot () {
         samples.push({ t: +((now - t0) / 1000).toFixed(1), s: +at.s.toFixed(1), x: +x.toFixed(1), z: +z.toFixed(1), kmh: +(v * 3.6).toFixed(1), calls: p.calls, triangles: p.triangles, worstMs: +p.frameMs.max.toFixed(1), p99: +p.frameMs.p99.toFixed(1) })
       }
       let done = false
+      if (braking) {
+        // Brake to a stand, and stop before the held brake turns into reversing.
+        if (Math.abs(v) < 0.05) { g.setMove(0, 0); resolve({ frames, samples, moves, x, z, yaw, v }); return }
+        g.setMove(v > 0 ? -1 : 1, 0)
+        requestAnimationFrame(tick)
+        return
+      }
       if (plan.turn !== undefined) {
         // Round on the spot: forward on full lock one way, back on full lock the other.
         const e = wrap(plan.turn - yaw)
@@ -107,7 +118,7 @@ function installPilot () {
           const q = d.road(here.s + plan.road * (9 + Math.abs(v) * 2.2))
           tx = q.x; tz = q.z
           done = plan.road > 0 ? here.s >= plan.until : here.s <= plan.until
-          if (Math.abs(v) < 0.1 && now - t0 > 3000) { stuck++ } else { stuck = 0 }
+          if (Math.abs(v) < 0.1 && now - t0 > 9000) { stuck++ } else { stuck = 0 }
           if (stuck > 40) { done = true }
         }
         if (!done) {
@@ -121,6 +132,7 @@ function installPilot () {
           if (plan.backing && now - plan.backing < 1800) { g.setMove(-1, -side || 1) } else { plan.backing = 0; g.setMove(fwd, side) }
         }
       }
+      if (done && plan.stop) { braking = true; requestAnimationFrame(tick); return }
       if (done || now - t0 > (plan.ms ?? 90_000)) {
         g.setMove(0, 0)
         resolve({ frames, samples, moves, x, z, yaw, v })
@@ -144,6 +156,23 @@ async function open (uncapped) {
   await page.evaluate(() => { const g = window.__bonsai; g.setSpeed(0); g.debug.quality(true); g.debug.stand(0.2, 2.9, 0, -0.1) })
   await page.waitForFunction(() => window.__bonsai.debug.settled() && !!window.__bonsai.debug.drive(), null, { timeout: 120_000 })
   await page.evaluate(installPilot)
+  if (flag('spikes')) {
+    await page.evaluate(() => {
+      // Each animation frame's own work, timed: the game's frame (and the pilot's) runs inside these callbacks.
+      const r = window.__bonsai.debug.renderer()
+      window.__spikes = []
+      const raf = window.requestAnimationFrame.bind(window)
+      window.requestAnimationFrame = (cb) => raf((t) => {
+        const p0 = r.info.programs?.length ?? 0; const t0 = r.info.memory.textures; const g0 = r.info.memory.geometries
+        const a = performance.now(); cb(t); const ms = performance.now() - a
+        const programs = (r.info.programs?.length ?? 0) - p0
+        if (ms > 25 || programs) {
+          const d = window.__bonsai.debug.drive(); const at = d?.car ? d.poses[d.car] : null
+          window.__spikes.push({ ms: +ms.toFixed(1), programs, textures: r.info.memory.textures - t0, geometries: r.info.memory.geometries - g0, at: at ? at.map(v => +v.toFixed(0)) : null })
+        }
+      })
+    })
+  }
   await page.mouse.move(720, 450)
   return { browser, page, errors, gpu }
 }
@@ -205,6 +234,18 @@ if (!flag('skip-pictures')) {
         }, [x, z, yaw])
         await settle(page)
         await shot(page, `${car}-${c.name}-4-from-front`)
+        // By day: seated near each end of the road where driving stops, looking on down it.
+        if (c.name === 'day' || flag('ends')) {
+          for (const end of ['east', 'west']) {
+            await page.evaluate(([car, end]) => {
+              const d = window.__bonsai.debug; const e = end === 'east'
+              const p = d.road(e ? 38 : 209)
+              d.getOut(); d.stand(20, -12, 0, -0.1); d.carAt(car, p.x, p.z, e ? Math.atan2(p.dz, -p.dx) : Math.atan2(-p.dz, p.dx)); d.getIn(car)
+            }, [car, end])
+            await page.waitForTimeout(3000)
+            await shot(page, `${car}-${c.name}-5-end-${end}`)
+          }
+        }
         report.pictures.push({ car, condition: c.name, errors: errors.slice(0, 3) })
         console.log(car, c.name, 'pictures', errors.length ? errors.slice(0, 2) : '')
       } finally { await browser.close() }
@@ -218,56 +259,78 @@ if (!flag('skip-timing')) {
   for (const car of cars) {
     const { browser, page, errors, gpu } = await open(true)
     try {
-      const turnOnly = flag('turns')
-      await page.evaluate(([car, turnOnly]) => {
+      await page.evaluate((car) => {
         const g = window.__bonsai; g.debug.sky({ day: 30, hour: 12, weather: 'clear' }); g.debug.stand(20, -12, 0, -0.1)
-        // --turns: start at the east end, facing it, for the turns alone.
-        if (turnOnly) { const r = g.debug.road(34); g.debug.carAt(car, r.x, r.z, Math.atan2(r.dz, -r.dx)) }
         g.debug.getIn(car)
-      }, [car, turnOnly])
+      }, car)
       await page.waitForTimeout(2400)
-      const open = await page.evaluate(() => window.__bonsai.debug.road(0).open)
       const legs = []
       const leg = async (name, plan) => {
         const r = await pilot(page, plan)
         const worstFrameMs = r.frames.slice(5).reduce((m, f) => Math.max(m, f), 0)
         legs.push({ name, ...r, frames: undefined, frameCount: r.frames.length, worstFrameMs })
-        console.log(car, name, 'moves', r.moves ?? 0, 'seconds', r.samples.length, 'worst frame ms', worstFrameMs.toFixed(1), 'end', [r.x, r.z, r.yaw, r.v].map(v => +(+v).toFixed(2)))
+        const stepMs = await page.evaluate(() => { const t = window.__bonsai.debug.drive().trace; return t ? t.stepMs : 0 })
+        console.log(car, name, 'slowest drive step ms', stepMs.toFixed(1), 'moves', r.moves ?? 0, 'seconds', r.samples.length, 'worst frame ms', worstFrameMs.toFixed(1), 'end', [r.x, r.z, r.yaw, r.v].map(v => +(+v).toFixed(2)))
         return r
       }
-      if (!turnOnly) { await leg('yard', { points: [...YARD_OUT[car]], speed: 3 }) }
-      await leg('east', { road: -1, until: open[0] + 1, speed: 11.5 })
-      const east = await page.evaluate(() => window.__bonsai.debug.road(40))
-      const turned = async (name, s, heading, plan) => {
-        const r = await leg(name, { turn: heading, ...plan })
-        if (Math.abs(Math.atan2(Math.sin(r.yaw - heading), Math.cos(r.yaw - heading))) > 0.3) {
-          // Not round in the time given: said so, and the car put round on the road so the timed drive goes on.
-          console.log(car, name, 'NOT turned round; put round by hand to go on')
-          legs[legs.length - 1].failed = true
+      // Turning round in the passing place at an end (landform.ts BAYS), on the south side: the left going east, the
+      // right going west. Stopped short of it, forward into it on full lock, back out on the other lock, and away. The
+      // kei, turning far tighter, goes a little further first, or its nose finds the narrow end of the eastern one.
+      const bayTurn = async (end) => {
+        const e = end === 'east'
+        const bay = bays[e ? 0 : 1]
+        const r = await leg(`to-${end}`, { road: e ? -1 : 1, until: e ? bay.s1 + (car === 'kei' ? -5 : 1) : bay.s0 - 1, speed: 5, stop: true })
+        void r
+        const dir = await page.evaluate((s) => window.__bonsai.debug.road(s), e ? bay.s0 : bay.s1)
+        const heading = e ? Math.atan2(-dir.dz, dir.dx) : Math.atan2(dir.dz, -dir.dx)
+        const t = await leg(`turn-${end}`, { turn: heading, way: e ? -1 : 1, first: 1, ms: 60_000, stop: true })
+        const ok = Math.abs(Math.atan2(Math.sin(t.yaw - heading), Math.cos(t.yaw - heading))) < 0.3
+        legs[legs.length - 1].failed = !ok
+        legs[legs.length - 1].moves = t.moves + 1
+        if (!ok) {
+          console.log(car, end, 'NOT turned round; put round by hand to go on')
           await page.evaluate(([car, s, heading]) => {
             const d = window.__bonsai.debug; const p = d.road(s)
             d.getOut(); d.stand(20, -12, 0, -0.1); d.carAt(car, p.x, p.z, heading); d.getIn(car)
-          }, [car, s, heading])
+          }, [car, (bay.s0 + bay.s1) / 2, heading])
           await page.waitForTimeout(2400)
         }
+        return { ok, moves: t.moves + 1 }
       }
-      await turned('turn-east', 40, Math.atan2(-east.dz, east.dx), { ms: 80_000 })
-      if (turnOnly) {
-        // Out, and in again at the far end.
-        await page.evaluate((car) => {
-          const d = window.__bonsai.debug; const r = d.road(196)
-          d.getOut(); d.stand(20, -12, 0, -0.1); d.carAt(car, r.x, r.z, Math.atan2(-r.dz, r.dx)); d.getIn(car)
-        }, car)
-        await page.waitForTimeout(2400)
+      const bays = await page.evaluate(() => window.__bonsai.debug.road(0).bays)
+      const runs = Number(opt('turn-runs', 0))
+      if (runs) {
+        // --turn-runs n: n turns round at each end, each from a start on the road short of the passing place.
+        const tally = { east: [], west: [] }
+        for (let i = 0; i < runs; i++) {
+          for (const end of ['east', 'west']) {
+            const e = end === 'east'; const bay = bays[e ? 0 : 1]
+            await page.evaluate(([car, s, e]) => {
+              const d = window.__bonsai.debug; const p = d.road(s)
+              d.getOut(); d.stand(20, -12, 0, -0.1); d.carAt(car, p.x, p.z, e ? Math.atan2(p.dz, -p.dx) : Math.atan2(-p.dz, p.dx)); d.getIn(car)
+            }, [car, e ? bay.s1 + 25 : bay.s0 - 25, e])
+            await page.waitForTimeout(2400)
+            const t = await bayTurn(end)
+            tally[end].push(t.ok ? t.moves : 'failed')
+          }
+        }
+        report.turns = { ...(report.turns ?? {}), [car]: tally }
+        console.log(car, 'turns round, moves each run', JSON.stringify(tally))
+      } else {
+        await leg('yard', { points: [...YARD_OUT[car]], speed: 3 })
+        await bayTurn('east')
+        await bayTurn('west')
+        await leg('back', { road: -1, until: 104, speed: 11.5 })
       }
-      await leg('west', { road: 1, until: open[1] - 1, speed: 11.5 })
-      const west = await page.evaluate(() => window.__bonsai.debug.road(200))
-      await turned('turn-west', 200, Math.atan2(west.dz, -west.dx), { ms: 80_000, way: Number(opt('west-way', 0)) || undefined })
-      if (!turnOnly) { await leg('back', { road: -1, until: 104, speed: 11.5 }) }
       const all = legs.flatMap(l => l.samples)
       const worst = all.reduce((m, s) => ({ calls: Math.max(m.calls, s.calls), triangles: Math.max(m.triangles, s.triangles), worstMs: Math.max(m.worstMs, s.worstMs), p99: Math.max(m.p99, s.p99) }), { calls: 0, triangles: 0, worstMs: 0, p99: 0 })
       report.drives[car] = { gpu, legs: legs.map(l => ({ name: l.name, failed: !!l.failed, moves: l.moves, worstFrameMs: l.worstFrameMs, frames: l.frameCount, end: [l.x, l.z, l.yaw, l.v] })), worst, samples: all, errors: errors.slice(0, 5) }
       console.log(car, 'worst over the drive', worst, errors.length ? errors.slice(0, 2) : '')
+      if (flag('spikes')) {
+        const sp = await page.evaluate(() => window.__spikes)
+        report.drives[car].spikes = sp
+        for (const x of sp.sort((a, b) => b.ms - a.ms).slice(0, 15)) { console.log(car, 'spike', JSON.stringify(x)) }
+      }
     } finally { await browser.close() }
   }
 }

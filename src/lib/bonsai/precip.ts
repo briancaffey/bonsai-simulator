@@ -110,6 +110,15 @@ const ROOFS: Array<[number, number, number, number, number]> = [
   [-5, 6.8, 12.8, 8.5, 4.4]
 ]
 
+/**
+ * The vehicles, as boxes turned about the upright, under whose roofs nothing
+ * falls: per vehicle, (centre x, centre z, cos heading, sin heading) and
+ * (half length, half width, bottom, top), in units. drive.ts sets them each
+ * frame; a top below the bottom leaves one out.
+ */
+export const CAR_BOXES = [new Vector4(0, 0, 1, 0), new Vector4(0, 0, 1, 0)]
+export const CAR_SIZES = [new Vector4(0, 0, 0, -1), new Vector4(0, 0, 0, -1)]
+
 /** The lit house, for the glow of its screens at night on what falls before them: x0, z0, x1, z1 (inside the eaves). */
 const GLOW_BOX = new Vector4(-5.6, -6.6, 17, 6.6)
 /** How bright and warm the screens' glow is now (set each frame). */
@@ -150,10 +159,16 @@ export function addRainWater (x: number, y: number, z: number, r: number) {
 
 const SHELTER_GLSL = `
 uniform vec4 uRoofA[${ROOFS.length}]; uniform float uRoofY[${ROOFS.length}];
+uniform vec4 uCarA[2]; uniform vec4 uCarB[2];
 float sheltered (vec3 p) {
   for (int i = 0; i < ${ROOFS.length}; i++) {
     vec4 b = uRoofA[i];
     if (p.x > b.x && p.x < b.z && p.z > b.y && p.z < b.w && p.y < uRoofY[i]) { return 1.0; }
+  }
+  for (int i = 0; i < 2; i++) {
+    vec2 d = p.xz - uCarA[i].xy;
+    float lx = d.x * uCarA[i].z - d.y * uCarA[i].w; float lz = d.x * uCarA[i].w + d.y * uCarA[i].z;
+    if (abs(lx) < uCarB[i].x && abs(lz) < uCarB[i].y && p.y > uCarB[i].z && p.y < uCarB[i].w) { return 1.0; }
   }
   return 0.0;
 }
@@ -242,6 +257,8 @@ function layerUniforms () {
     uSpeed: { value: new Array<number>(NC).fill(1) },
     uRoofA: { value: ROOFS.map(r => new Vector4(r[0], r[1], r[2], r[3])) },
     uRoofY: { value: ROOFS.map(r => r[4]) },
+    uCarA: { value: CAR_BOXES },
+    uCarB: { value: CAR_SIZES },
     uGlowBox: { value: GLOW_BOX },
     uGlow: { value: GLOW }
   }

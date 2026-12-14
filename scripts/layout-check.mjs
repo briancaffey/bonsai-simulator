@@ -12,7 +12,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import {
   GRID, MAT, LEVEL, PLACES, OUTDOOR_BOXES, ZONE_ORDER, WALL_LINES, DOORS, WINDOWS, LINK_BOXES,
-  MAIN_ROOF, WING_ROOF, LEAN_TOS, EAST_PENT, PLOT_WALL, PLOT_UNCHANGED, YARD_Z0, PARKED, CARPORT, NURSERY, MEASURE_VIEWS
+  MAIN_ROOF, WING_ROOF, LEAN_TOS, EAST_PENT, PLOT_WALL, PLOT_UNCHANGED, YARD_Z0, PARKED, CARPORT, LANE, NURSERY, MEASURE_VIEWS
 } from '../src/lib/bonsai/layout.ts'
 
 const src = (f) => readFileSync(fileURLToPath(new URL(`../src/lib/bonsai/${f}`, import.meta.url)), 'utf8')
@@ -313,6 +313,11 @@ for (const [name, fp] of Object.entries(VEHICLES)) {
   if (Math.min(...zs) < d0 + 0.5 || Math.max(...zs) > d1 - 0.5) { fail('crown: does not drive straight out through the drive-in') }
   note(`crown: ${f2(m)} inside the carport's posts`)
   if (CARPORT.z1 > WING_ROOF.eaves.z0 - 1) { fail('carport: under the wing\'s hip eave') }
+  // The truck's way from the drive-in to its place: wider than the truck (1.4 m) with room either side.
+  const lane = (LANE.z1 - LANE.z0) / 2.5
+  if (lane < 2.0) { fail(`the truck's lane is only ${f2(lane)} m wide`) }
+  if (!(LANE.z0 < PLOT_WALL.driveIn.span[1] - 2 && LANE.z1 > PLOT_WALL.driveIn.span[0])) { fail('the truck\'s lane does not meet the drive-in') }
+  note(`the truck's lane between the wing and the carport: ${f2(lane)} m`)
 }
 {
   // The nursery: in the court, out of the copper pent's drip, out of the bamboo's noon shadow in winter (culms at z -10.4..-13.2).

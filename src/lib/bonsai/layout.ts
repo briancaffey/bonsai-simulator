@@ -491,8 +491,8 @@ export const BOILER = { x: 20.8, z: -32.6, chimneyTop: 6.6 }
 export const PLOT_WALL = {
   remove: { axis: 'x' as const, line: -9.45, from: -4.9, to: 23.6 },
   extend: { axis: 'z' as const, line: 23.6, from: -38, to: -9.45 },
-  driveIn: { axis: 'z' as const, line: 23.6, span: [-47, -38] as const },
-  hedge: [[[23.6, -47], [23.6, -50]], [[23.6, -50], [-13.8, -50]], [[-13.8, -50], [-13.8, -9.6]]] as ReadonlyArray<readonly [readonly [number, number], readonly [number, number]]>
+  driveIn: { axis: 'z' as const, line: 23.6, span: [-48, -38] as const },
+  hedge: [[[23.6, -48], [23.6, -50]], [[23.6, -50], [-13.8, -50]], [[-13.8, -50], [-13.8, -9.6]]] as ReadonlyArray<readonly [readonly [number, number], readonly [number, number]]>
 }
 /** `PLOT` in landform.ts stays as it is: land.ts tests it before later draws, so changing it would re-roll the forest. */
 export const PLOT_UNCHANGED = { x0: -13.8, x1: 23.6, z0: -9.6, z1: 21.6 }
@@ -503,14 +503,19 @@ export const YARD_Z0 = -50
  * Where the vehicles stand (vehicles.ts `PARKED`, and its copy in
  * scripts/car-look.mjs): both are inside the wing where they are now, so
  * step 2 moves them. The Crown under the carport, nose to the drive-in; the
- * truck by the workroom's big doors.
+ * truck by the workroom's big doors. The truck reaches its place from the
+ * drive-in along `LANE`, between the wing's east end and the carport; the
+ * driving's rule that the yard's south part (x < 3) is not driven over
+ * (drive.ts `groundKind`) becomes "not into the court".
  */
 export const PARKED = {
-  crown: { x: 14, z: -43.5, yaw: 0.02 },
+  crown: { x: 14, z: -44.5, yaw: 0.02 },
   kei: { x: -6, z: -31.5, yaw: 0.3 }
 }
 /** The carport: galvanised pipe posts at its corners and corrugated sheet over. Step 13. */
-export const CARPORT = { x0: 7, x1: 21.5, z0: -47, z1: -40, roofY: 4.4 }
+export const CARPORT = { x0: 7, x1: 21.5, z0: -48, z1: -41, roofY: 4.4 }
+/** The way the truck goes between the wing's east wall and the carport: about 2.4 m wide. */
+export const LANE = { x0: -10, x1: 23.6, z0: CARPORT.z1, z1: -35.06 }
 
 /**
  * The nursery (collection.ts `RUN_A`, `RUN_B`, `BOX`) moves into the court,
@@ -538,5 +543,5 @@ export const MEASURE_VIEWS = [
   { name: 'toritsugi', stand: [16.2, -6.5, Math.PI / 2, -0.05, false], doors: { toritsugiRoka: 1 }, what: 'on the landing, looking south into the hall' },
   { name: 'tsuginoma', stand: [9.5, -11.5, 0, -0.1, true], doors: { ranmaA: 1, ranmaB: 1, tsuginomaEn: 1 }, what: 'kneeling in the tsugi-no-ma, through the transom doors to the butsuma, the engawa open' },
   { name: 'court', stand: [-2.5, -25, Math.PI + 0.25, -0.05, false], doors: {}, what: 'from the court\'s far end, back along the engawa toward the old house' },
-  { name: 'yard', stand: [21.5, -48.5, 2.26, -0.05, false], doors: {}, what: 'by the carport, across the yard to the wing\'s east end' }
+  { name: 'yard', stand: [21.5, -49, 2.29, -0.05, false], doors: {}, what: 'by the carport, across the yard to the wing\'s east end' }
 ] as const

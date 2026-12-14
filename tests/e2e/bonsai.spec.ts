@@ -1027,6 +1027,9 @@ test('out of the gate, along the road and across the yard to the Crown, the eye 
   // The land is built after the room; the gate stands open.
   await expect.poll(() => page.evaluate(() => { const b = (window as unknown as { __bonsai: Outside }).__bonsai; b.debug.stand(20.5, -2.6, -Math.PI / 2, -0.05); return b.debug.house().built && !!b.debug.land() }), { timeout: 60_000 }).toBe(true)
   await page.evaluate(() => (window as unknown as { __bonsai: Outside }).__bonsai.debug.door('mon', 1))
+  // The outside's shaders are compiled in the background once the land is built (game.ts prewarm); that stall, a second or
+  // more, is let pass before the walk is timed.
+  await page.waitForTimeout(3000)
   const view = page.viewportSize() ?? { width: 1280, height: 720 }
   await page.mouse.move(view.width / 2, view.height / 2)
 
@@ -1046,14 +1049,27 @@ test('out of the gate, along the road and across the yard to the Crown, the eye 
     expect(last.feet).toBeGreaterThan(before.feet + 0.05)
     for (let i = 1; i < rows.length; i++) { expect(Math.abs(rows[i]!.feet - rows[i - 1]!.feet)).toBeLessThan(0.12) }
   })
+  await test.step('on along the road past the end of the plot wall, to the drive-in', async () => {
+    // Walked until the plot wall has ended beside the road (layout.ts PLOT_WALL: at z -38), or the road's edge stops the feet.
+    await page.keyboard.down('w')
+    const t0 = Date.now(); let here = await hook(); let was = here.z + 1
+    while (here.z > -39.5 && Date.now() - t0 < 12_000) {
+      await page.waitForTimeout(500); was = here.z; here = await hook()
+      if (Math.abs(here.z - was) < 0.05) { break }
+    }
+    await page.keyboard.up('w')
+    expect(here.z).toBeLessThan(-36)
+    expect(here.underfoot).not.toBe(null)
+  })
   await test.step('south off the road and across the yard to the Crown, which is walked round, not through', async () => {
-    await face(Math.PI / 2)
+    // The road's bank at the drive-in is not graded to walk down until the yard is cut (layout.ts YARD_Z0, step 13): stood at its foot.
+    await page.evaluate(() => (window as unknown as { __bonsai: Outside }).__bonsai.debug.stand(27.5, -41.5, Math.PI / 2, -0.05))
     const rows = await walk(6000)
     const last = rows[rows.length - 1]!
     expect(last.underfoot).toBe('earth')
-    // The Crown stands at x 9.2, z -17.2, 4.7 m long: the walker stops at its nose or slides past it, never inside it.
-    for (const r of rows) { expect(Math.abs(r.x - 9.2) < 6 && Math.abs(r.z + 17.2) < 2.2).toBe(false) }
-    expect(Math.hypot(last.x - 9.2, last.z + 17.2)).toBeLessThan(12)
+    // The Crown stands by the drive-in at x 14, z -44.5 (layout.ts PARKED), 4.7 m long: the walker stops at its nose or slides past it, never inside it.
+    for (const r of rows) { expect(Math.abs(r.x - 14) < 6 && Math.abs(r.z + 44.5) < 2.2).toBe(false) }
+    expect(Math.hypot(last.x - 14, last.z + 44.5)).toBeLessThan(12)
   })
   expect(errors).toEqual([])
 })
@@ -1090,8 +1106,9 @@ test('into the Crown by its door, thirty metres and out again; the car stays, af
   const parked = (await drive())!.poses.crown
 
   await test.step('beside the driver\'s door the hint says E drives, and E gets in', async () => {
-    await page.evaluate(() => { const b = (window as unknown as { __bonsai: Driven }).__bonsai; b.debug.sky({ hour: 11, weather: 'clear' }); b.debug.stand(8.8, -12.6, Math.PI, -0.1) })
-    await expect(page.getByTestId('bonsai-drive-here')).toBeVisible()
+    await page.evaluate(() => { const b = (window as unknown as { __bonsai: Driven }).__bonsai; b.debug.sky({ hour: 11, weather: 'clear' }); b.debug.stand(13.6, -39.9, Math.PI, -0.1) })
+    // The first frames out in the yard can be slow while the far side of the house is first drawn.
+    await expect(page.getByTestId('bonsai-drive-here')).toBeVisible({ timeout: 15_000 })
     await page.keyboard.press('e')
     await expect.poll(async () => { const d = await drive(); return d?.car === 'crown' && !d.boarding }, { timeout: 10_000 }).toBe(true)
     await expect(page.getByTestId('bonsai-drive-help')).toBeVisible()
@@ -1100,11 +1117,11 @@ test('into the Crown by its door, thirty metres and out again; the car stays, af
   let moved: [number, number, number] = parked
   await test.step('thirty metres out of the yard and along the road: the car has gone that far and its wheels have turned', async () => {
     const before = await spin()
-    // Driven as the touch pad drives (the same as W, A and D), by a hand in the page that steers for the yard's mouth and then the road's middle.
+    // Driven as the touch pad drives (the same as W, A and D), by a hand in the page that steers round out of the drive-in and then for the road's middle.
     const path = await page.evaluate(() => new Promise<number>((resolve) => {
       const b = (window as unknown as { __bonsai: Driven & { setMove(f: number, s: number): void } }).__bonsai
       const d = b.debug as Driven['debug'] & { road(s?: number, x?: number, z?: number): { s: number, x: number, z: number } }
-      const marks: Array<[number, number]> = [[13, -19.5], [22, -24], [29, -24.5]]
+      const marks: Array<[number, number]> = [[24, -43.8], [29.6, -40.3], [32.6, -35.7], [33.5, -30]]
       let [px, pz] = d.drive()!.poses.crown; let gone = 0; const t0 = performance.now()
       const tick = () => {
         const r = d.drive()!; const [x, z, yaw] = r.poses.crown
@@ -1116,7 +1133,7 @@ test('into the Crown by its door, thirty metres and out again; the car stays, af
         }
         let tx: number; let tz: number
         if (marks.length && Math.hypot(marks[0]![0] - x, marks[0]![1] - z) < 4) { marks.shift() }
-        if (marks.length) { [tx, tz] = marks[0]! } else { const q = d.road(d.road(undefined, x, z).s - 12); tx = q.x; tz = q.z }
+        if (marks.length) { [tx, tz] = marks[0]! } else { const q = d.road(d.road(undefined, x, z).s + 12); tx = q.x; tz = q.z }
         const e = Math.atan2(Math.sin(Math.atan2(-(tz - z), tx - x) - yaw), Math.cos(Math.atan2(-(tz - z), tx - x) - yaw))
         b.setMove(r.speed < (marks.length ? 3 : 6) ? 1 : 0, Math.max(-1, Math.min(1, -e * 2.2)))
         requestAnimationFrame(tick)

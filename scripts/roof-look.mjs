@@ -48,7 +48,31 @@ const VIEWS = {
   aerial: [[-70, 105, -85], [5, 0, 2], 35],
   rain: [[-3.5, 1.6, 13.5], [-8.5, 5.4, 6.4], 35, { day: 40, hour: 14, weather: 'rain', wet: 1 }],
   snow: [[34, 9, -20], C, 28, { day: 100, hour: 12, weather: 'snow', snow: 0.8 }],
-  'snow-ground': [[24, 2.2, -12], [14, 4, -2], 28, { day: 100, hour: 12, weather: 'clear', snow: 0.8 }]
+  'snow-ground': [[24, 2.2, -12], [14, 4, -2], 28, { day: 100, hour: 12, weather: 'clear', snow: 0.8 }],
+  // The wing (layout.ts): both valleys, the ear over the landing, the south-east corner, the lean-tos and the bath annex close.
+  'valley-s': [[-6, 12, -17], [5, 6.8, -5], 35],
+  'valley-n': [[27, 12, -17], [15, 6.8, -5], 35],
+  'valley-s-close': [[-1.5, 9.5, -12], [3.5, 6, -6.5], 40],
+  ear: [[27, 4.5, -13], [18.6, 5.4, -6.4], 35],
+  'se-corner': [[-14, 2.2, -14], [-6, 3.8, -6], 35],
+  'se-corner-high': [[-9.5, 9, -15], [-4.5, 4, -6.5], 35],
+  'court-pent': [[-3, 1.4, -22], [2, 3.6, -9], 30],
+  'lean-to': [[29, 3, -30], [18.5, 3.6, -20], 30],
+  'bath-annex': [[28, 1.8, -41], [20, 2.6, -31], 32],
+  'annex-close': [[22.6, 1.6, -37.5], [20.3, 3.2, -31], 32],
+  workroom: [[-8, 1.8, -42], [1.5, 2.6, -31], 32],
+  'wing-end': [[10, 1.8, -50], [10, 4.5, -35], 28],
+  'annex-under': [[22.4, 1.2, -33], [20.4, 3.6, -31], 40],
+  'valley-under': [[0.5, 1.4, -13], [3.2, 5.0, -7.2], 32],
+  'ear-under': [[22.5, 1.6, -10], [18.6, 5.0, -6.5], 35],
+  'wing-gate': [[32, 1.4, -3], [14, 4, -22], 28],
+  'wing-yard': [[6, 1.6, -47], [8, 4, -30], 28],
+  'wing-road': [[42, 3, -44], [12, 4, -24], 28],
+  'wing-air': [[-35, 150, -60], [6, 0, -14], 35],
+  'wing-dusk': [[6, 1.6, -47], [8, 4, -30], 28, { day: 40, hour: 17.4, weather: 'clear' }],
+  'wing-rain': [[-8, 1.8, -42], [1.5, 2.6, -31], 32, { day: 40, hour: 14, weather: 'rain', wet: 1 }],
+  'wing-snow': [[27, 12, -17], [15, 6.8, -5], 35, { day: 100, hour: 12, weather: 'snow', snow: 0.8 }],
+  'wing-snow-yard': [[6, 1.6, -47], [8, 4, -30], 28, { day: 100, hour: 12, weather: 'clear', snow: 0.8 }]
 }
 
 const browser = await chromium.launch(launchOptions())

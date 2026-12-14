@@ -31,13 +31,33 @@ import { lerp, clamp, smooth } from './rng'
 /** The roofs' drip lines (houseShell.ts): the main roof, and the copper pent roof over the west veranda. */
 const ROOF = { x0: -7.36, x1: 19.86, z0: -7.36, z1: 7.36, eave: 5.33 }
 const PENT = { x0: -8.08, x1: 13.15, z1: 8.08, eave: 3.8 }
+/**
+ * The wing's roof (layout.ts WING_ROOF), its box run on under the main roof so
+ * that the two read as one where they join; and the lower roofs round it, the
+ * lean-tos and the copper pent over the glazed veranda, each as a box with
+ * its eave's height and how it rises inward (layout.ts LEAN_TOS, EAST_PENT).
+ */
+const WING_R = { x0: 2.64, x1: 17.36, z0: -37.36, z1: 0, eave: 5.33 }
+const LOW: ReadonlyArray<{ x0: number, x1: number, z0: number, z1: number, eave: number }> = [
+  { x0: 15.06, x1: 18.7, z0: -35.6, z1: -5.06, eave: 4.3 },
+  { x0: 18.7, x1: 21.2, z0: -35.6, z1: -21.66, eave: 3.55 },
+  { x0: -1.2, x1: 4.94, z0: -35.6, z1: -26.9, eave: 3.55 },
+  { x0: -8.08, x1: 5.08, z0: -8.08, z1: -4.92, eave: 3.8 },
+  { x0: 1.92, x1: 5.08, z0: -27.5, z1: -4.92, eave: 3.8 }
+]
 /** The rooms inside their walls, and where their walls open: screens to the south and west, windows and a door elsewhere. */
 const WALLS = { x0: -5, x1: 17.53, z0: -5, z1: 5 }
+/** The wing and its lean-tos within their walls (layout.ts FOOTPRINT): shut behind storm shutters until their rooms are built, so dim. */
+const WING_IN: ReadonlyArray<{ x0: number, x1: number, z0: number, z1: number }> = [
+  { x0: 4.94, x1: 15.06, z0: -35.06, z1: -5.06 }, { x0: 15.06, x1: 17.53, z0: -22.5, z1: -5.06 }, { x0: 15.06, x1: 20, z0: -35.06, z1: -22.5 },
+  { x0: -0.06, x1: 4.94, z0: -35.06, z1: -27.5 }, { x0: 3.1, x1: 4.94, z0: -27.5, z1: -6.9 }, { x0: -5, x1: 4.94, z0: -6.9, z1: -5.06 }
+]
 const WEST_SCREENS = 12.5
 const GROUND = -1.35
 
-/** Whether a point is inside the rooms' walls. */
-export const indoors = (x: number, z: number) => x > WALLS.x0 && x < WALLS.x1 && z > WALLS.z0 && z < WALLS.z1
+const inWing = (x: number, z: number) => WING_IN.some(r => x > r.x0 && x < r.x1 && z > r.z0 && z < r.z1)
+/** Whether a point is inside the rooms' walls: the house's, and the wing's. */
+export const indoors = (x: number, z: number) => (x > WALLS.x0 && x < WALLS.x1 && z > WALLS.z0 && z < WALLS.z1) || inWing(x, z)
 
 /** Share of a level surface's sky light that comes through one side, open up to `tan` of elevation: half the azimuths, sin² of the angle. */
 const band = (tan: number) => 0.5 * tan * tan / (1 + tan * tan)
@@ -48,6 +68,7 @@ const band = (tan: number) => 0.5 * tan * tan / (1 + tan * tan)
  * garden, about a half under the eaves, a fifth in the middle of a room.
  */
 export function skyOpen (x: number, y: number, z: number, out = { up: 1, down: 1 }) {
+  if (inWing(x, z) && y < 5.5) { out.up = 0.04; out.down = 0.04; return out }
   if (indoors(x, z) && y < CEIL) {
     // Inside: the sky seen through each opening, up to the lintel or the eave beyond it, whichever is lower.
     const through = (d: number, dEave: number) => Math.max(0, Math.min((BEAM - y) / Math.max(d, 1e-3), (PENT.eave - y) / Math.max(dEave, 1e-3)))
@@ -60,7 +81,24 @@ export function skyOpen (x: number, y: number, z: number, out = { up: 1, down: 1
     return out
   }
   const westEdge = x < PENT.x1 ? PENT.z1 : ROOF.z1
-  const depth = Math.min(x - ROOF.x0, ROOF.x1 - x, z - ROOF.z0, westEdge - z)
+  let depth = Math.min(x - ROOF.x0, ROOF.x1 - x, z - ROOF.z0, westEdge - z)
+  // Under the wing, or one of the low roofs round it: the deepest roof over the point is the one that counts.
+  const dWing = Math.min(x - WING_R.x0, WING_R.x1 - x, z - WING_R.z0, WING_R.z1 - z)
+  let low = 0
+  for (const r of LOW) { const d = Math.min(x - r.x0, r.x1 - x, z - r.z0, r.z1 - z); if (d > 0 && d > depth && d > dWing) { low = r.eave; depth = d } }
+  if (dWing > depth) { depth = dWing; low = 0 }
+  if (depth > 0 && low > 0) {
+    if (y > low + 0.3 * depth) { out.up = 1; out.down = 1; return out }
+    out.up = band(Math.max(0, low - y) / depth)
+    out.down = Math.min(1, band(Math.max(0, y - GROUND) / depth) + 0.15)
+    return out
+  }
+  if (depth > 0 && dWing === depth) {
+    if (y > WING_R.eave + 0.5 * depth - 0.3) { out.up = 1; out.down = 1; return out }
+    out.up = band(Math.max(0, WING_R.eave - y) / depth)
+    out.down = Math.min(1, band(Math.max(0, y - GROUND) / depth) + 0.15)
+    return out
+  }
   if (depth <= 0) {
     // Out from under the roof: the house still hides the sky low on its side.
     out.up = 1 - band(Math.max(0, ROOF.eave + 0.8 - y) / Math.max(-depth, 1e-3))
@@ -84,6 +122,7 @@ const f = (v: number) => v.toFixed(3)
 const SKY_GLSL = /* glsl */`
 float skyBand (float t) { return 0.5 * t * t / (1.0 + t * t); }
 vec2 skyOpen (vec3 p) {
+  if (p.y < 5.5 && (${WING_IN.map(r => `(p.x > ${f(r.x0)} && p.x < ${f(r.x1)} && p.z > ${f(r.z0)} && p.z < ${f(r.z1)})`).join(' || ')})) { return vec2(0.04); }
   if (p.x > ${f(WALLS.x0)} && p.x < ${f(WALLS.x1)} && p.z > ${f(WALLS.z0)} && p.z < ${f(WALLS.z1)} && p.y < ${f(CEIL)}) {
     float lint = ${f(BEAM)} - p.y; float pent = ${f(PENT.eave)} - p.y;
     float up = 0.025 + skyBand(max(0.0, min(lint / max(p.x - ${f(WALLS.x0)}, 1e-3), pent / max(p.x - ${f(PENT.x0)}, 1e-3))));
@@ -95,6 +134,18 @@ vec2 skyOpen (vec3 p) {
   }
   float westEdge = p.x < ${f(PENT.x1)} ? ${f(PENT.z1)} : ${f(ROOF.z1)};
   float depth = min(min(p.x - ${f(ROOF.x0)}, ${f(ROOF.x1)} - p.x), min(p.z - ${f(ROOF.z0)}, westEdge - p.z));
+  float dWing = min(min(p.x - ${f(WING_R.x0)}, ${f(WING_R.x1)} - p.x), min(p.z - ${f(WING_R.z0)}, ${f(WING_R.z1)} - p.z));
+  float low = 0.0;
+${LOW.map(r => `  { float d = min(min(p.x - ${f(r.x0)}, ${f(r.x1)} - p.x), min(p.z - ${f(r.z0)}, ${f(r.z1)} - p.z)); if (d > 0.0 && d > depth && d > dWing) { low = ${f(r.eave)}; depth = d; } }`).join('\n')}
+  if (dWing > depth) { depth = dWing; low = 0.0; }
+  if (depth > 0.0 && low > 0.0) {
+    if (p.y > low + 0.3 * depth) { return vec2(1.0); }
+    return vec2(skyBand(max(0.0, low - p.y) / depth), min(1.0, skyBand(max(0.0, p.y - ${f(GROUND)}) / depth) + 0.15));
+  }
+  if (depth > 0.0 && dWing == depth) {
+    if (p.y > ${f(WING_R.eave - 0.3)} + 0.5 * depth) { return vec2(1.0); }
+    return vec2(skyBand(max(0.0, ${f(WING_R.eave)} - p.y) / depth), min(1.0, skyBand(max(0.0, p.y - ${f(GROUND)}) / depth) + 0.15));
+  }
   if (depth <= 0.0) { return vec2(1.0 - skyBand(max(0.0, ${f(ROOF.eave + 0.8)} - p.y) / max(-depth, 1e-3)), 1.0); }
   float dMain = min(min(p.x - ${f(ROOF.x0)}, ${f(ROOF.x1)} - p.x), min(p.z - ${f(ROOF.z0)}, ${f(ROOF.z1)} - p.z));
   float roofY = dMain > 0.0 ? ${f(ROOF.eave)} + 0.56 * dMain : ${f(PENT.eave)} + 0.16 * (${f(PENT.z1)} - p.z);
@@ -353,7 +404,7 @@ export class Eye {
  * is in view from there; from above, the house and its gardens.
  */
 export function shadowFocus (eye: Vector3, dir: Vector3, mode: 'walk' | 'aerial' | 'film', inside: boolean, out: Vector3): number {
-  if (mode === 'aerial') { out.set(2, 0, 4); return 44 }
+  if (mode === 'aerial') { out.set(5, 0, -12); return 50 }
   const ahead = inside ? 5 : 8
   const flat = Math.hypot(dir.x, dir.z) || 1
   out.set(eye.x + dir.x / flat * ahead, Math.min(eye.y, 2), eye.z + dir.z / flat * ahead)
@@ -560,6 +611,17 @@ export function roofShade (): Mesh {
     // The gables (a quad folded to a triangle).
     [[a, yg, d - w], [a, yg, w - d], [a, yr, 0], [a, yr, 0]], [[b, yg, w - d], [b, yg, d - w], [b, yr, 0], [b, yr, 0]]
   ]
+  // The wing (layout.ts WING_ROOF): its two long slopes from the hipped east end to where its ridge dies into the main roof, and the hip.
+  {
+    const { x0: p0, x1: p1, z0: pe } = WING_R
+    const rx = (p0 + p1) / 2; const ry = eave + 0.5 * (rx - p0); const hz = pe + (rx - p0)
+    quads.push([[p0, eave, pe], [p0, eave, -w], [rx, ry, -0.74], [rx, ry, hz]], [[p1, eave, -w], [p1, eave, pe], [rx, ry, hz], [rx, ry, -0.74]], [[p0, eave, pe], [p1, eave, pe], [rx, ry, hz], [rx, ry, hz]])
+  }
+  // The lean-tos, falling 0.3 a unit away from the wing's walls (layout.ts LEAN_TOS).
+  const lean = (h: number, x: number, fall: number) => 5.4 - 0.22 - 0.3 * fall * (x - h)
+  for (const [x0, x1, z0, z1, h, fall] of [[15.06, 18.7, -35.6, -5.06, 15.06, 1], [18.7, 21.2, -35.6, -21.66, 15.06, 1], [-1.2, 4.94, -35.6, -26.9, 4.94, -1]] as const) {
+    quads.push([[x0, lean(h, x0, fall), z0], [x1, lean(h, x1, fall), z0], [x1, lean(h, x1, fall), z1], [x0, lean(h, x0, fall), z1]])
+  }
   const pos: number[] = []
   for (const [p, q, r, t] of quads as number[][][]) { pos.push(...(p as number[]), ...(q as number[]), ...(r as number[]), ...(p as number[]), ...(r as number[]), ...(t as number[])) }
   const geo = new BufferGeometry()

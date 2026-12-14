@@ -107,7 +107,15 @@ const ROOFS: Array<[number, number, number, number, number]> = [
   // The house under its main roof, the south veranda's eave included.
   [-8.1, -7.2, 19, 7.2, 6.2],
   // The west veranda under its pent roof.
-  [-5, 6.8, 12.8, 8.5, 4.4]
+  [-5, 6.8, 12.8, 8.5, 4.4],
+  // The wing under its roof (layout.ts WING_ROOF), and the lower roofs round it: the corridor's lean-to, the bath annex's,
+  // the workroom's (LEAN_TOS), and the copper pent over corridor A and along the engawa (EAST_PENT).
+  [2.8, -37.2, 17.2, -7, 6.0],
+  [15.06, -35.45, 18.55, -5.06, 4.25],
+  [18.55, -35.45, 21.05, -21.8, 3.5],
+  [-1.05, -35.45, 4.94, -27.05, 3.5],
+  [-8.0, -8.0, 5.0, -5, 3.75],
+  [2.0, -27.4, 5.0, -8, 3.75]
 ]
 
 /**
@@ -533,7 +541,7 @@ export function buildPrecip (seed: number): Precip {
   // irregular beat; at the ends, where the roof's valleys gather the water, it
   // runs nearly as a stream. A drop falls under gravity, a streak as long as the
   // shutter sees it, and splashes where it lands.
-  const EAVE = { x: -8.02, y: 3.74, z0: -6.9, z1: 6.8, ground: -1.33 }
+  const EAVE = { x: -8.02, y: 3.74, z0: -8.0, z1: 6.8, ground: -1.33 }
   const LIPS = Array.from({ length: 64 }, (_, i) => {
     const z = EAVE.z0 + (i + 0.3 + 0.4 * r()) * (EAVE.z1 - EAVE.z0) / 64
     const end = Math.min(z - EAVE.z0, EAVE.z1 - z)

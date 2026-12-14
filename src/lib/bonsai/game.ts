@@ -280,12 +280,12 @@ const OPENING = new Box(new Vector3(-5.6, -1.4, -2.1), new Vector3(-4.8, 4.4, 1.
  * the valley opening past it, where the flight ends, and the roof to keep out of.
  */
 const AERIAL = {
-  house: new Vector3(5, -2, 3),
+  house: new Vector3(6, -2, -10),
   /** The lens from above, and how far below the middle of the picture the house sits (a share of half the lens). */
   fov: 45, low: 0.62,
   /** Where the flight up ends: south-west of the house, near enough that the house and its gardens fill the lower middle. */
   end: new Vector3(-90, 59, 86),
-  roof: new Box(new Vector3(-9.5, -2, -8.5), new Vector3(20.5, 12.5, 10))
+  roof: new Box(new Vector3(-9.5, -2, -38.5), new Vector3(22, 12.5, 10))
 }
 
 export class BonsaiGame {

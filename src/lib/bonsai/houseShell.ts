@@ -26,6 +26,8 @@ import { TileField, ShadowShell, laySlope, layRidge, layCoping, tileMaterial, wo
 import type { Season } from './species'
 import type { Wind } from './garden'
 import type { LandShade } from './landShade'
+import { WING_ROOF, WING, MAIN_ROOF, EAST_PENT, PLOT_WALL, inFootprint } from './layout'
+import { buildWing } from './houseWing'
 
 export interface HouseShell {
   group: Group
@@ -63,14 +65,63 @@ const YE = TOP + SOFFIT + RAFTER - ROOF.s * EAVE_OUT - conc(EAVE_OUT)
 /** The main ridge's run, verge to verge. */
 const RIDGE_X = [ROOF.x0 + ROOF.d - ROOF.o, ROOF.x1 - ROOF.d + ROOF.o] as const
 const CORNERS: Array<[number, number]> = [[ROOF.x0, -ROOF.w], [ROOF.x0, ROOF.w], [ROOF.x1, -ROOF.w], [ROOF.x1, ROOF.w]]
+
+// ---------------------------------------------------------------- the wing's roof
+/**
+ * The wing (layout.ts `WING_ROOF`): an L off the main roof's east slope, its
+ * eaves at the main roof's height, a gentler pitch, the same sag in the slope
+ * and the same lift at its outer corners; hipped at the east end, its ridge
+ * on x = 10 dying into the main slope, a valley either side where the two
+ * meet. `WR.w` is its half-width, eave to ridge, the same as the main's.
+ */
+const WR = {
+  x0: WING_ROOF.eaves.x0, x1: WING_ROOF.eaves.x1, ze: WING_ROOF.eaves.z0, w: (WING_ROOF.eaves.x1 - WING_ROOF.eaves.x0) / 2,
+  s: WING_ROOF.pitch, top: WING_ROOF.top, ridgeX: WING_ROOF.ridge.x, hipZ: WING_ROOF.ridge.z0, sag: 0.03
+}
+const COSW = 1 / Math.hypot(1, WR.s)
+/** The corners whose eaves lift: the main roof's four and the wing's two at its east end. */
+const LIFTS: Array<[number, number]> = [...CORNERS, [WR.x0, WR.ze], [WR.x1, WR.ze]]
 const lift = (x: number, z: number) => {
   let dc = Infinity
-  for (const [cx, cz] of CORNERS) { dc = Math.min(dc, Math.hypot(x - cx, z - cz)) }
+  for (const [cx, cz] of LIFTS) { dc = Math.min(dc, Math.hypot(x - cx, z - cz)) }
   return ROOF.lift * Math.pow(Math.max(0, 1 - dc / ROOF.liftR), 2)
 }
 const ridgeSag = (x: number) => sag(Math.min(1, Math.max(0, (x - RIDGE_X[0]) / (RIDGE_X[1] - RIDGE_X[0]))), ROOF.sag) + 0.006 * noise1(x * 0.7, 91)
 /** Where the tiles rest, `r` in from the eave at (x, z). */
 const seat = (r: number, x: number, z: number) => YE + ROOF.s * r + conc(r) + lift(x, z) - ridgeSag(x) * Math.pow(r / ROOF.w, 2)
+
+/** The wing's seat at its eave: its rafters rest on its own wall tops, 0.14 under the main's, so the eaves meet level. */
+const YEW = WR.top + SOFFIT + RAFTER - WR.s * EAVE_OUT - conc(EAVE_OUT)
+/** Where the wing's ridge begins, dying into the main slope (found below), and its sag between there and the hips. */
+const wingSag = (z: number) => sag(Math.min(1, Math.max(0, (z - WR.hipZ) / (WING_ROOF.ridge.z1 - WR.hipZ))), WR.sag)
+/** Where the wing's tiles rest, `r` in from its nearest eave at (x, z). */
+const seatW = (r: number, x: number, z: number) => YEW + WR.s * r + conc(r) + lift(x, z) - wingSag(z) * Math.pow(r / WR.w, 2)
+/** The main roof's east slope at (x, z), and the wing's south and north slopes. */
+const mainE = (x: number, z: number) => seat(ROOF.w + z, x, z)
+const wingS = (x: number, z: number) => seatW(x - WR.x0, x, z)
+const wingN = (x: number, z: number) => seatW(WR.x1 - x, x, z)
+/** Where f changes sign between a and b, or null. */
+function root (f: (t: number) => number, a: number, b: number): number | null {
+  let fa = f(a); const fb = f(b)
+  if (fa * fb > 0) { return null }
+  for (let i = 0; i < 40; i++) {
+    const m = (a + b) / 2; const fm = f(m)
+    if ((fm < 0) === (fa < 0)) { a = m; fa = fm } else { b = m }
+  }
+  return (a + b) / 2
+}
+/** The valleys: along the main slope at `z`, where the wing's south and north slopes rise through it (null where they do not). */
+const valleyX = (z: number): [number, number] | null => {
+  const s = root(x => wingS(x, z) - mainE(x, z), WR.x0 - 0.6, WR.ridgeX)
+  const n = root(x => wingN(x, z) - mainE(x, z), WR.ridgeX, WR.x1 + 0.6)
+  return s === null && n === null ? null : [s ?? WR.ridgeX, n ?? WR.ridgeX]
+}
+/** Along the wing at `x`, where its slope runs into the main one. */
+const valleyZ = (x: number) => root(z => mainE(x, z) - (x < WR.ridgeX ? wingS(x, z) : wingN(x, z)), -ROOF.w - 1, 0.5) ?? 0
+/** Where the wing's ridge meets the main slope. */
+const RIDGE_JOIN = root(z => mainE(WR.ridgeX, z) - seatW(WR.w, WR.ridgeX, z), -ROOF.w, 0) ?? WING_ROOF.ridge.z1
+/** The open channel of copper left either side of a valley's line, along the courses. */
+const VALLEY_GAP = 0.11
 /** The kitchen's smoke vent rides the ridge. */
 /** How far in from the eave's corner a hip's ridge stops. */
 const HIP_END = 0.3
@@ -83,7 +134,7 @@ const NE = { p: 1.6, s: 0.45, top: 4.35, xs: -4.3, zn: 0.5 }
 const PENT = { xw: 13.15, chain: 3.4 }
 
 /** Collects one material's geometry, with a colour per vertex. */
-class Mesher {
+export class Mesher {
   pos: number[] = []; nor: number[] = []; uv: number[] = []; col: number[] = []; idx: number[] = []
   /** The colour multiplied into every vertex added. */
   rgb: [number, number, number] = [1, 1, 1]
@@ -102,6 +153,14 @@ class Mesher {
     const i0 = this.vert(a, n, 0, 0, shade[0]); const i1 = this.vert(b, n, ab / k, 0, shade[1])
     const i2 = this.vert(c, n, ab / k, ad / k, shade[2]); const i3 = this.vert(d, n, 0, ad / k, shade[3])
     this.idx.push(i0, i1, i2, i0, i2, i3)
+  }
+  /** A triangle of vertices already added, wound so it faces up. */
+  upTri (a: number, b: number, c: number) {
+    const P = this.pos
+    const ux = (P[b * 3] as number) - (P[a * 3] as number); const uz = (P[b * 3 + 2] as number) - (P[a * 3 + 2] as number)
+    const vx = (P[c * 3] as number) - (P[a * 3] as number); const vz = (P[c * 3 + 2] as number) - (P[a * 3 + 2] as number)
+    // The face's normal is u × v (three's front is anticlockwise); its y decides.
+    if (uz * vx - ux * vz > 0) { this.idx.push(a, b, c) } else { this.idx.push(a, c, b) }
   }
   tri (a: Vector3, b: Vector3, c: Vector3, k = 1, shade = 1) {
     const n = this.n.subVectors(b, a).cross(this.v.subVectors(c, a)).normalize().clone()
@@ -225,7 +284,7 @@ export function buildHouseShell (seed: number, wind: Wind, shade: LandShade): Ho
   const keep = <T extends { dispose(): void }>(x: T): T => { disposables.push(x); return x }
 
   const plasterM = new Mesher(); const boardM = new Mesher(); const timberM = new Mesher(); const stoneM = new Mesher()
-  const copperM = new Mesher(); const soffitM = new Mesher(); const oniM = new Mesher()
+  const copperM = new Mesher(); const soffitM = new Mesher(); const oniM = new Mesher(); const tinM = new Mesher()
   const V3 = (x: number, y: number, z: number) => new Vector3(x, y, z)
   const at = (x: number, y: number, z: number, ry = 0, rx = 0, rz = 0) => new Matrix4().compose(V3(x, y, z), new Quaternion().setFromEuler(new Euler(rx, ry, rz, 'YXZ')), V3(1, 1, 1))
   /** A box from one point to another (its length), `w` wide and `h` deep, upright. */
@@ -261,15 +320,41 @@ export function buildHouseShell (seed: number, wind: Wind, shade: LandShade): Ho
   const vergeX = [X0 + DD - OO, X1 - DD + OO] as const
   const upperCols = Math.round((vergeX[1] - vergeX[0]) / TILE.pitch)
   // The two long slopes: hipped at the foot, gabled above, the columns set out verge to verge.
+  // The east one is laid in three parts: south of the wing, north of it (the "ear" over the
+  // landing), and whole above where the wing's ridge dies into it; each course cut short of the
+  // valleys, where the copper shows.
   for (const sz of [1, -1]) {
+    const range = (v: number): [number, number] => { const rr = v * COS; return rr < DD ? [X0 + rr, X1 - rr] : [vergeX[0], vergeX[1]] }
     laySlope(field, {
       at: (u, v, out) => { const rr = v * COS; const z = sz * (W - rr); return out.set(u, seat(rr, u, z), z) },
-      range: (v) => { const rr = v * COS; return rr < DD ? [X0 + rr, X1 - rr] : [vergeX[0], vergeX[1]] },
+      range,
+      ranges: sz > 0 ? undefined : (v) => {
+        const [lo, hi] = range(v)
+        const cut = valleyX(-(W - v * COS))
+        if (!cut) { return [[lo, hi]] }
+        return [[lo, Math.min(hi, cut[0] - VALLEY_GAP)], [Math.max(lo, cut[1] + VALLEY_GAP), hi]]
+      },
       vTop: W / COS, u0: vergeX[0], pitch: (vergeX[1] - vergeX[0]) / upperCols,
       verge: [true, true], vergeFrom: DD / COS,
       seed: seed + (sz > 0 ? 1 : 2), mossReach: 1.4
     })
   }
+  // The wing: its south and north slopes from the hips at the east end to the valleys, and the hipped end.
+  for (const side of [-1, 1]) {
+    const ex = side < 0 ? WR.x0 : WR.x1
+    laySlope(field, {
+      at: (u, v, out) => { const rr = v * COSW; const x = ex - side * rr; return out.set(x, seatW(rr, x, u), u) },
+      range: (v) => { const rr = v * COSW; return [WR.ze + rr, valleyZ(ex - side * rr) - VALLEY_GAP * 1.2] },
+      vTop: WR.w / COSW, u0: WR.ze, pitch: TILE.pitch,
+      seed: seed + (side < 0 ? 5 : 6), mossReach: 1.4, damp: side > 0 ? 0.25 : 0
+    })
+  }
+  laySlope(field, {
+    at: (u, v, out) => { const rr = v * COSW; const z = WR.ze + rr; return out.set(u, seatW(rr, u, z), z) },
+    range: (v) => { const rr = v * COSW; return [WR.x0 + rr, WR.x1 - rr] },
+    vTop: WR.w / COSW, u0: WR.ridgeX - TILE.pitch / 2,
+    seed: seed + 7, mossReach: 1.6, damp: 0.1
+  })
   // The hipped ends, up to the foot of each gable; the north one stays damp.
   for (const sx of [1, -1]) {
     laySlope(field, {
@@ -316,6 +401,54 @@ export function buildHouseShell (seed: number, wind: Wind, shade: LandShade): Ho
     // The great ogre tiles at the main ridge's ends.
     const ox = ix === 0 ? vergeX[0] - 0.08 : vergeX[1] + 0.08
     oni(V3(ox, ridgeAt(ox) - 0.02, 0), V3(ix === 0 ? -1 : 1, 0, 0), 1.05, 90 + ix)
+  }
+
+  // The wing's ridge, from where the hips meet over the east end to where it dies into the main slope; the
+  // hips down to its corners, each ending in a small ogre tile, and a larger one where they meet the ridge.
+  const ridgeW = (z: number) => seatW(WR.w, WR.ridgeX, z) + 0.03
+  const wingTop = layRidge(field, { path: (t, out) => { const z = lerp(WR.hipZ - 0.05, RIDGE_JOIN + 0.12, t); return out.set(WR.ridgeX, ridgeW(z), z) }, layers: 4, cap: 0.18, seed: seed + 400, drop: WR.s })
+  oni(V3(WR.ridgeX, ridgeW(WR.hipZ) - 0.02, WR.hipZ - 0.12), V3(0, 0, -1), wingTop + 0.4, 401)
+  for (const side of [-1, 1]) {
+    const ex = side < 0 ? WR.x0 : WR.x1
+    const hp = (rr: number, out: Vector3) => { const x = ex - side * rr; const z = WR.ze + rr; return out.set(x, seatW(rr, x, z) + 0.03, z) }
+    layRidge(field, { path: (t, out) => hp(lerp(WR.w, HIP_END, t), out), layers: 3, cap: 0.16, seed: seed + 410 + side, drop: 0.35, scale: 0.9 })
+    layRidge(field, { path: (t, out) => hp(lerp(HIP_END + 0.05, 0.04, t), out), layers: 0, cap: 0.15, seed: seed + 412 + side, drop: 0.35, scale: 0.9, bed: false })
+    const tip = hp(HIP_END - 0.05, new Vector3())
+    oni(tip.setY(tip.y - 0.01), V3(-side, 0, -1), 0.55, 415 + side)
+  }
+  // The valleys: a trough of copper sheet under the tiles' cut ends, from each eave corner up to where the wing's ridge
+  // dies, a little green where the water runs, brown at its sides under the tiles.
+  {
+    copperM.mark('tanidoi')
+    const c = new Color()
+    for (const side of [-1, 1]) {
+      const n = 24
+      const rows: number[][] = []
+      for (let i = 0; i <= n; i++) {
+        const t = i / n
+        const x = side < 0 ? lerp(WR.x0, WR.ridgeX, t) : lerp(WR.x1, WR.ridgeX, t)
+        const z = i === n ? RIDGE_JOIN : valleyZ(x)
+        const y = mainE(x, z)
+        // Across the valley: up the main slope (west) and up the wing's (toward the ridge).
+        const wx = x - side * 0.36
+        const pts = [V3(x, mainE(x, z + 0.36) + 0.025, z + 0.36), V3(x, y - 0.02, z), V3(wx, (side < 0 ? wingS(wx, z) : wingN(wx, z)) + 0.025, z)]
+        const row: number[] = []
+        pts.forEach((p, k) => {
+          patina(c, p, i * 0.7 + side, k === 1 ? 0.1 : 0.7, k === 1 ? 0.9 : 0.4)
+          copperM.rgb = [c.r, c.g, c.b]
+          row.push(copperM.vert(p, V3(0, 1, 0), k, t * 8))
+        })
+        rows.push(row)
+      }
+      for (let i = 0; i < n; i++) {
+        const a = rows[i] as number[]; const b = rows[i + 1] as number[]
+        for (let k = 0; k < 2; k++) {
+          const p = a[k] as number; const q = a[k + 1] as number; const r2 = b[k] as number; const s2 = b[k + 1] as number
+          copperM.upTri(p, q, r2); copperM.upTri(q, s2, r2)
+        }
+      }
+    }
+    copperM.mark('')
   }
 
   // The gables: boards under a lattice of battens (狐格子), bargeboards along the verges, a hanging fish at the apex.
@@ -382,87 +515,109 @@ export function buildHouseShell (seed: number, wind: Wind, shade: LandShade): Ho
   // (広小舞), boards closing the gaps over the walls, and a copper gutter
   // hung level on iron hooks under the eave tiles.
   {
-    /** The four sides: eave line, which way is out, the run along it. */
-    const sides = [
-      { name: 'east', u0: X0, u1: X1, pt: (u: number, rr: number) => V3(u, 0, -(W - rr)) },
-      { name: 'west', u0: X0, u1: X1, pt: (u: number, rr: number) => V3(u, 0, W - rr) },
-      { name: 'south', u0: -W, u1: W, pt: (u: number, rr: number) => V3(X0 + rr, 0, u) },
-      { name: 'north', u0: -W, u1: W, pt: (u: number, rr: number) => V3(X1 - rr, 0, u) }
+    /**
+     * Each side of eave: its run along the eave line, a point `rr` in from it,
+     * the seat there, how far in its underside runs from the eave (`rMin`, more
+     * than nothing where a valley takes the corner) and to (`rMax`: the wall,
+     * or a hip), the wall plate under it and which way is out.
+     */
+    interface Side { u0: number, u1: number, pt: (u: number, rr: number) => Vector3, seat: (rr: number, x: number, z: number) => number, rMin: (u: number) => number, rMax: (u: number) => number, wall: Array<[Vector3, Vector3, number]>, out: Vector3 }
+    const inCorner = (u: number) => u > WR.x0 && u < WR.x1
+    const sides: Side[] = [
+      // The main roof's east eave is cut between the valleys' feet: there the wing's eaves take over.
+      { u0: X0, u1: X1, pt: (u, rr) => V3(u, 0, -(W - rr)), seat, rMin: u => inCorner(u) ? Math.max(0, W + valleyZ(u)) : 0, rMax: u => Math.max(0, Math.min(EAVE_OUT, u - X0, X1 - u)), wall: [[V3(WALLS.x0, 0, -WALLS.z - 0.02), V3(WING.x0, 0, -WALLS.z - 0.02), TOP], [V3(WING.x1, 0, -WALLS.z - 0.02), V3(WALLS.x1, 0, -WALLS.z - 0.02), TOP]], out: V3(0, 0, -1) },
+      { u0: X0, u1: X1, pt: (u, rr) => V3(u, 0, W - rr), seat, rMin: () => 0, rMax: u => Math.max(0, Math.min(EAVE_OUT, u - X0, X1 - u)), wall: [[V3(WALLS.x0, 0, WALLS.z + 0.02), V3(WALLS.x1, 0, WALLS.z + 0.02), TOP]], out: V3(0, 0, 1) },
+      { u0: -W, u1: W, pt: (u, rr) => V3(X0 + rr, 0, u), seat, rMin: () => 0, rMax: u => Math.max(0, Math.min(EAVE_OUT, u + W, W - u)), wall: [[V3(WALLS.x0 - 0.02, 0, -WALLS.z), V3(WALLS.x0 - 0.02, 0, WALLS.z), TOP]], out: V3(-1, 0, 0) },
+      { u0: -W, u1: W, pt: (u, rr) => V3(X1 - rr, 0, u), seat, rMin: () => 0, rMax: u => Math.max(0, Math.min(EAVE_OUT, u + W, W - u)), wall: [[V3(WALLS.x1 + 0.02, 0, -WALLS.z), V3(WALLS.x1 + 0.02, 0, WALLS.z), TOP]], out: V3(1, 0, 0) },
+      // The wing's south and north eaves, from the hips at the east end to the main wall, the valley taking the inside corner; and its east end.
+      { u0: WR.ze, u1: -WALLS.z, pt: (u, rr) => V3(WR.x0 + rr, 0, u), seat: seatW, rMin: u => u > -W ? Math.max(0, (valleyX(u)?.[0] ?? WR.x0) - WR.x0) : 0, rMax: u => Math.max(0, Math.min(EAVE_OUT, u - WR.ze)), wall: [[V3(WING.x0 - 0.02, 0, WING.z0), V3(WING.x0 - 0.02, 0, -WALLS.z), WR.top]], out: V3(-1, 0, 0) },
+      { u0: WR.ze, u1: -WALLS.z, pt: (u, rr) => V3(WR.x1 - rr, 0, u), seat: seatW, rMin: u => u > -W ? Math.max(0, WR.x1 - (valleyX(u)?.[1] ?? WR.x1)) : 0, rMax: u => Math.max(0, Math.min(EAVE_OUT, u - WR.ze)), wall: [[V3(WING.x1 + 0.02, 0, WING.z0), V3(WING.x1 + 0.02, 0, -WALLS.z), WR.top]], out: V3(1, 0, 0) },
+      { u0: WR.x0, u1: WR.x1, pt: (u, rr) => V3(u, 0, WR.ze + rr), seat: seatW, rMin: () => 0, rMax: u => Math.max(0, Math.min(EAVE_OUT, u - WR.x0, WR.x1 - u)), wall: [[V3(WING.x0, 0, WING.z0 - 0.02), V3(WING.x1, 0, WING.z0 - 0.02), WR.top]], out: V3(0, 0, -1) }
     ]
-    const sv = (p: Vector3, rr: number, below: number) => p.setY(seat(rr, p.x, p.z) - below)
     for (const [si, s] of sides.entries()) {
+      const sv = (p: Vector3, rr: number, below: number) => p.setY(s.seat(rr, p.x, p.z) - below)
       const span = s.u1 - s.u0
-      // How far in from this eave before the hip or the wall.
-      const rMax = (u: number) => Math.max(0, Math.min(EAVE_OUT, u - s.u0, s.u1 - u))
-      // The sheathing's underside, board by board (each its own shade), up to the hips.
+      // The sheathing's underside, board by board (each its own shade), from the eave or the valley to the wall or the hip.
       const nb = 5; const nu = Math.ceil(span / 0.6)
       for (let b = 0; b < nb; b++) {
         const tone = 0.82 + 0.18 * unit(seed + si, b, 3)
         for (let i = 0; i < nu; i++) {
           const ua = s.u0 + span * i / nu; const ub = s.u0 + span * (i + 1) / nu
-          const fa = rMax(ua); const fb = rMax(ub)
-          const pa0 = sv(s.pt(ua, fa * b / nb), fa * b / nb, SOFFIT); const pa1 = sv(s.pt(ua, fa * (b + 1) / nb), fa * (b + 1) / nb, SOFFIT)
-          const pb0 = sv(s.pt(ub, fb * b / nb), fb * b / nb, SOFFIT); const pb1 = sv(s.pt(ub, fb * (b + 1) / nb), fb * (b + 1) / nb, SOFFIT)
-          const q = [pa0, pb0, pb1, pa1] as const
+          const la = s.rMin(ua); const fa = Math.max(la, s.rMax(ua)); const lb = s.rMin(ub); const fb = Math.max(lb, s.rMax(ub))
+          if (fa - la < 1e-3 && fb - lb < 1e-3) { continue }
+          const ra0 = lerp(la, fa, b / nb); const ra1 = lerp(la, fa, (b + 1) / nb); const rb0 = lerp(lb, fb, b / nb); const rb1 = lerp(lb, fb, (b + 1) / nb)
+          const q = [sv(s.pt(ua, ra0), ra0, SOFFIT), sv(s.pt(ub, rb0), rb0, SOFFIT), sv(s.pt(ub, rb1), rb1, SOFFIT), sv(s.pt(ua, ra1), ra1, SOFFIT)] as const
           const n = q[1].clone().sub(q[0]).cross(q[3].clone().sub(q[0]))
           if (n.y < 0) { soffitM.quad(q[0], q[1], q[2], q[3], 1, [tone, tone, tone * 0.8, tone * 0.8]) } else { soffitM.quad(q[3], q[2], q[1], q[0], 1, [tone * 0.8, tone * 0.8, tone, tone]) }
         }
       }
-      // Rafters, every 30 cm or so, set out by hand; those past the walls' corners stop at the hip rafter.
+      // Rafters, every 30 cm or so, set out by hand; those past the walls' corners stop at the hip rafter, those in a valley's corner at the valley.
       const pitch = 0.75
       for (let u = s.u0 + 0.35; u < s.u1 - 0.3; u += pitch) {
         const uu = u + varyN(seed + si, Math.round(u * 10), 0.02)
-        const top = rMax(uu)
-        if (top < 0.25) { continue }
-        const a = sv(s.pt(uu, top), top, SOFFIT + RAFTER / 2); const b = sv(s.pt(uu, 0.05), 0.05, SOFFIT + RAFTER / 2)
+        const top = s.rMax(uu); const bot = Math.max(0.05, s.rMin(uu))
+        if (top - bot < 0.25) { continue }
+        const a = sv(s.pt(uu, top), top, SOFFIT + RAFTER / 2); const b = sv(s.pt(uu, bot), bot, SOFFIT + RAFTER / 2)
         beam(timberM, a, b, 0.1, RAFTER, 1, 0.75 + 0.15 * unit(seed + si, Math.round(u * 10), 5))
       }
-      // The board along the rafters' ends, following the eave's lift.
+      // The board along the rafters' ends, following the eave's lift, where the eave is this roof's.
       const nf = Math.ceil(span / 1.2)
       for (let i = 0; i < nf; i++) {
         const ua = s.u0 + span * i / nf; const ub = s.u0 + span * (i + 1) / nf
+        if (s.rMin(ua) > 0.02 || s.rMin(ub) > 0.02) { continue }
         beam(timberM, sv(s.pt(ua, 0.02), 0.02, 0.1), sv(s.pt(ub, 0.02), 0.02, 0.1), 0.2, 0.07, 1, 0.8)
       }
       // Boards closing the gaps between rafters over the wall plate.
-      const wallSide = si < 2 ? { a: V3(WALLS.x0, 0, si === 0 ? -WALLS.z - 0.02 : WALLS.z + 0.02), b: V3(WALLS.x1, 0, si === 0 ? -WALLS.z - 0.02 : WALLS.z + 0.02) } : { a: V3(si === 2 ? WALLS.x0 - 0.02 : WALLS.x1 + 0.02, 0, -WALLS.z), b: V3(si === 2 ? WALLS.x0 - 0.02 : WALLS.x1 + 0.02, 0, WALLS.z) }
-      const yTopA = seat(EAVE_OUT, wallSide.a.x, wallSide.a.z) - SOFFIT; const yTopB = seat(EAVE_OUT, wallSide.b.x, wallSide.b.z) - SOFFIT
-      const qa = [wallSide.a.clone().setY(TOP - 0.02), wallSide.b.clone().setY(TOP - 0.02), wallSide.b.clone().setY(yTopB), wallSide.a.clone().setY(yTopA)] as const
-      const out = si === 0 ? V3(0, 0, -1) : si === 1 ? V3(0, 0, 1) : si === 2 ? V3(-1, 0, 0) : V3(1, 0, 0)
-      const nq = qa[1].clone().sub(qa[0]).cross(qa[3].clone().sub(qa[0]))
-      if (nq.dot(out) > 0) { soffitM.quad(qa[0], qa[1], qa[2], qa[3], 1, [0.45, 0.45, 0.4, 0.4]) } else { soffitM.quad(qa[3], qa[2], qa[1], qa[0], 1, [0.4, 0.4, 0.45, 0.45]) }
+      for (const [wa, wb, wt] of s.wall) {
+        const yTopA = s.seat(EAVE_OUT, wa.x, wa.z) - SOFFIT; const yTopB = s.seat(EAVE_OUT, wb.x, wb.z) - SOFFIT
+        const qa = [wa.clone().setY(wt - 0.02), wb.clone().setY(wt - 0.02), wb.clone().setY(yTopB), wa.clone().setY(yTopA)] as const
+        const nq = qa[1].clone().sub(qa[0]).cross(qa[3].clone().sub(qa[0]))
+        if (nq.dot(s.out) > 0) { soffitM.quad(qa[0], qa[1], qa[2], qa[3], 1, [0.45, 0.45, 0.4, 0.4]) } else { soffitM.quad(qa[3], qa[2], qa[1], qa[0], 1, [0.4, 0.4, 0.45, 0.45]) }
+      }
     }
-    // Hip rafters, from each wall corner out past the eave's corner.
-    for (const [cx, cz] of CORNERS) {
-      const wx = cx < 0 ? WALLS.x0 : WALLS.x1; const wz = Math.sign(cz) * WALLS.z
-      const a = V3(wx, seat(EAVE_OUT, wx, wz) - SOFFIT - 0.14, wz)
-      const ex = cx + (cx < 0 ? 0.12 : -0.12) * 0.3; const ez = cz - Math.sign(cz) * 0.04
-      const b = V3(ex, seat(0, cx, cz) - SOFFIT - 0.14, ez)
+    // Hip rafters, from each wall corner out past the eave's corner: the main roof's four and the wing's two.
+    const hips: Array<[number, number, number, number, typeof seat]> = [
+      ...CORNERS.map(([cx, cz]) => [cx < 0 ? WALLS.x0 : WALLS.x1, Math.sign(cz) * WALLS.z, cx, cz, seat] as [number, number, number, number, typeof seat]),
+      [WING.x0, WING.z0, WR.x0, WR.ze, seatW], [WING.x1, WING.z0, WR.x1, WR.ze, seatW]
+    ]
+    for (const [wx, wz, cx, cz, st] of hips) {
+      const a = V3(wx, st(EAVE_OUT, wx, wz) - SOFFIT - 0.14, wz)
+      const ex = cx - Math.sign(cx - wx) * 0.036; const ez = cz - Math.sign(cz - wz) * 0.04
+      const b = V3(ex, st(0, cx, cz) - SOFFIT - 0.14, ez)
       beam(timberM, a, b, 0.16, 0.24, 1, 0.7)
     }
-    // The gutter: hung level a little under the lowest eave tile, falling toward the north-west corner where it drains.
+    // The valley rafters (谷木), from the inside corners of the walls out to the valleys' feet.
+    for (const [wx, cx] of [[WING.x0, WR.x0], [WING.x1, WR.x1]] as const) {
+      const vx = valleyX(-WALLS.z)?.[cx < WR.ridgeX ? 0 : 1] ?? wx
+      const a = V3(wx, mainE(vx, -WALLS.z) - SOFFIT - 0.16, -WALLS.z)
+      const b = V3(cx + Math.sign(wx - cx) * 0.04, seat(0, cx, -W) - SOFFIT - 0.16, -W + 0.04)
+      beam(timberM, a, b, 0.16, 0.22, 1, 0.65)
+    }
+    // The gutter: hung level a little under the lowest eave tile, all round the L, falling to the north-west and the wing's east corners.
     const gy = YE - 0.22
     const go = 0.16
     copperM.mark('toi')
     copperM.rgb = [1, 1, 1]
-    const ring = [V3(X0 - go, gy + 0.03, -W - go), V3(X1 + go, gy + 0.01, -W - go), V3(X1 + go, gy, W + go), V3(X0 - go, gy + 0.02, W + go)]
-    for (let i = 0; i < 4; i++) {
-      const a = ring[i] as Vector3; const b = ring[(i + 1) % 4] as Vector3
+    const ring = [
+      V3(X0 - go, gy + 0.03, -W - go), V3(WR.x0 - go, gy + 0.025, -W - go), V3(WR.x0 - go, gy, WR.ze - go), V3(WR.x1 + go, gy, WR.ze - go),
+      V3(WR.x1 + go, gy + 0.02, -W - go), V3(X1 + go, gy + 0.015, -W - go), V3(X1 + go, gy, W + go), V3(X0 - go, gy + 0.02, W + go)
+    ]
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i] as Vector3; const b = ring[(i + 1) % ring.length] as Vector3
       const d = b.clone().sub(a).normalize()
       copperM.rgb = patinaRGB(0.35, i, 0.7)
       copperM.gutter(a.clone().addScaledVector(d, -0.14), b.clone().addScaledVector(d, 0.14), 0.13)
       // Iron hooks every 90 cm, from the board at the rafters' ends round under the gutter.
       copperM.rgb = [0.16, 0.15, 0.14]
       const len = a.distanceTo(b)
-      const out = V3(-d.z, 0, d.x)
+      // The ring runs clockwise seen from above: out is to the left of the way it runs.
+      const out = V3(d.z, 0, -d.x)
       for (let t = 0.6; t < len - 0.4; t += 2.25) {
         const p = a.clone().addScaledVector(d, t)
-        const inner = p.clone().addScaledVector(out, -go)
-        // Which way is out: away from the house.
-        const sgn = inner.clone().setY(0).length() < p.clone().setY(0).length() ? 1 : -1
-        const e = p.clone().addScaledVector(out, sgn * -go)
+        const e = p.clone().addScaledVector(out, -go)
         const y0 = seat(0, e.x, e.z) - 0.12
         beam(copperM, V3(e.x, y0, e.z), V3(e.x, gy, e.z), 0.035, 0.012)
-        beam(copperM, V3(e.x, gy - 0.135, e.z), p.clone().setY(gy - 0.135).addScaledVector(out, sgn * 0.14), 0.035, 0.012)
+        beam(copperM, V3(e.x, gy - 0.135, e.z), p.clone().setY(gy - 0.135).addScaledVector(out, 0.14), 0.035, 0.012)
       }
     }
     // The drain: from the gutter at the north-west, back to the kitchen's wall and down it.
@@ -474,87 +629,144 @@ export function buildHouseShell (seed: number, wind: Wind, shade: LandShade): Ho
     copperM.rgb = [0.16, 0.15, 0.14]
     for (let y = foot + 0.8; y < gy - 1.7; y += 1.6) { copperM.box(at(17.0, y, WALLS.z + 0.08), 0.14, 0.04, 0.12, 1, 1, false) }
     stoneM.box(at(17.0, foot + 0.04, WALLS.z + 0.45), 0.4, 0.12, 0.5, 0.8, 0.7, false)
+    // And from the wing's east corners: back toward the end wall, out round the lean-to's verge below, and down the wall.
+    // (On the south, clear of the workroom's window; on the north, the corner, past the lean-tos' verges below, then back under their eaves.)
+    for (const [x, s] of [[4.5, 31], [WR.x1 + go, 32]] as const) {
+      copperM.mark('tatedoi')
+      copperM.rgb = patinaRGB(0.4, s, 0.7)
+      const zw = WING.z0 - 0.16; const zg = WR.ze - go
+      const f = heightAt(x, zw)
+      copperM.tube([V3(x, gy - 0.1, zg), V3(x, gy - 0.4, zg), V3(x, 3.2, zg), V3(x, 2.6, zw), V3(x, f + 0.25, zw), V3(x, f + 0.12, zw - 0.18)], 0.055, 7)
+      copperM.rgb = [0.16, 0.15, 0.14]
+      for (let y = f + 0.8; y < 2.5; y += 1.2) { copperM.box(at(x, y, zw + 0.08), 0.14, 0.04, 0.12, 1, 1, false) }
+      stoneM.box(at(x, f + 0.04, zw - 0.32), 0.4, 0.12, 0.5, 0.8, 0.7, false)
+    }
   }
 
   // ------------------------------------------------------------ copper pent roofs
   // Copper sheet on battens with standing seams, over the south veranda (the
   // eave's underside is the room's, room.ts) and round the hip to the west
-  // veranda (engawa.ts). Under the main roof's eave the rain hardly reaches
-  // it and it stays the brown of oxide; out beyond the main roof's drip line
-  // it has gone green, and green streaks run down where water runs.
+  // veranda (engawa.ts); and round the other hip at the south-east, over the
+  // glazed corridor behind the bonsai room and along the wing's engawa, with a
+  // valley in the inside corner (layout.ts EAST_PENT). Under the main roof's
+  // eave the rain hardly reaches it and it stays the brown of oxide; out
+  // beyond the drip line it has gone green, and green streaks run down where
+  // water runs.
   const H = HISASHI
   const hy = (run: number) => H.y0 + run * H.slope + 0.05
   const span = H.x1 - H.x0
+  const EP = EAST_PENT
   {
-    type Panel = { name: 'south' | 'west', pt: (u: number, run: number) => Vector3, u0: number, u1: number, runMax: (u: number) => number, wetLine: (p: Vector3) => number }
+    /** A panel: its eave line's points `run` up from the eave, and where along `u` it starts and ends up the slope (a hip, a valley, the wall). */
+    type Panel = { pt: (u: number, run: number) => Vector3, u0: number, u1: number, runMin: (u: number) => number, runMax: (u: number) => number, wetLine: (p: Vector3) => number, out: Vector3, head: [number, number] }
     const panels: Panel[] = [
-      // South: eave along x = x0, from z = -7 to the hip at the corner (z = -x).
-      { name: 'south', pt: (u, run) => V3(H.x0 + run, hy(run), u), u0: -7, u1: -H.x0, runMax: u => Math.min(span, -H.x0 - u), wetLine: p => smooth(0.05, -0.25, p.x - X0) },
+      // South: eave along x = x0, between the hips at the south-east and south-west corners.
+      { pt: (u, run) => V3(H.x0 + run, hy(run), u), u0: EP.hip[0][1], u1: -H.x0, runMin: () => 0, runMax: u => Math.min(span, -H.x0 - u, u - EP.hip[0][1]), wetLine: p => smooth(0.05, -0.25, p.x - X0), out: V3(-1, 0, 0), head: [EP.hip[1][1], -H.x1] },
       // West: eave along z = -x0, from the corner to the north end.
-      { name: 'west', pt: (u, run) => V3(u, hy(run), -H.x0 - run), u0: H.x0, u1: PENT.xw, runMax: u => Math.min(span, u - H.x0), wetLine: p => smooth(-0.05, 0.25, p.z - W) }
+      { pt: (u, run) => V3(u, hy(run), -H.x0 - run), u0: H.x0, u1: PENT.xw, runMin: () => 0, runMax: u => Math.min(span, u - H.x0), wetLine: p => smooth(-0.05, 0.25, p.z - W), out: V3(0, 0, 1), head: [-H.x1, PENT.xw] },
+      // Over corridor A: eave along z = -8.08, from the south-east hip to the valley.
+      { pt: (u, run) => V3(u, hy(run), EP.alongA.eave + run), u0: EP.alongA.x0, u1: EP.valley[1][0], runMin: u => Math.max(0, u - EP.alongA.x1), runMax: u => Math.min(span, u - EP.alongA.x0), wetLine: p => smooth(0.05, -0.25, p.z + W), out: V3(0, 0, -1), head: [EP.hip[1][0], EP.valley[1][0]] },
+      // Along the wing's engawa: eave along x = 1.92, from its end under the workroom's lean-to to the valley.
+      { pt: (u, run) => V3(EP.alongWing.eave + run, hy(run), u), u0: EP.alongWing.z0, u1: EP.valley[1][1], runMin: u => Math.max(0, u - EP.alongWing.z1), runMax: () => span, wetLine: p => smooth(0.05, -0.25, p.x - WR.x0), out: V3(-1, 0, 0), head: [EP.alongWing.z0, EP.valley[1][1]] }
     ]
     const c = new Color()
     copperM.mark('doban')
     for (const pn of panels) {
       const n = Math.ceil((pn.u1 - pn.u0) / 0.15); const rows = 6
+      const nrm = pn.pt(0, 1).sub(pn.pt(0, 0)).cross(pn.pt(1, 0).sub(pn.pt(0, 0))).normalize()
+      if (nrm.y < 0) { nrm.negate() }
       const idx: number[][] = []
       for (let i = 0; i <= n; i++) {
         const u = lerp(pn.u0, pn.u1, i / n)
-        const rm = pn.runMax(u)
+        const r0 = Math.min(pn.runMin(u), span); const r1 = Math.max(r0, pn.runMax(u))
         const col: number[] = []
         for (let j = 0; j <= rows; j++) {
-          const run = rm * j / rows
+          const run = lerp(r0, r1, j / rows)
           const p = pn.pt(u, run)
           patina(c, p, u, run / span, pn.wetLine(p))
           copperM.rgb = [c.r, c.g, c.b]
-          col.push(copperM.vert(p, V3(pn.name === 'south' ? -H.slope : 0, 1, pn.name === 'west' ? H.slope : 0).normalize(), u, run))
+          col.push(copperM.vert(p, nrm, u, run))
         }
         idx.push(col)
       }
       for (let i = 0; i < n; i++) {
         const a = idx[i] as number[]; const b = idx[i + 1] as number[]
         for (let j = 0; j < rows; j++) {
-          copperM.idx.push(a[j] as number, b[j] as number, a[j + 1] as number, a[j + 1] as number, b[j] as number, b[j + 1] as number)
+          copperM.upTri(a[j] as number, b[j] as number, a[j + 1] as number); copperM.upTri(a[j + 1] as number, b[j] as number, b[j + 1] as number)
         }
       }
       // Standing seams down the slope, a little paler on top where the rain beats.
       for (let u = pn.u0 + 0.45; u < pn.u1 - 0.1; u += 0.9) {
-        const rm = pn.runMax(u)
-        if (rm < 0.15) { continue }
+        const r0 = Math.max(0.02, pn.runMin(u) + 0.04); const r1 = pn.runMax(u)
+        if (r1 - r0 < 0.15) { continue }
         const p = pn.pt(u, 0)
         patina(c, p, u, 0.3, pn.wetLine(p))
         copperM.rgb = [c.r * 1.2, c.g * 1.2, c.b * 1.2]
-        beam(copperM, pn.pt(u, 0.02).add(V3(0, 0.03, 0)), pn.pt(u, rm).add(V3(0, 0.03, 0)), 0.03, 0.05, 0.4)
+        beam(copperM, pn.pt(u, r0).add(V3(0, 0.03, 0)), pn.pt(u, r1).add(V3(0, 0.03, 0)), 0.03, 0.05, 0.4)
       }
-      // The eave's edge rolled over a bead, and the drip folded down.
-      const e0 = pn.pt(pn.u0, 0); const e1 = pn.pt(pn.u1, 0)
-      const outv = pn.name === 'south' ? V3(-1, 0, 0) : V3(0, 0, 1)
+      // The eave's edge rolled over a bead, and the drip folded down, as far as the valley.
+      let ue = pn.u1
+      while (ue > pn.u0 && pn.runMin(ue) > 0) { ue -= 0.02 }
+      const e0 = pn.pt(pn.u0, 0); const e1 = pn.pt(ue, 0)
+      const outv = pn.out
       patina(c, e0, 0, 0, 1); copperM.rgb = [c.r * 1.05, c.g * 1.05, c.b * 1.05]
       copperM.tube([e0.clone().addScaledVector(outv, 0.02).add(V3(0, -0.01, 0)), e1.clone().addScaledVector(outv, 0.02).add(V3(0, -0.01, 0))], 0.03, 6)
       copperM.rgb = [c.r * 0.8, c.g * 0.8, c.b * 0.8]
       beam(copperM, e0.clone().addScaledVector(outv, 0.03).add(V3(0, -0.07, 0)), e1.clone().addScaledVector(outv, 0.03).add(V3(0, -0.07, 0)), 0.012, 0.08)
       // The flashing turned up against the wall at its head.
-      const h0 = pn.pt(pn.name === 'south' ? -7 : -H.x1, span); const h1 = pn.pt(pn.name === 'south' ? -H.x1 : PENT.xw, span)
+      const h0 = pn.pt(pn.head[0], span); const h1 = pn.pt(pn.head[1], span)
       copperM.rgb = [0.42, 0.3, 0.2]
       beam(copperM, h0.clone().add(V3(0, 0.1, 0)).addScaledVector(outv, 0.03), h1.clone().add(V3(0, 0.1, 0)).addScaledVector(outv, 0.03), 0.015, 0.2)
     }
-    // The hip's roll, corner to corner.
+    // The hips' rolls, corner to corner, south-west and south-east.
     patina(c, V3(H.x0, 0, -H.x0), 0, 0.2, 1); copperM.rgb = [c.r, c.g, c.b]
     copperM.tube([V3(H.x1, hy(span) + 0.04, -H.x1), V3(H.x0 - 0.02, hy(0) + 0.03, -H.x0 + 0.02)], 0.045, 6)
-    // The verges at the free ends.
+    patina(c, V3(H.x0, 0, H.x0), 0, 0.2, 1); copperM.rgb = [c.r, c.g, c.b]
+    copperM.tube([V3(EP.hip[1][0], hy(span) + 0.04, EP.hip[1][1]), V3(EP.hip[0][0] - 0.02, hy(0) + 0.03, EP.hip[0][1] - 0.02)], 0.045, 6)
+    // The valley in the inside corner: a channel of copper a shade greener where the water gathers.
+    copperM.mark('tanidoi')
+    patina(c, V3(2, 0, -7), 3, 0.1, 0.9); copperM.rgb = [c.r * 0.9, c.g * 0.95, c.b * 0.95]
+    {
+      const [[ax, az], [bx, bz]] = EP.valley
+      const va = V3(ax, hy(0) - 0.012, az); const vb = V3(bx, hy(span) - 0.012, bz)
+      const across = V3(1, 0, -1).normalize().multiplyScalar(0.16)
+      const i0 = copperM.vert(va.clone().add(across).setY(va.y + 0.028), V3(0, 1, 0), 0, 0); const i1 = copperM.vert(va, V3(0, 1, 0), 0.5, 0); const i2 = copperM.vert(va.clone().sub(across).setY(va.y + 0.028), V3(0, 1, 0), 1, 0)
+      const j0 = copperM.vert(vb.clone().add(across).setY(vb.y + 0.028), V3(0, 1, 0), 0, 1); const j1 = copperM.vert(vb, V3(0, 1, 0), 0.5, 1); const j2 = copperM.vert(vb.clone().sub(across).setY(vb.y + 0.028), V3(0, 1, 0), 1, 1)
+      copperM.upTri(i0, i1, j0); copperM.upTri(i1, j1, j0); copperM.upTri(i1, i2, j1); copperM.upTri(i2, j2, j1)
+    }
+    copperM.mark('doban')
+    // The verges at the free ends: the west pent's north end, the wing's at the workroom.
     copperM.rgb = [0.4, 0.3, 0.2]
-    beam(copperM, V3(H.x0, hy(0), -7.02), V3(H.x1, hy(span), -7.02), 0.02, 0.1)
     beam(copperM, V3(PENT.xw + 0.02, hy(0), -H.x0), V3(PENT.xw + 0.02, hy(span), -H.x1), 0.02, 0.1)
-    // The gutter round both pents, falling to the rain chain; the chain into a stone basin.
+    beam(copperM, V3(EP.alongWing.eave, hy(0), EP.alongWing.z0 - 0.02), V3(EP.alongWing.head, hy(span), EP.alongWing.z0 - 0.02), 0.02, 0.1)
+    // The gutter round the pents: from the engawa's end, round the inside corner and the south-east hip, along the south and
+    // the west to the rain chain; at the engawa's end a downpipe; the chain into a stone basin.
     const gy = hy(0) - 0.24; const go = 0.12
-    const ga = V3(H.x0 - go, gy + 0.02, -7.1); const gc = V3(H.x0 - go, gy + 0.03, -H.x0 + go); const gb = V3(PENT.xw + 0.1, gy + 0.02, -H.x0 + go)
+    const gRun = [
+      V3(EP.alongWing.eave - go, gy, EP.alongWing.z0 + 0.12), V3(EP.alongWing.eave - go, gy + 0.01, EP.alongA.eave - go), V3(H.x0 - go, gy + 0.03, EP.alongA.eave - go),
+      V3(H.x0 - go, gy + 0.03, -H.x0 + go), V3(PENT.xw + 0.1, gy + 0.02, -H.x0 + go)
+    ]
     copperM.mark('toi')
     copperM.rgb = patinaRGB(0.6, 21, 0.75)
-    copperM.gutter(ga, gc.clone().add(V3(0, 0, 0.13)), 0.11)
-    copperM.gutter(gc.clone().add(V3(-0.13, 0, 0)), gb, 0.11)
+    for (let i = 0; i < gRun.length - 1; i++) {
+      const a = gRun[i] as Vector3; const b = gRun[i + 1] as Vector3
+      const d = b.clone().sub(a).normalize()
+      copperM.gutter(i > 0 ? a.clone().addScaledVector(d, -0.13) : a, i < gRun.length - 2 ? b.clone().addScaledVector(d, 0.13) : b, 0.11)
+    }
     copperM.rgb = [0.16, 0.15, 0.14]
-    for (let z = -6.6; z < 7.5; z += 2.25) { beam(copperM, V3(H.x0 - 0.02, hy(0) - 0.08, z), V3(H.x0 - go - 0.12, gy - 0.12, z), 0.03, 0.012) }
+    for (let z = EP.alongA.eave + 0.6; z < 7.5; z += 2.25) { beam(copperM, V3(H.x0 - 0.02, hy(0) - 0.08, z), V3(H.x0 - go - 0.12, gy - 0.12, z), 0.03, 0.012) }
     for (let x = -7.4; x < PENT.xw; x += 2.25) { beam(copperM, V3(x, hy(0) - 0.08, -H.x0 + 0.02), V3(x, gy - 0.12, -H.x0 + go + 0.12), 0.03, 0.012) }
+    for (let x = -7.4; x < EP.alongWing.eave; x += 2.25) { beam(copperM, V3(x, hy(0) - 0.08, EP.alongA.eave - 0.02), V3(x, gy - 0.12, EP.alongA.eave - go - 0.12), 0.03, 0.012) }
+    for (let z = EP.alongWing.z0 + 0.6; z < EP.alongA.eave; z += 2.25) { beam(copperM, V3(EP.alongWing.eave - 0.02, hy(0) - 0.08, z), V3(EP.alongWing.eave - go - 0.12, gy - 0.12, z), 0.03, 0.012) }
+    copperM.mark('tatedoi')
+    copperM.rgb = patinaRGB(0.5, 25, 0.7)
+    {
+      const px = EP.alongWing.eave - go; const pz = EP.alongWing.z0 + 0.25
+      const f = heightAt(px, pz)
+      copperM.tube([V3(px, gy - 0.05, pz), V3(px, gy - 0.4, pz), V3(px, f + 0.25, pz), V3(px - 0.18, f + 0.1, pz)], 0.05, 7)
+      copperM.rgb = [0.16, 0.15, 0.14]
+      stoneM.box(at(px - 0.3, f + 0.04, pz), 0.5, 0.12, 0.4, 0.8, 0.7, false)
+    }
     const cz = -H.x0 + go; const cx = PENT.chain
     const ground = GARDEN_BOUNDS.y
     const basinTop = ground + 0.32
@@ -576,74 +788,49 @@ export function buildHouseShell (seed: number, wind: Wind, shade: LandShade): Ho
     stoneM.mark('')
   }
 
-  // ------------------------------------------------------------ the tiled pent on the north-east
-  // Along the east wall and round the corner over the entrance, a shallow
-  // tiled pent (庇) on arms (腕木) through the wall posts, each arm with its
-  // knee brace, an outer purlin on the arms' ends, rafters, a board along
-  // their ends, and copper flashing where it meets the wall.
+  // ------------------------------------------------------------ the tiled pent over the entrance
+  // Over the lattice door, a shallow tiled pent (庇) on arms (腕木) through the
+  // wall posts, each arm with its knee brace, an outer purlin on the arms'
+  // ends, rafters, a board along their ends, and copper flashing where it
+  // meets the wall. Its run along the east wall went when the wing was built:
+  // it now ends in a verge at the corner, under the corridor lean-to's.
   {
-    const cosN = 1 / Math.hypot(1, NE.s); const sinN = NE.s * cosN
+    const cosN = 1 / Math.hypot(1, NE.s)
     const ye = NE.top - NE.p * NE.s
-    const ez = -WALLS.z - NE.p; const ex = WALLS.x1 + NE.p
-    laySlope(field, {
-      at: (u, v, out) => { const rr = v * cosN; return out.set(u, ye + rr * NE.s, ez + rr) },
-      range: (v) => [NE.xs, WALLS.x1 + NE.p - v * cosN], vTop: NE.p / cosN, u0: NE.xs, verge: [true, false],
-      seed: seed + 150, mossReach: 0.8, shadow
-    })
+    const ex = WALLS.x1 + NE.p
+    const zs = MAIN_ROOF.nePent.keep.z0
     laySlope(field, {
       at: (u, v, out) => { const rr = v * cosN; return out.set(ex - rr, ye + rr * NE.s, u) },
-      range: (v) => [-WALLS.z - (NE.p - v * cosN), NE.zn], vTop: NE.p / cosN, u0: NE.zn - TILE.pitch * 9, verge: [false, true],
+      range: () => [zs, NE.zn], vTop: NE.p / cosN, u0: NE.zn - TILE.pitch * 9, verge: [true, true],
       seed: seed + 151, mossReach: 0.8, damp: 0.3, shadow
     })
-    layRidge(field, { path: (t, out) => out.set(lerp(WALLS.x1, ex, t), lerp(NE.top, ye, t) + 0.03, lerp(-WALLS.z, ez, t)), layers: 1, cap: 0.11, seed: seed + 152, drop: 0.35, scale: 0.8, bed: false, shadow })
     // Flashing against the wall over the top course.
     copperM.mark('doban')
     copperM.rgb = [0.4, 0.29, 0.19]
-    beam(copperM, V3(NE.xs - 0.05, NE.top + 0.18, -WALLS.z - 0.04), V3(WALLS.x1 + 0.04, NE.top + 0.18, -WALLS.z - 0.04), 0.03, 0.3)
-    beam(copperM, V3(WALLS.x1 + 0.04, NE.top + 0.18, -WALLS.z - 0.04), V3(WALLS.x1 + 0.04, NE.top + 0.18, NE.zn + 0.05), 0.03, 0.3)
+    beam(copperM, V3(WALLS.x1 + 0.04, NE.top + 0.18, zs - 0.05), V3(WALLS.x1 + 0.04, NE.top + 0.18, NE.zn + 0.05), 0.03, 0.3)
     // The frame: under the seat, the sheathing and rafters; the purlin 25 cm in from the eave.
     const under = (rr: number) => ye + rr * NE.s - SOFFIT
     const purl = 0.3
     const purlY = under(purl) - RAFTER
-    // Arms through the wall's posts, east and north.
-    const arms: Array<[Vector3, Vector3]> = []
-    for (const x of [-1.25, 1.25, 5, 8.75, 12.5, 15]) { arms.push([V3(x, 0, -WALLS.z), V3(0, 0, -1)]) }
-    for (const z of [-4.6, 0.25]) { arms.push([V3(WALLS.x1, 0, z), V3(1, 0, 0)]) }
-    for (const [p, o] of arms) {
+    // Arms through the wall's posts.
+    for (const z of [-4.6, 0.25]) {
+      const p = V3(WALLS.x1, 0, z); const o = V3(1, 0, 0)
       const a = p.clone().addScaledVector(o, -0.05).setY(purlY - 0.17); const b = p.clone().addScaledVector(o, NE.p - purl + 0.12).setY(purlY - 0.17)
       beam(timberM, a, b, 0.12, 0.16, 1, 0.85)
       // The knee brace, from the post below to the arm's middle.
       beam(timberM, p.clone().addScaledVector(o, 0.04).setY(purlY - 1.05), p.clone().addScaledVector(o, 0.75).setY(purlY - 0.27), 0.09, 0.1, 1, 0.8)
     }
-    beam(timberM, V3(NE.xs + 0.1, purlY - 0.07, ez + purl), V3(ex - purl, purlY - 0.07, ez + purl), 0.14, 0.14, 1, 0.85)
-    beam(timberM, V3(ex - purl, purlY - 0.07, ez + purl), V3(ex - purl, purlY - 0.07, NE.zn - 0.1), 0.14, 0.14, 1, 0.85)
-    // Rafters and the sheathing's underside, both sides of the corner, stopping at the hip.
-    for (let x = NE.xs + 0.2; x < WALLS.x1 + NE.p - 0.2; x += 0.75) {
-      const rm = Math.min(NE.p, WALLS.x1 + NE.p - x)
-      if (rm < 0.2) { continue }
-      beam(timberM, V3(x, under(rm) - RAFTER / 2, ez + rm), V3(x, under(0.04) - RAFTER / 2, ez + 0.04), 0.08, 0.1, 1, 0.75)
-    }
-    for (let z = NE.zn - 0.2; z > -WALLS.z - NE.p + 0.2; z -= 0.75) {
-      const rm = Math.min(NE.p, z + WALLS.z + NE.p)
-      if (rm < 0.2) { continue }
-      beam(timberM, V3(ex - rm, under(rm) - RAFTER / 2, z), V3(ex - 0.04, under(0.04) - RAFTER / 2, z), 0.08, 0.1, 1, 0.75)
-    }
-    beam(timberM, V3(WALLS.x1, under(NE.p) - 0.12, -WALLS.z), V3(ex + 0.05, under(0) - 0.12, ez - 0.05), 0.12, 0.18, 1, 0.7)
-    const nE = Math.ceil((WALLS.x1 + NE.p - NE.xs) / 0.8)
-    for (let i = 0; i < nE; i++) {
-      const xa = lerp(NE.xs, WALLS.x1 + NE.p, i / nE); const xb = lerp(NE.xs, WALLS.x1 + NE.p, (i + 1) / nE)
-      const ra = Math.min(NE.p, WALLS.x1 + NE.p - xa); const rb = Math.min(NE.p, WALLS.x1 + NE.p - xb)
-      soffitM.quad(V3(xa, under(0), ez), V3(xb, under(0), ez), V3(xb, under(rb), ez + rb), V3(xa, under(ra), ez + ra), 1, [0.7, 0.7, 0.5, 0.5])
-    }
-    const nN = Math.ceil((NE.zn + WALLS.z + NE.p) / 0.8)
+    beam(timberM, V3(ex - purl, purlY - 0.07, zs + 0.05), V3(ex - purl, purlY - 0.07, NE.zn - 0.1), 0.14, 0.14, 1, 0.85)
+    // Rafters and the sheathing's underside.
+    for (let z = NE.zn - 0.2; z > zs + 0.15; z -= 0.75) { beam(timberM, V3(ex - NE.p, under(NE.p) - RAFTER / 2, z), V3(ex - 0.04, under(0.04) - RAFTER / 2, z), 0.08, 0.1, 1, 0.75) }
+    const nN = Math.ceil((NE.zn - zs) / 0.8)
     for (let i = 0; i < nN; i++) {
-      const za = lerp(-WALLS.z - NE.p, NE.zn, i / nN); const zb = lerp(-WALLS.z - NE.p, NE.zn, (i + 1) / nN)
-      const ra = Math.min(NE.p, za + WALLS.z + NE.p); const rb = Math.min(NE.p, zb + WALLS.z + NE.p)
-      soffitM.quad(V3(ex, under(0), za), V3(ex - ra, under(ra), za), V3(ex - rb, under(rb), zb), V3(ex, under(0), zb), 1, [0.7, 0.5, 0.5, 0.7])
+      const za = lerp(zs, NE.zn, i / nN); const zb = lerp(zs, NE.zn, (i + 1) / nN)
+      soffitM.quad(V3(ex, under(0), za), V3(ex - NE.p, under(NE.p), za), V3(ex - NE.p, under(NE.p), zb), V3(ex, under(0), zb), 1, [0.7, 0.5, 0.5, 0.7])
     }
-    beam(timberM, V3(NE.xs, under(0) + 0.02, ez - 0.02), V3(ex + 0.02, under(0) + 0.02, ez - 0.02), 0.05, 0.12, 1, 0.8)
-    beam(timberM, V3(ex + 0.02, under(0) + 0.02, ez - 0.02), V3(ex + 0.02, under(0) + 0.02, NE.zn), 0.05, 0.12, 1, 0.8)
-    void sinN
+    beam(timberM, V3(ex + 0.02, under(0) + 0.02, zs), V3(ex + 0.02, under(0) + 0.02, NE.zn), 0.05, 0.12, 1, 0.8)
+    // The bargeboard at the new verge.
+    beam(timberM, V3(ex + 0.05, under(0) - 0.05, zs - 0.04), V3(WALLS.x1, under(NE.p) - 0.05, zs - 0.04), 0.06, 0.24, 1, 0.8)
   }
 
   // ------------------------------------------------------------ walls
@@ -695,9 +882,11 @@ export function buildHouseShell (seed: number, wind: Wind, shade: LandShade): Ho
     }
     beam(timberM, P(0, top - 0.1).addScaledVector(out, 0.05), P(len, top - 0.1).addScaledVector(out, 0.05), 0.12, 0.2, 1, 0.6)
   }
-  // East: the whole length, over a stone footing.
-  wall(17.5, -5.06, -5.06, -5.06, FLOOR, 1.7, TOP, [0, 2.5, 5, 8.75, 12.5, 16.25, 18.75, 22.56])
-  stoneM.box(at(6.2, (SHELF + FLOOR) / 2, -5.1), 22.7, FLOOR - SHELF + 0.05, 0.16, 0.8, 0.75, false)
+  // East: from the bonsai room's corner to the wing, behind the glazed corridor now, over a stone footing; the rest
+  // of the old east wall is inside the wing. Over the landing, a frieze above the corridor's lean-to closes the roof's end.
+  wall(WING.x0, -5.06, -5.06, -5.06, FLOOR, 1.7, TOP, [0, 3.69, 6.19, 10])
+  stoneM.box(at((WING.x0 - 5.15) / 2, (SHELF + FLOOR) / 2, -5.1), WING.x0 + 5.15, FLOOR - SHELF + 0.05, 0.16, 0.8, 0.75, false)
+  wall(WALLS.x1, -5.06, WING.x1, -5.06, 4.5, 4.5, TOP, [0])
   // North: the entrance with its lattice door, and the kitchen.
   // (The lattice door, the window's bars and the back door are the rooms' own: genkan.ts, kado.ts, daidokoro.ts.)
   // Openings, along the wall from its west end: the kitchen window (z 4.0..2.6), the lattice door (z -0.6..-4.4).
@@ -744,10 +933,23 @@ export function buildHouseShell (seed: number, wind: Wind, shade: LandShade): Ho
   // The west garden's walls are the garden's own (garden.ts); these close the north approach and run along the east.
   plotWall(WX1, NZ, WX1, GATE.z + 2.0)
   plotWall(WX1, NZ, WEST_WALL.x1, NZ)
-  plotWall(WX1, GATE.z - 2.0, WX1, WZ0)
-  plotWall(WX1, WZ0, -4.9, WZ0)
-  // Their coping: from the gate's posts round the corners; at x = -4.9 it runs on into the dry garden's, at x = 19.26 under the west garden's.
-  layCoping(field, { pts: [[WX1, GATE.z - postFace], [WX1, WZ0], [-4.9, WZ0]], y: copeY, half: 0.25, ends: ['stop', 'stop'], seed: seed + 200 }, shadow)
+  // The east run along z = -9.45 went when the wing was built; the north run carries on past the house to the drive-in,
+  // where it ends at a post (layout.ts PLOT_WALL).
+  const END = PLOT_WALL.extend.from
+  const endPost = { half: 0.24, z: END - 0.02 }
+  plotWall(WX1, GATE.z - 2.0, WX1, endPost.z + endPost.half)
+  void WZ0
+  // Their coping: from the gate's posts round the corners and on to the end post; at x = 19.26 under the west garden's.
+  layCoping(field, { pts: [[WX1, GATE.z - postFace], [WX1, endPost.z + endPost.half]], y: copeY, half: 0.25, ends: ['stop', 'stop'], seed: seed + 200 }, shadow)
+  {
+    // The end post: a squared timber on a stone, a little taller than the coping, capped against the rain.
+    const pg = post(copeY + 0.75 - SHELF, endPost.half * 2, endPost.half * 2, seed + 240, { lod: 'mid', wear: 0.5 })
+    timberM.mark('hashira')
+    timberM.add(pg, at(WX1, SHELF - 0.02, endPost.z), 0.9); pg.dispose()
+    timberM.box(at(WX1, copeY + 0.78, endPost.z), endPost.half * 2 + 0.12, 0.07, endPost.half * 2 + 0.12, 1, 0.7, false)
+    timberM.mark('')
+    stoneM.box(at(WX1, SHELF + 0.02, endPost.z, 0.15), 0.8, 0.2, 0.75, 0.6, 0.8, false)
+  }
   layCoping(field, { pts: [[WX1, GATE.z + postFace], [WX1, NZ], [WEST_WALL.x1 + 0.26, NZ]], y: copeY, half: 0.25, ends: ['stop', 'stop'], seed: seed + 220 }, shadow)
 
   // ------------------------------------------------------------ the gate
@@ -805,6 +1007,9 @@ export function buildHouseShell (seed: number, wind: Wind, shade: LandShade): Ho
     for (const e of [-1, 1]) { oni(V3(gx, seatG(gx) - 0.02, gz + e * (G.verge + 0.1)), V3(0, 0, e), gt + 0.25, 330 + e) }
   }
 
+  // ------------------------------------------------------------ the wing, its lean-tos, the glazed veranda's line
+  buildWing({ seed, plaster: plasterM, board: boardM, timber: timberM, stone: stoneM, soffit: soffitM, tin: tinM, at, beam, wall })
+
   // ------------------------------------------------------------ materials
   const plaster = plasterSurface('#ebe7dc', '#d9d2c2', seed + 1)
   const dark = woodSurface('#3b2d22', '#5c4636', seed + 2, 14)
@@ -827,7 +1032,10 @@ export function buildHouseShell (seed: number, wind: Wind, shade: LandShade): Ho
     const before = m.onBeforeCompile.bind(m)
     m.onBeforeCompile = (shader, renderer) => { before(shader, renderer); shade.apply(shader) }
   }
-  hook(copper, land, 'land'); hook(oniMat, land, 'land')
+  // Painted sheet on the lean-tos: a dull paint over steel, a little sheen where it is wet.
+  const tin = keep(new MeshStandardMaterial({ color: '#ffffff', roughness: 0.72, metalness: 0.1, vertexColors: true, envMapIntensity: 0.5 }))
+  weathered(tin, { snow: 1, wet: 1 })
+  hook(copper, land, 'land'); hook(oniMat, land, 'land'); hook(tin, land, 'land')
   const add = (m: Mesher, mat: Material, info: string) => {
     const mesh = new Mesh(keep(m.build()), mat)
     mesh.userData.info = info
@@ -841,6 +1049,7 @@ export function buildHouseShell (seed: number, wind: Wind, shade: LandShade): Ho
   add(copperM, copper, 'doban')
   add(soffitM, mats.soffit as Material, 'hisashi')
   add(oniM, oniMat, 'onigawara')
+  add(tinM, tin, 'geya')
   for (const o of onis) { o.dispose() }
   g.add(field.build(V3(6, 20, -30)))
   const shell = shadow.build()
@@ -902,7 +1111,7 @@ export function buildHouseShell (seed: number, wind: Wind, shade: LandShade): Ho
       if (camera) {
         roofEye.at.setFromMatrixPosition(camera.matrixWorld); roofEye.seen = true
         const e = roofEye.at
-        const inside = e.x > WALLS.x0 && e.x < WALLS.x1 && e.z > -WALLS.z && e.z < WALLS.z && e.y < TOP
+        const inside = e.y < TOP && ((e.x > WALLS.x0 && e.x < WALLS.x1 && e.z > -WALLS.z && e.z < WALLS.z) || inFootprint(e.x, e.z))
         field.update(e, inside ? 2.5 : 1)
       }
       const breeze = wind.uBreeze.value as number

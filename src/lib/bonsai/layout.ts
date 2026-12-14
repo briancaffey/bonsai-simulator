@@ -518,6 +518,26 @@ export const CARPORT = { x0: 7, x1: 21.5, z0: -48, z1: -41, roofY: 4.4 }
 export const LANE = { x0: -10, x1: 23.6, z0: CARPORT.z1, z1: -35.06 }
 
 /**
+ * What the enlargement stands on, wall face to wall face (step 2): the wing,
+ * the corridor and its bath annex, the workroom's lean-to, the glazed
+ * veranda behind the bonsai room and along the wing. Trees, weeds, rain and
+ * wheels keep out of it; with the court (`COURT`) it is what a car saved
+ * there is sent home from.
+ */
+export const FOOTPRINT: Rect[] = [
+  { x0: WING.x0, x1: WING.x1, z0: WING.z0, z1: WING.z1 },
+  { x0: WING.x1, x1: GEYA.x, z0: GEYA.annexZ, z1: WING.z1 },
+  { x0: WING.x1, x1: GEYA.annexX, z0: WING.z0, z1: GEYA.annexZ },
+  { x0: SAGYO_GEYA.x, x1: WING.x0, z0: WING.z0, z1: SAGYO_GEYA.z1 },
+  { x0: EN.x, x1: WING.x0, z0: SAGYO_GEYA.z1, z1: EN.z },
+  { x0: -5, x1: WING.x0, z0: EN.z, z1: WING.z1 }
+]
+/** The grower's court, fence to glass (the `naka` place's box). */
+export const COURT: Rect = { x0: -5, x1: EN.x, z0: -27.5, z1: EN.z }
+/** Whether a point is on the footprint, or within `m` of it. */
+export const inFootprint = (x: number, z: number, m = 0) => FOOTPRINT.some(r => x > r.x0 - m && x < r.x1 + m && z > r.z0 - m && z < r.z1 + m)
+
+/**
  * The nursery (collection.ts `RUN_A`, `RUN_B`, `BOX`) moves into the court,
  * out of the bamboo's winter shade. In the court its runs are turned to run
  * along z, so they face the engawa and the tsugi-no-ma's snow-viewing shoji

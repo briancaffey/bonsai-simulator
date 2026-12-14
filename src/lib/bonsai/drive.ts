@@ -39,6 +39,7 @@ import { nearest, along, ROAD, LAND, YARD } from './landform'
 import { roadPosts } from './road'
 import { CAR_BOXES, CAR_SIZES } from './precip'
 import { CAR_LAMP } from './carLamp'
+import { inFootprint, COURT, PLOT_WALL } from './layout'
 
 /** The dipped beam's strength (carLamp.ts: the hot spot's, a metre off), and the tail lamps'. */
 const BEAM = 2400
@@ -360,10 +361,16 @@ export class Drive {
 
   /** The ground under a point of the vehicle: what it is, or null where it cannot go. */
   private groundKind (x: number, z: number) {
-    const o = outdoorAt(x, z)
+    // The yard's ground by the drive-in, where the Crown stands, and the drive-in itself, up the road's bank, are the yard's,
+    // though the land has not been cut level there yet (layout.ts YARD_Z0, PLOT_WALL.driveIn; step 13).
+    // The drive-in's mouth is splayed past the wall's end, so a car turning in from the road has room on the bank.
+    const [d0, d1] = PLOT_WALL.driveIn.span
+    const o = outdoorAt(x, z) ?? ((z > -47 && z < YARD.z0 + 2 && x > YARD.x0 + 1 && x < 34) || (z > d0 && z < d1 + 5 && x > PLOT_WALL.driveIn.line + 0.5 && x < 34) ? 'yard' : null)
     if (!o) { return null }
-    // The yard's south half (the nursery, the young stock) is not driven over.
-    if (z < YARD.z1 && x < 3) { return null }
+    // Not into the house and its lean-tos, nor the court (layout.ts FOOTPRINT, COURT), nor over the plot wall's run along the north to the drive-in.
+    if (inFootprint(x, z, 0.3)) { return null }
+    if (x > COURT.x0 - 0.3 && x < COURT.x1 + 0.3 && z > COURT.z0 - 0.3 && z < COURT.z1 + 0.3) { return null }
+    if (Math.abs(x - PLOT_WALL.extend.line) < 0.45 && z > PLOT_WALL.extend.from - 0.6 && z < PLOT_WALL.extend.to) { return null }
     if (x > NURSERY.x0 - 0.3 && x < NURSERY.x1 + 0.3 && z > NURSERY.z0 - 0.3 && z < NURSERY.z1 + 0.3) { return null }
     return o
   }

@@ -175,12 +175,23 @@ changed in `layout.ts` first. `things.ts`, `i18n.ts` (all three
 languages), `spots.ts` and `scripts/rooms-look.mjs` are shared: an agent
 adds its own block there and nothing else.
 
-**Steps 2 and 3 waited for walking outside and driving**, because they
-share `game.ts`, `kado.ts`, `landform.ts` and `vehicles.ts` (and
-`plan.ts`, `drive.ts`). That work has now landed on `main`: branch both
-from `main` after it. They can be built side by side; step 2 merges first,
-step 3 right after it, so the wing is not walked or driven through for
-long.
+**Landed: steps 2 and 3**, the outside and the inside. The wing stands
+with its roofs, valleys, lean-tos and shutters (`houseWing.ts`,
+`houseShell.ts`); the ten places can be walked through every door and are
+built empty by `wing.ts` from `layout.ts`; the vehicles stand at their
+new places. 19 tests pass. Measure with the wing: table 330 calls,
+aerial 313, tsuginoma 118 / 484k, court 95 / 549k, yard 75 / 647k,
+toritsugi 65 / 57k; everything inside the budget. Left from these two
+steps, for whoever is nearest:
+- a dotted dark speckle on the wing's plaster (dithered shadow);
+- tiles at the valleys step in a sawtooth, not cut on the line;
+- the wing's walls have no inner faces and `GLOW_BOX` is unchanged;
+- the Crown's place cannot be reached on foot until step 13 moves
+  `YARD.z0` and grades the drive-in; `drive.ts` already treats the
+  drive-in's mouth as yard;
+- five small doors are only 0.8 to 1.1 units clear and read narrow;
+- from the court the veranda is drawn through shuttered glass.
+What follows is the record of what steps 2 and 3 were asked to do.
 
 **Step 2. The outside** (the roof piece).
 - `houseShell.ts`: the walls of the wing, the lean-to and its bath annex,

@@ -112,6 +112,7 @@ export class House {
       this.plugs.push({ mesh: m, zone })
     }
     for (const x of [gk, dk, kd]) { x.setSun(this.sun); x.setSeason(this.season) }
+    c.setSeason(this.season)
   }
 
   door (id: string) { return this.doors.find(d => d.plan.id === id) }
@@ -134,7 +135,7 @@ export class House {
   setSeason (season: Season) {
     this.season = season
     this.garden?.setSeason(season)
-    this.genkan?.setSeason(season); this.daidokoro?.setSeason(season); this.kado?.setSeason(season)
+    this.genkan?.setSeason(season); this.daidokoro?.setSeason(season); this.kado?.setSeason(season); this.chanoma?.setSeason(season)
   }
 
   /** Show what can be seen from the camera, move the doors, and stir what moves. */

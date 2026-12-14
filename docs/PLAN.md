@@ -143,8 +143,10 @@ unplastered outside.
 
 The bonsai room and both verandas have landed (`room.ts`,
 `roomFabric.ts`): frame, plaster, mats, shoji, alcove, fusuma, boards.
-The living room, kitchen and entrance are being rebuilt to match. Still
-to do after that: the outside walls and posts, the gap above the
+The living room (with a sunken hearth), kitchen and entrance have had a
+first round (`chanoma.ts`, `irori.ts`, `daidokoro.ts`, `genkan.ts`,
+`roomsFrame.ts`); a second is fixing the kitchen's murk and crude things,
+the entrance door, and filling the living room. Still to do after that: the outside walls and posts, the gap above the
 entrance hall, shutters in their box.
 
 ### 5. The house, larger

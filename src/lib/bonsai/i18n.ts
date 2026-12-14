@@ -39,7 +39,7 @@ const en = {
     snap: 'Snap to base', snapOff: 'Off', snapSmall: 'Close', snapWide: 'Wide',
     wholeTree: 'Whole tree', branchPick: 'Click a branch to zoom in on it.', branchCut: 'Click to cut here.', atBase: 'at the base of the branch', thick: '{n} mm thick', falls: '{pct}% of the foliage', tooThick: 'too thick for this tool',
     walk: 'Walk', walkTip: 'Walk around the room and the garden', walkHelp: 'W A S D or the arrows to walk · drag to look · C to kneel or stand · V to return', walkTouch: 'Hold the pad to walk · drag to look', ask: 'What is this?', askTip: 'Then click anything to read about it (or right-click it)', askOn: 'Click anything to read about it.', tools: 'Tools', meters: 'Tree',
-    putDown: 'Put down', putDownTip: 'Put the tool back in the roll and leave the hand free (Esc). Click again to take it up.', bare: 'Bare', bareTip: 'Hide the leaves of this tree to see its branches (L; hold L to peek)', kneel: 'Kneel', kneelTip: 'Kneel at the table, or stand up (C)',
+    putDown: 'Put down', putDownTip: 'Put the tool back in the roll and leave the hand free (Esc). Click again to take it up.', bare: 'Bare', bareTip: 'Hide the leaves of this tree to see its branches (N; hold N to peek)', kneel: 'Kneel', kneelTip: 'Kneel at the table, or stand up (C)',
     // The view from above.
     aerial: 'Above', aerialTip: 'Rise over the house and its valley (G) · drag to turn · scroll to come closer',
     notes: 'Notes on this tree', zen: 'Zen', zenTip: 'Hide everything and just look (H)', zenBack: 'Show the interface', zenHint: 'Move to the edge of the screen, or press Esc, to bring the interface back.',
@@ -267,7 +267,7 @@ const ja: Strings = {
     snap: '付け根に吸着', snapOff: 'なし', snapSmall: '近いとき', snapWide: '広め',
     wholeTree: '樹全体', branchPick: '枝をクリックすると拡大します。', branchCut: 'クリックでここを切ります。', atBase: '枝の付け根', thick: '太さ {n} mm', falls: '葉の {pct}%', tooThick: 'この道具には太すぎます',
     walk: '歩く', walkTip: '部屋と庭を歩いて回る', walkHelp: 'W A S D か矢印で歩く・ドラッグで見回す・C で座る/立つ・V で戻る', walkTouch: 'パッドを押して歩く・ドラッグで見回す', ask: 'これは何?', askTip: '続けて物をクリックすると説明が出ます(右クリックでも)', askOn: '知りたい物をクリックしてください。', tools: '道具', meters: '樹',
-    putDown: '置く', putDownTip: '道具を道具巻きに戻して手を空けます(Esc)。もう一度押すと手に取ります。', bare: '葉を隠す', bareTip: 'この樹の葉を隠して枝ぶりを見ます(L、長押しの間だけ見ることも)', kneel: '座る', kneelTip: '卓の前に正座する/立ち上がる(C)',
+    putDown: '置く', putDownTip: '道具を道具巻きに戻して手を空けます(Esc)。もう一度押すと手に取ります。', bare: '葉を隠す', bareTip: 'この樹の葉を隠して枝ぶりを見ます(N、長押しの間だけ見ることも)', kneel: '座る', kneelTip: '卓の前に正座する/立ち上がる(C)',
     // The view from above.
     aerial: '空から', aerialTip: '家と谷の上へ昇る (G)・ドラッグで回す・スクロールで近づく',
     notes: 'この樹の覚え書き', zen: '禅', zenTip: '表示をすべて隠して、ただ眺める(H)', zenBack: '表示を戻す', zenHint: '画面の端にポインターを寄せるか、Esc を押すと表示が戻ります。',
@@ -492,7 +492,7 @@ const zh: Strings = {
     snap: '吸附到枝基', snapOff: '关', snapSmall: '靠近时', snapWide: '较宽',
     wholeTree: '整棵树', branchPick: '点击一根枝条放大查看。', branchCut: '点击在这里剪。', atBase: '枝条基部', thick: '粗 {n} 毫米', falls: '叶量的 {pct}%', tooThick: '这把工具剪不动',
     walk: '走动', walkTip: '在房间和庭院里走走', walkHelp: 'W A S D 或方向键行走 · 拖动环顾 · 按 C 跪坐或站起 · 按 V 返回', walkTouch: '按住方向键行走 · 拖动环顾', ask: '这是什么?', askTip: '然后点击任何东西查看说明(也可以右键点击)', askOn: '点击想了解的东西。', tools: '工具', meters: '树',
-    putDown: '放下', putDownTip: '把工具放回工具卷,空出手来(Esc)。再点一次就拿起。', bare: '看枝', bareTip: '隐藏这棵树的叶子,看清枝干(L;按住 L 只看一会儿)', kneel: '跪坐', kneelTip: '在桌前跪坐,或站起来(C)',
+    putDown: '放下', putDownTip: '把工具放回工具卷,空出手来(Esc)。再点一次就拿起。', bare: '看枝', bareTip: '隐藏这棵树的叶子,看清枝干(N;按住 N 只看一会儿)', kneel: '跪坐', kneelTip: '在桌前跪坐,或站起来(C)',
     // The view from above.
     aerial: '鸟瞰', aerialTip: '升到房子和山谷上空 (G) · 拖动旋转 · 滚动拉近',
     notes: '这棵树的记录', zen: '禅', zenTip: '隐藏全部界面,只是静静地看(H)', zenBack: '显示界面', zenHint: '把鼠标移到屏幕边缘,或按 Esc,界面就会回来。',

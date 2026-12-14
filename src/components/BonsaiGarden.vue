@@ -1116,14 +1116,14 @@ async function toggleFull () {
   nextTick(() => game?.resize())
 }
 
-// Bare branches: a tap on L takes the leaves off or puts them back; held, it is only a peek.
+// Bare branches: a tap on N takes the leaves off or puts them back; held, it is only a peek.
 let bareKey = 0
 
 function onKeyUp (e: KeyboardEvent) {
   const k = e.key.toLowerCase()
   const dir = walkKey[k]
   if (dir && held[dir]) { press(dir, false) }
-  if (k === 'l' && bareKey) {
+  if (k === 'n' && bareKey) {
     if (performance.now() - bareKey > 350 && s.value) { game?.setBare(!s.value.bare) }
     bareKey = 0
   }
@@ -1182,7 +1182,7 @@ function onKey (e: KeyboardEvent) {
   // The house: on foot, E slides the screen in front of you.
   // Spots: and picks up or sets down a tree, which comes first.
   if (k === 'e' && s.value.walk) { if (!e.repeat) { game.interact() } e.preventDefault(); return }
-  if (k === 'l') {
+  if (k === 'n') {
     if (!e.repeat) { bareKey = performance.now(); game.setBare(!s.value.bare) }
     e.preventDefault()
     return

@@ -93,12 +93,18 @@ export function buildPotting (kit: HouseKit, out: Outdoor): { group: Group } {
   }
   // The turntable on the table: a disc on a low drum, and the sieve's frame.
   const ttX = XM + 0.05; const ttZ = P.z0 + 0.75
+  // The turntable and the sieve's frame answer by their own names: where each starts in the merged timber.
+  const vertsOf = (list: Part[]) => list.reduce((n, p) => n + (p.geo.index ? p.geo.index.count : p.geo.getAttribute('position').count), 0)
+  const ttFrom = vertsOf(wood)
   wood.push({ geo: new CylinderGeometry(0.22, 0.25, 0.07, 20), m: at(ttX, P.top + 0.035, ttZ) })
   wood.push({ geo: new CylinderGeometry(0.4, 0.4, 0.04, 28), m: at(ttX, P.top + 0.09, ttZ) })
   const svX = XM + 0.1; const svZ = P.z1 - 0.55
+  const ttTo = vertsOf(wood)
   wood.push({ geo: lathe([[0.34, 0], [0.36, 0], [0.36, 0.11], [0.34, 0.11]], 28), m: at(svX, P.top + 0.005, svZ) })
   const woodMat = out.mat({ map: kit.woods.cedar.map, normalMap: kit.woods.cedar.normalMap, normalScale: new Vector2(1.2, 1.2), color: '#a39b8c', roughness: 0.9 }, 0.12, 'pottingwood', { snow: true })
-  add(merge(wood), woodMat)
+  const benchWood = merge(wood)
+  benchWood.userData.infoRanges = [{ start: 0, count: ttFrom, info: 'potting' }, { start: ttFrom, count: ttTo - ttFrom, info: 'kaitendai' }]
+  add(benchWood, woodMat)
   // The sieve's mesh, and the dark soil passed through it beneath.
   const meshMat = out.mat({ map: keep(sieveTexture()), alphaTest: 0.4, side: DoubleSide, color: '#bdbab2', roughness: 0.5, metalness: 0.4 }, 0.1, 'sieve')
   const sieve = add(new CylinderGeometry(0.34, 0.34, 0.001, 28, 1), meshMat, 'potting')
@@ -148,7 +154,7 @@ export function buildPotting (kit: HouseKit, out: Outdoor): { group: Group } {
   add(merge(wire), wireMat, 'potting')
 
   // ------------------------------------------------------------ akadama
-  // A bag, its top rolled down, on the ground at the end of the bench; a few grains spilled on the table.
+  // Three bags, one its top rolled down and open, two still sealed and laid one on the other, on the ground at the end of the bench; a few grains spilled on the table.
   const bagGeo = lump(2, 0.05, kit.seed + 601)
   const bp = bagGeo.getAttribute('position')
   const bc = new Float32Array(bp.count * 3)
@@ -165,10 +171,17 @@ export function buildPotting (kit: HouseKit, out: Outdoor): { group: Group } {
   }
   bagGeo.setAttribute('color', new Float32BufferAttribute(bc, 3))
   bagGeo.computeVertexNormals()
+  // The sealed ones: the same sack lying flat, a pillow of 14 litres, squarer and lower.
+  const flat = bagGeo.clone()
+  flat.scale(1.35, 0.42, 1.25)
+  const bags = merge([
+    { geo: bagGeo, m: at(P.x0 - 0.5, GY, P.z1 - 0.2, 0.4) },
+    { geo: flat.clone(), m: at(P.x0 - 0.55, GY, P.z1 - 0.85, 1.75) },
+    { geo: flat, m: at(P.x0 - 0.52, GY + 0.27, P.z1 - 0.82, 1.62, 0.03) }
+  ])
+  bags.computeBoundingSphere()
   const bagMat = out.mat({ vertexColors: true, roughness: 0.85, map: kit.speckle.map }, 0.12, 'bag', { snow: true })
-  const bag = add(bagGeo, bagMat, 'akadama')
-  bag.position.set(P.x0 - 0.5, GY, P.z1 - 0.2)
-  bag.rotation.y = 0.4
+  add(bags, bagMat, 'akadamabukuro')
   const grains: Part[] = []
   const grain = lump(0, 0.3, kit.seed + 602)
   for (let i = 0; i < 60; i++) {

@@ -1,5 +1,5 @@
-import { existsSync } from 'node:fs'
 import { defineConfig } from '@playwright/test'
+import { chromePath, gpuArgs } from './scripts/chrome.mjs'
 
 // Tests run against the production build (`npm run build`), served by
 // `vite preview`. BASE_URL targets something already running instead, such
@@ -7,10 +7,10 @@ import { defineConfig } from '@playwright/test'
 const port = Number(process.env.PORT || 4180)
 const baseURL = process.env.BASE_URL || `http://localhost:${port}`
 
-// The scene needs a real graphics card. Where Playwright's own Chromium is
-// not installed, or CHROME=1 is set, the installed Chrome is used instead.
-const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
-const useChrome = process.env.CHROME === '1' && existsSync(chrome)
+// The scene needs a real graphics card. With CHROME=1 the installed Chrome
+// is used instead of Playwright's own Chromium; the flags that reach the
+// card on each system are in scripts/chrome.mjs.
+const useChrome = process.env.CHROME === '1' && !!chromePath
 
 export default defineConfig({
   testDir: './tests/e2e',
@@ -24,8 +24,8 @@ export default defineConfig({
     browserName: 'chromium',
     trace: 'retain-on-failure',
     launchOptions: {
-      ...(useChrome ? { executablePath: chrome } : {}),
-      args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist']
+      ...(useChrome ? { executablePath: chromePath } : {}),
+      args: gpuArgs
     }
   },
   projects: [

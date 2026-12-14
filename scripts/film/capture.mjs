@@ -20,6 +20,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync, copyFileSync, readFileSyn
 import { resolve, dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { chromium } from '@playwright/test'
+import { launchOptions } from '../chrome.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const args = process.argv.slice(2)
@@ -47,7 +48,6 @@ const ffmpeg = spawnSync('ffmpeg', ['-version']).status === 0
 if (!ffmpeg && !flag('no-mp4')) {
   console.warn('ffmpeg was not found on this machine: frames and stills will be saved, but no mp4 or contact sheet.\n  Install it (for example `brew install ffmpeg`) and run again to encode.')
 }
-const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 
 const run = (cmd, a) => {
   const r = spawnSync(cmd, a, { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] })
@@ -92,10 +92,7 @@ const all = await loadShots()
 const shots = only.length ? all.filter(s => only.includes(s.name)) : all
 if (!shots.length) { console.error(`no shots${only.length ? ' named ' + only.join(', ') : ''} in ${shotsFile}`); stopServer(); process.exit(1) }
 
-const browser = await chromium.launch({
-  ...(existsSync(chrome) ? { executablePath: chrome } : {}),
-  args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist']
-})
+const browser = await chromium.launch(launchOptions())
 
 const report = []
 try {

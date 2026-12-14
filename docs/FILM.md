@@ -19,8 +19,8 @@ npm run film -- --shots path/to/other.mjs      # another shot list (.mjs or .jso
 ```
 
 Without `--url` the script serves `dist/` itself (building it first if it
-is missing, or with `--build`). It uses the installed Google Chrome and
-needs a real graphics card. ffmpeg is needed for the mp4s and contact
+is missing, or with `--build`). It uses the installed Google Chrome with
+the flags in `scripts/chrome.mjs` and needs a real graphics card. ffmpeg is needed for the mp4s and contact
 sheets; without it the frames are still saved.
 
 Each shot gets a fresh page (the starting garden) and is written to

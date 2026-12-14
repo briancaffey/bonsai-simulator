@@ -9,8 +9,10 @@ briancaffey.github.io.
 - `npm run dev` (port 5180), `npm run lint`, `npm run typecheck`, `npm run build`.
 - `npm run test:e2e` runs the Playwright tests against the production build
   (run `npm run build` first). `CHROME=1 npm run test:e2e` uses the installed
-  Google Chrome when Playwright's own Chromium is missing. The tests that
-  drive the scene need a real graphics card and skip themselves on CI.
+  Google Chrome when Playwright's own Chromium is missing (always, on A2).
+  The tests that drive the scene need a real graphics card and skip
+  themselves on CI. The flags that reach the card on each system are in
+  `scripts/chrome.mjs`; what is true of the desktop is in `docs/A2.md`.
 - `npm run check` runs lint, build and tests in turn. All must pass.
 - Tests run one at a time on purpose: several WebGL pages at once starve
   each other and time out.

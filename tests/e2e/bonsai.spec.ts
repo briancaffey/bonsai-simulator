@@ -429,13 +429,19 @@ test('on foot from the veranda to the pond, the koi come to food, the bridge hol
   })
 
   await test.step('the bridge is stood on, above the water', async () => {
+    // The eye follows the feet on the next frame drawn, and both places are
+    // stone, so wait for the eye to have arrived before reading its height.
+    const arrived = async (x: number, z: number) => {
+      await expect.poll(async () => { const e = await eye(); return Math.hypot(e.x - x, e.z - z) }).toBeLessThan(0.05)
+      await expect.poll(async () => (await house()).underfoot).toBe('stone')
+      return eye()
+    }
     await stand(2.95, 13.5, Math.PI, -0.3)
-    await expect.poll(async () => (await house()).underfoot).toBe('stone')
-    const water = await eye()
+    const water = await arrived(2.95, 13.5)
     await stand(0.8, 8.6, Math.PI, -0.3)
-    await expect.poll(async () => (await house()).underfoot).toBe('stone')
+    const stone = await arrived(0.8, 8.6)
     // The slabs stand a little proud of the stepping stones.
-    expect(water.y).toBeGreaterThan((await eye()).y)
+    expect(water.y).toBeGreaterThan(stone.y)
   })
 
   await test.step('the wicket gate to the dry garden opens with E', async () => {

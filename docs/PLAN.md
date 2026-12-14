@@ -192,6 +192,32 @@ steps, for whoever is nearest:
 The speckle (the light model's inside boxes lay on the walls' faces),
 the valley tiles, the walls' inner faces and `GLOW_BOX` are fixed.
 
+**Landed: steps 7, 9, 10, 11, 12 and 13**, the store, the workroom, the
+north corridor, the glazed east veranda, the grower's court and the
+yard. Every place of the larger house is furnished; 21 tests pass.
+Closed glazed doors pass sight (`doors.ts`, `house.ts`: within 14 units
+and not too slanted), so the court shows from the veranda and from the
+second formal room. Measure: table 330 calls and unchanged; aerial 344
+of 350 after small things under the eaves stopped being drawn from the
+air (`UNSEEN` in `house.ts`): there is no room left there, and the
+garden's lantern, basin and deer-scarer cost 73 calls between them and
+want merging. Texture memory stands near 300 MB at every viewpoint.
+Brian paused the improvements here. Left, for when he takes it up:
+- the workroom's yard door is behind its shutter because the layout
+  check requires it of every outer door but a gate: his to decide
+  whether board doors are exempt;
+- a real tree on the workroom's turntable (`sagyo:0`) needs a batch and
+  a plan line in `collection.ts`; a static juniper stands there;
+- night in the wing is darkened by `WING_DARK` 0.7 in `light.ts`
+  (0.88 left the second formal room black): look at each room at 21:00;
+- through the workroom's windows the yard looks washed out;
+- the truck's turn from the lane up the drive-in is tight round the
+  carport's last post; the yard's last pictures and its ask audit were
+  not redone after the posts moved;
+- sky still shows at the road's west end: the road runs past the
+  land's edge, and moving that edge re-rolls the forest;
+- step 14, the sweep, is not started.
+
 **Landed: steps 4, 5, 6 and 8**, the guests' hall, the second formal
 room, the altar room, and the washroom, bath and toilet. 20 tests pass
 (run with `PORT` set: the default port is reused if another server is

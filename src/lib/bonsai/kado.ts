@@ -182,6 +182,8 @@ function bicycle (R: number, base: number, r: Rng) {
 export function buildKado (kit: HouseKit): Kado {
   const g = new Group()
   g.userData.info = 'kado'
+  approach = g
+  for (const o of approachPending.splice(0)) { g.add(o) }
   const { keep } = kit
   const r = makeRng(kit.seed + 1000)
   const out = outdoors(keep, GY - 0.2)
@@ -291,7 +293,7 @@ export function buildKado (kit: HouseKit): Kado {
     mesh(merge(pebbles), keep(new MeshStandardMaterial({ color: '#3c3a36', roughness: 0.45 })), basin)
   }
   const nanten = part('nanten', strip)
-  const nandinaMat = out.mat({ color: '#ffffff', roughness: 0.62, vertexColors: true, side: DoubleSide }, 0.12, 'nanten', { snow: true })
+  const nandinaMat = out.mat({ color: '#ffffff', roughness: 0.62, vertexColors: true, side: DoubleSide }, 0.12, 'nanten')
   const berryMat = out.mat({ color: '#b0121a', roughness: 0.32 }, 0.1, 'nantenmi')
   let nandinaGreen: Float32Array | null = null; let nandinaRed: Float32Array | null = null
   let nandinaGeo: BufferGeometry | null = null
@@ -448,6 +450,14 @@ export function buildKado (kit: HouseKit): Kado {
     }
   }
 }
+
+let approach: Group | null = null
+const approachPending: Object3D[] = []
+/**
+ * Something of the yard's that stands out along the road, beyond the plot (plan.ts counts that ground as the
+ * approach, `north`): drawn with the approach, so it is there whenever the road is (yard.ts, the drive-in).
+ */
+export function intoApproach (o: Object3D) { if (approach) { approach.add(o) } else { approachPending.push(o) } }
 
 let stripHeld: Group | null = null
 let stripHome: Group | null = null

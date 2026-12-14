@@ -368,7 +368,9 @@ export const LINK_BOXES: Array<{ a: AnyZoneId, b: AnyZoneId, box: readonly [numb
   { a: 'higashi', b: 'naka', box: [-5, EN.x, LEVEL.tatami, 3.6, EN.z - 0.05, EN.z + 0.05], what: 'corridor A\'s glass' },
   { a: 'higashi', b: 'naka', box: [EN.x - 0.05, EN.x + 0.05, LEVEL.tatami, 3.6, -27.5, EN.z], what: 'the engawa\'s glass' },
   { a: 'naka', b: 'yard', box: [-5, 0, -0.15, 6, -27.6, -27.4], what: 'over the court\'s east fence' },
-  { a: 'north', b: 'yard', box: [17.5, 23.6, LEVEL.ground, 6, -12.05, -11.95], what: 'along the north strip' }
+  { a: 'north', b: 'yard', box: [17.5, 23.6, LEVEL.ground, 6, -12.05, -11.95], what: 'along the north strip' },
+  // Step 13: from the road and the drive-in (plan.ts counts them as the approach, `north`), into the yard over the plot wall and the hedge.
+  { a: 'north', b: 'yard', box: [23.65, 23.85, LEVEL.ground, 9, -50.5, -12], what: 'over the plot wall and the hedge from the road, and up the drive-in' }
 ]
 
 // ---------------------------------------------------------------- the roofs

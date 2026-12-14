@@ -87,6 +87,7 @@ const VIEWS = {
   'carport-foot': { cam: [[9.4, -0.2, -45.8], [7.25, -1.0, -48], 32], doors: {}, hours: [12] },
   'carport-gutter': { cam: [[4.2, 1.0, -45.5], [7.2, 2.4, -48.8], 32], doors: {}, hours: [12] },
   'drive-in-close': { cam: [[25.5, 1.6, -35.6], [31.5, -0.6, -43.5], 34], doors: {}, hours: [12] },
+  'drive-in-up': { stand: [24.2, -44, -1.45, -0.12], doors: {}, hours: [12] },
   'veg-close': { cam: [[0.2, 1.3, -40.2], [-4.2, -0.9, -45.5], 34], doors: {}, hours: [12], day: 100 },
   'veg-summer': { cam: [[0.2, 1.3, -40.2], [-4.2, -0.9, -45.5], 34], doors: {}, hours: [12], day: 42 },
   'wash-close': { cam: [[-5.8, 1.9, -16.8], [-10.4, 2.1, -21.2], 34], doors: {}, hours: [12] },

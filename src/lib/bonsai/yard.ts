@@ -46,8 +46,8 @@ import { weathered } from './precip'
 import { easedBox } from './variationShapes'
 import { lathe, tube } from './roomParts'
 import { Bag, pipe, stub, sheet, backOf, lin, mixRGB, scaleRGB, type Paint } from './yardParts'
-import { buildStripPath, stripPlants } from './kado'
-import { YARD_NOW, POST_X, POST_Z, BEAM_Y, ROOF, WASH, VEG, TARP } from './yardPlan'
+import { buildStripPath, stripPlants, intoApproach } from './kado'
+import { YARD_NOW, POST_X, POST_Z, ROW_X, BEAM_Y, ROOF, WASH, VEG, TARP } from './yardPlan'
 
 export { YARD_NOW }
 const G = SHELF
@@ -60,7 +60,7 @@ export const YARD_FLOORS: Floor[] = []
 export const YARD_WALLS: Wall[] = PLOT_WALL.hedge.map(([a, b]) => ({ a: [a[0], a[1]], b: [b[0], b[1]] }))
 export const YARD_DOORS: DoorPlan[] = []
 export const YARD_SOLIDS: Solid[] = [
-  ...POST_Z.flatMap(z => POST_X.map(x => ({ x, z, r: 0.14 }))),
+  ...POST_Z.flatMap((z, i) => ROW_X[i]!.map(x => ({ x, z, r: 0.14 }))),
   { x: WASH.x, z: WASH.z0, r: 0.42 }, { x: WASH.x, z: WASH.z1, r: 0.42 },
   { x0: VEG.x0, x1: VEG.x1, z0: VEG.z0, z1: VEG.z1 },
   { x0: TARP.x0 - 0.2, x1: TARP.x1 + 0.2, z0: TARP.z0, z1: TARP.z1 + 0.2 }
@@ -278,7 +278,7 @@ export function buildYard (kit: HouseKit): Built {
   const painted = keep(outside(new MeshStandardMaterial({ vertexColors: true, metalness: 0, roughness: 0.62 }), { snow: 0.6 }))
   const concrete = outside(shelfSurface('concrete', { seed: 41, age: 0.8, mapping: 'box' }))
 
-  const steelBag = new Bag(); const paintBag = new Bag(); const concreteBag = new Bag()
+  const steelBag = new Bag(); const paintBag = new Bag(); const concreteBag = new Bag(); const driveBag = new Bag()
 
   // ------------------------------------------------------------ the carport
   {
@@ -304,7 +304,7 @@ export function buildYard (kit: HouseKit): Built {
     // Posts, beams, rafters, purlins.
     POST_Z.forEach((z, zi) => {
       const by = zi === 0 ? BEAM_Y.lo : BEAM_Y.hi
-      for (const [xi, x] of POST_X.entries()) {
+      for (const [xi, x] of ROW_X[zi]!.entries()) {
         run(new Vector3(x, gy(x, z) - 0.3, z), new Vector3(x, by + 0.3, z), 10 + xi + zi * 4, false, true)
         clamps.push({ a: new Vector3(x, by, z), da: Y, b: new Vector3(x, by, zi === 0 ? beamZ.lo : beamZ.hi), db: X })
       }
@@ -325,9 +325,11 @@ export function buildYard (kit: HouseKit): Built {
       const by = zi === 0 ? BEAM_Y.lo : BEAM_Y.hi
       const bz = zi === 0 ? beamZ.lo : beamZ.hi
       const side = zi === 0 ? -1 : 1
-      POST_X.forEach((x, xi) => {
+      const xs = ROW_X[zi]!
+      xs.forEach((x, xi) => {
         for (const dir of [-1, 1]) {
-          if ((xi === 0 && dir < 0) || (xi === POST_X.length - 1 && dir > 0)) { continue }
+          // The lane side's last post braces the beam both ways: the beam runs on past it to the roof's end.
+          if ((xi === 0 && dir < 0) || (xi === xs.length - 1 && dir > 0 && zi === 0)) { continue }
           const a = new Vector3(x, by - 1.15, z + side * 2 * PR); const b = new Vector3(x + dir * 1.15, by - 0.02, bz + side * 4 * PR)
           run(a, b, 60 + xi * 2 + dir, true, true)
           clamps.push({ a: new Vector3(x, a.y, z), da: Y, b: a, db: b.clone().sub(a).normalize() })
@@ -337,6 +339,7 @@ export function buildYard (kit: HouseKit): Built {
     })
     for (const x of [POST_X[0], POST_X[POST_X.length - 1]] as number[]) {
       for (const [zi, z] of POST_Z.entries()) {
+        if (!(ROW_X[zi] as readonly number[]).includes(x)) { continue }
         const by = zi === 0 ? BEAM_Y.lo : BEAM_Y.hi
         const dir = zi === 0 ? 1 : -1
         const a = new Vector3(x - 2 * PR, by - 1.2, z); const bz = z + dir * 1.25; const b = new Vector3(x + 2 * PR - 2 * PR, rafterY(bz) - 2 * PR, bz)
@@ -490,8 +493,8 @@ export function buildYard (kit: HouseKit): Built {
     }
 
     // The feet: each post stood in a hollow concrete block sunk to its top, mortar packed round the pipe.
-    POST_Z.forEach((z) => {
-      POST_X.forEach((x, i) => {
+    POST_Z.forEach((z, zi) => {
+      ROW_X[zi]!.forEach((x, i) => {
         const y = gy(x, z)
         const rot = new Matrix4().makeRotationY(rand(r, -0.06, 0.06) + (i % 2 ? Math.PI / 2 : 0))
         concreteBag.add('carport', easedBox(0.975, 0.375, 0.475, { lod: 'far', r: 0.02, seed: 20 + i, wear: 0.7 }) as BufferGeometry, [1, 1, 1], new Matrix4().makeTranslation(x, y - 0.12, z).multiply(rot))
@@ -509,7 +512,7 @@ export function buildYard (kit: HouseKit): Built {
       parts.push(slab)
       POST_Z.forEach((z, zi) => {
         const by = zi === 0 ? BEAM_Y.lo : BEAM_Y.hi
-        for (const x of POST_X) { parts.push(new BoxGeometry(0.12, by - G, 0.12).toNonIndexed().translate(x, (by + G) / 2, z)) }
+        for (const x of ROW_X[zi]!) { parts.push(new BoxGeometry(0.12, by - G, 0.12).toNonIndexed().translate(x, (by + G) / 2, z)) }
         parts.push(new BoxGeometry(ROOF.x1 - ROOF.x0, 0.12, 0.12).toNonIndexed().translate((ROOF.x0 + ROOF.x1) / 2, by, z))
       })
       let n = 0
@@ -557,18 +560,18 @@ export function buildYard (kit: HouseKit): Built {
         const z = lerp(lo, hi, j / NZ)
         const x = i === 0 ? D.foot - 0.25 : xAt(t, z)
         const di = driveInAt(x, z)
-        row.push(new Vector3(x, (di ? di.y : G) + 0.045, z))
+        row.push(new Vector3(x, Math.max(di ? di.y : G, heightAt(x, z)) + 0.1, z))
       }
       top.push(row)
     }
     // Rows run up the slope and across it: turned to face the sky.
     const slab = backOf(sheet(top))
-    concreteBag.add('driveIn', slab, [1, 1, 1])
+    driveBag.add('driveIn', slab, [1, 1, 1])
     // Its edges: a face down into the ground along both sides and the foot.
     const skirt = (line: Vector3[]) => {
       const rows = [line, line.map(p => new Vector3(p.x, p.y - 0.3, p.z))]
       const face = sheet(rows)
-      concreteBag.add('driveIn', face, [1, 1, 1]); concreteBag.add('driveIn', backOf(face), [1, 1, 1])
+      driveBag.add('driveIn', face, [1, 1, 1]); driveBag.add('driveIn', backOf(face), [1, 1, 1])
     }
     skirt(top.map(row => row[0] as Vector3).reverse())
     skirt(top.map(row => row[row.length - 1] as Vector3))
@@ -1025,7 +1028,12 @@ export function buildYard (kit: HouseKit): Built {
   const tarpMat = keep(outside(new MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0, side: DoubleSide }), { snow: 1, wet: 0.6 }))
   add(steelBag.build(), steel, 'carport')
   add(paintBag.build(), painted, 'carport')
-  add(concreteBag.build(), concrete, 'driveIn')
+  add(concreteBag.build(), concrete, 'carport')
+  // The drive-in lies out beyond the plot, where the road is: drawn with the approach (kado.ts `intoApproach`).
+  // Its own pour: older, darker with the dirt the wheels bring up from the yard.
+  const driveMat = outside(shelfSurface('concrete', { seed: 47, age: 1, mapping: 'box' }))
+  driveMat.color.setRGB(0.72, 0.7, 0.66)
+  intoApproach(add(driveBag.build(), driveMat, 'driveIn'))
   add(soilBag.build(), soilMat, 'hatake')
   add(tarpBag.build(), tarpMat, 'bluesheet')
   const winterGeo = keep(cropsWinter.build()); const summerGeo = keep(cropsSummer.build())

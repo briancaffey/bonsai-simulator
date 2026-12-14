@@ -57,7 +57,7 @@ const OLD = {
 const VERANDAS = [{ id: 'south veranda', x0: -6.9, x1: -5, z0: -7, z1: 6.9 }, { id: 'west veranda', x0: -5, x1: 12.5, z0: 5, z1: 6.9 }]
 const boxesOf = (id) => {
   if (OLD[id]) { return OLD[id] }
-  if (OUTDOOR_BOXES[id]) { return [OUTDOOR_BOXES[id]] }
+  if (OUTDOOR_BOXES[id]) { return id === 'north' ? [OUTDOOR_BOXES.north, { x0: PLOT_UNCHANGED.x1 + 0.3, x1: 1e3, z0: -1e3, z1: 1e3 }] : [OUTDOOR_BOXES[id]] } // the approach beyond the plot, as plan.ts ZONES
   const p = PLACES.find(q => q.id === id)
   return p ? p.boxes : []
 }

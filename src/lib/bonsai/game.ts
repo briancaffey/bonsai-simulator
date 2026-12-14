@@ -208,9 +208,22 @@ const BOOK: Vector3 = (roomParts as unknown as { BOOK?: Vector3 }).BOOK ?? new V
 const EYE = 3.6
 /** Eye height of someone kneeling in seiza at the table: level with the trees on it. */
 const KNEEL = 1.95
-/** Walking pace, in units a second, standing and on the knees. */
-const PACE = 2.6
+/** Walking pace, in units a second: indoors (about 1.3 m/s), out of doors (about 1.45 m/s), and on the knees. */
+const PACE = 3.25
+const PACE_OUT = 3.65
 const KNEEL_PACE = 1.1
+/** Seconds the pace takes to come up from a standstill, and to die away again. */
+const EASE_IN = 0.15
+const EASE_OUT = 0.12
+/** Turning the head from the keys, in radians a second: round (90 degrees), and up and down (60). */
+const TURN_RATE = Math.PI / 2
+const NOD_RATE = Math.PI / 3
+/** Seconds the turning takes to come up to its rate, and to stop: a tap nudges, a hold sweeps. */
+const TURN_IN = 0.12
+const TURN_OUT = 0.1
+/** How far the head tips down and up, the same from the keys as from a drag. */
+const PITCH_MIN = -1.2
+const PITCH_MAX = 1.1
 /** Distance covered by one step, standing and on the knees. */
 const STRIDE = 1.3
 const KNEEL_STRIDE = 0.55
@@ -318,6 +331,10 @@ export class BonsaiGame {
   private bending: { spec: Specimen, node: TNode, grab: Vector3, plane: Plane, total: number, drawn: number } | null = null
   /** On foot: where the walker stands, where they look, and which way they are moving. */
   private feet = { x: 0.2, z: 2.9, yaw: 0, pitch: -0.12, fwd: 0, side: 0, y: FLOOR, eye: EYE, vx: 0, vz: 0 }
+  /** Which way the feet were last turned to get round something: -1, 0 or 1. */
+  private steer = 0
+  /** The head turned from the keys: which way (-1, 0 or 1, left and up positive), and how fast now, in radians a second. */
+  private head = { yaw: 0, pitch: 0, vy: 0, vp: 0 }
   /** The hand is empty: the tool in use lies in the roll and nothing can be cut. */
   private empty = false
   private looking: { x: number, y: number } | null = null
@@ -2391,7 +2408,7 @@ export class BonsaiGame {
     }
     if (this.looking) {
       this.feet.yaw -= (ev.clientX - this.looking.x) * 0.0042
-      this.feet.pitch = clamp(this.feet.pitch - (ev.clientY - this.looking.y) * 0.0036, -1.2, 1.1)
+      this.feet.pitch = clamp(this.feet.pitch - (ev.clientY - this.looking.y) * 0.0036, PITCH_MIN, PITCH_MAX)
       this.looking = { x: ev.clientX, y: ev.clientY }
       return
     }
@@ -2655,6 +2672,7 @@ export class BonsaiGame {
       const d = this.camera.getWorldDirection(new Vector3())
       f.yaw = Math.atan2(-d.x, -d.z); f.pitch = clamp(Math.asin(clamp(d.y, -1, 1)), -0.6, 0.4)
       f.fwd = f.side = 0; f.vx = f.vz = 0
+      this.head = { yaw: 0, pitch: 0, vy: 0, vp: 0 }
       // Up from the table one starts on the knees, at the height the table was being looked at from,
       // and the eye eases from where the camera was.
       f.y = floorAt(f.x, f.z)?.y ?? FLOOR
@@ -2682,6 +2700,26 @@ export class BonsaiGame {
 
   /** Which way the walker is being told to go: -1, 0 or 1 on each axis. */
   setMove (fwd: number, side: number) { this.feet.fwd = fwd; this.feet.side = side }
+
+  /** Which way the walker is being told to look: -1, 0 or 1, to the left and up. */
+  setLook (yaw: number, pitch: number) { this.head.yaw = yaw; this.head.pitch = pitch }
+
+  /** Turn the head at an even rate while a key is held, easing to it and away from it. */
+  private turnHead (dt: number) {
+    const h = this.head; const f = this.feet
+    const ease = (v: number, want: number, full: number) => {
+      const most = full / (want ? TURN_IN : TURN_OUT) * dt
+      const goal = want * full
+      return Math.abs(goal - v) <= most ? goal : v + Math.sign(goal - v) * most
+    }
+    h.vy = ease(h.vy, h.yaw, TURN_RATE)
+    h.vp = ease(h.vp, h.pitch, NOD_RATE)
+    f.yaw += h.vy * dt
+    const pitch = clamp(f.pitch + h.vp * dt, PITCH_MIN, PITCH_MAX)
+    // At the end of its travel the head stops there, rather than easing back from beyond it.
+    if (pitch !== f.pitch + h.vp * dt) { h.vp = 0 }
+    f.pitch = pitch
+  }
 
   /** Whether a person standing on a floor at height `from` can stand at a point: the plan of the house says. */
   private clear (x: number, z: number, from: number): boolean {
@@ -3002,27 +3040,71 @@ export class BonsaiGame {
     if (kind === 'gate') { this.audio.gate(opening) } else if (kind === 'shoji' || kind === 'fusuma') { this.audio.screen(kind, opening) } else { this.audio.door(kind, opening) }
   }
 
+  /**
+   * As much of a step (dx, dz) as the feet can take. Blocked, they go along a
+   * wall by the part of the step that runs with it, or are turned off the
+   * step a little at a time (up to 80 degrees, with the step shortened to
+   * what is left of it in the way wanted) until they are clear: so the round
+   * end of a jamb, a post or a stone steers the walker past it rather than
+   * stopping him dead. Each place tried is checked whole, so nothing is ever
+   * passed through, a shut screen included.
+   */
+  private slide (dx: number, dz: number, from: number): [number, number] {
+    const f = this.feet
+    if (this.clear(f.x + dx, f.z + dz, from)) { return [dx, dz] }
+    const len2 = dx * dx + dz * dz
+    // Each way to try with how much of the step it keeps; along the axes first, as most walls run.
+    const ways: Array<{ x: number, z: number, gain: number, side: number }> = [
+      { x: dx, z: 0, gain: dx * dx / len2, side: 0 },
+      { x: 0, z: dz, gain: dz * dz / len2, side: 0 }
+    ]
+    for (let deg = 8; deg <= 80; deg += 8) {
+      const a = deg * Math.PI / 180; const c = Math.cos(a); const s = Math.sin(a)
+      for (const side of [-1, 1]) {
+        ways.push({ x: (dx * c - dz * s * side) * c, z: (dz * c + dx * s * side) * c, gain: c * c, side })
+      }
+    }
+    // The way turned to last is kept to when it does about as well, so the eye does not dither at a post.
+    const score = (w: { gain: number, side: number }) => w.gain + (w.side !== 0 && w.side === this.steer ? 0.03 : 0)
+    ways.sort((a, b) => score(b) - score(a))
+    for (const w of ways) {
+      if (w.gain < 0.02) { break }
+      if (this.clear(f.x + w.x, f.z + w.z, from)) {
+        if (w.side) { this.steer = w.side }
+        return [w.x, w.z]
+      }
+    }
+    return [0, 0]
+  }
+
   private stepWalk (dt: number) {
     const f = this.feet
     const kneel = this.state.kneel
-    // The pace wanted, which the feet reach, and leave, over a moment rather than at once.
+    this.turnHead(dt)
+    const under = floorAt(f.x, f.z)
+    // A little quicker out of doors than in the rooms, on the verandas and over the earth floors.
+    const zone = zoneAt(f.x, f.z, this.house.here)
+    const out = (zone === 'north' || zone === 'south' || zone === 'west') && under?.surface !== 'boards'
+    const full = kneel ? KNEEL_PACE : out ? PACE_OUT : PACE
+    // The pace wanted, which the feet reach and leave at an even rate, over a moment rather than at once.
+    // The direction is one of length one, so going diagonally is no quicker than going straight.
     let wx = 0; let wz = 0
     if (f.fwd || f.side) {
-      const sp = (kneel ? KNEEL_PACE : PACE) * (this.carry ? CARRY_PACE : 1) / Math.hypot(f.fwd, f.side)
+      const sp = full * (this.carry ? CARRY_PACE : 1) / Math.hypot(f.fwd, f.side)
       wx = (-Math.sin(f.yaw) * f.fwd + Math.cos(f.yaw) * f.side) * sp
       wz = (-Math.cos(f.yaw) * f.fwd - Math.sin(f.yaw) * f.side) * sp
     }
-    const k = 1 - Math.exp(-dt * (wx || wz ? 7 : 9))
-    f.vx += (wx - f.vx) * k; f.vz += (wz - f.vz) * k
-    if (Math.abs(f.vx) < 1e-3 && !wx) { f.vx = 0 }
-    if (Math.abs(f.vz) < 1e-3 && !wz) { f.vz = 0 }
-    const under = floorAt(f.x, f.z)
+    const gx = wx - f.vx; const gz = wz - f.vz
+    const gap = Math.hypot(gx, gz)
+    const most = full / (wx || wz ? EASE_IN : EASE_OUT) * dt
+    if (gap <= most) { f.vx = wx; f.vz = wz } else { f.vx += gx / gap * most; f.vz += gz / gap * most }
     const from = under?.y ?? f.y
     if (f.vx || f.vz) {
       const dx = f.vx * dt; const dz = f.vz * dt
-      // Slide along whatever is in the way.
-      if (this.clear(f.x + dx, f.z, from)) { f.x += dx } else { f.vx = 0 }
-      if (this.clear(f.x, f.z + dz, from)) { f.z += dz } else { f.vz = 0 }
+      // Slide along whatever is in the way, or round it; what the way does not allow is not walked.
+      const [mx, mz] = this.slide(dx, dz, from)
+      f.x += mx; f.z += mz
+      if (mx !== dx || mz !== dz) { f.vx = mx / dt; f.vz = mz / dt }
       // A footstep each stride, of whatever is underfoot.
       const pace = Math.hypot(f.vx, f.vz)
       this.stepGone += pace * dt
@@ -3030,7 +3112,7 @@ export class BonsaiGame {
       if (this.stepGone >= stride) {
         this.stepGone -= stride
         const at = floorAt(f.x, f.z)
-        if (at && at.surface !== 'water') { this.audio.footstep(at.surface, kneel, pace / (kneel ? KNEEL_PACE : PACE)) }
+        if (at && at.surface !== 'water') { this.audio.footstep(at.surface, kneel, Math.min(1, pace / full)) }
       }
     } else {
       // Standing still, the next step starts afresh.

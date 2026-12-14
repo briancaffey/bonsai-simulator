@@ -71,6 +71,8 @@ export const FLOORS: Floor[] = [
   rect(g.wallX - 2, g.stepX, g.z0 - 1, g.z1 + 1, g.y, 'gravel'),
   rect(g.stepX - 0.01, -5, g.z0 - 1, -7, g.y, 'gravel'),
   rect(g.stepX - 0.01, -5, ENGAWA.z1, g.z1 + 1, g.y, 'gravel'),
+  // Under the wicket gate, between that gravel and the west garden's moss: without it the gate could not be walked through.
+  rect(-5.01, -4.89, GATE.span[0], GATE.span[1], g.y, 'gravel'),
   ...GARDEN_FLOORS.map(f => ({ x0: f.x, x1: f.x, z0: f.z, z1: f.z, r: f.r, y: g.y, surface: f.surface, rank: 2 })),
   // The west veranda's foot, and the west garden: moss, stones, the pond and its bridge.
   ...ENGAWA_FLOORS,

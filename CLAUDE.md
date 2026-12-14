@@ -17,19 +17,24 @@ briancaffey.github.io.
 
 ## Rules
 
-- Everything is generated from code. No model, image or audio assets, and no
-  new dependencies without a reason.
+- Everything is generated from code: no image or audio assets, and no new
+  dependencies without a reason. A model file is allowed only under rule 4 of
+  `PHILOSOPHY.md` (licence recorded in `docs/ASSETS.md`).
+- It has to look real (rule 12). Study the real thing before building it.
 - `src/lib/bonsai/` must not import Vue: Three.js loads on demand through
   `game.ts`, and the scene graph must never be wrapped in Vue proxies.
 - Interface text exists in three languages (`i18n.ts`, `things.ts`). A new
   string is added to all three.
 - `store.ts` owns the saved format; bump its version if the saved shape changes.
-- It must hold 60 fps on a laptop GPU. Share geometry and materials, instance
+- It must hold 60 fps on a laptop GPU, and that is measured, not assumed
+  (`docs/PLAN.md`, the measure). Share geometry and materials, instance
   repeats, dispose what you create.
 - Conventional Commits. Do not rewrite history.
 - Do not put private network details (addresses, hostnames) in commits or code.
 
 ## How we work
 
-Read `PHILOSOPHY.md` before changing anything, and `docs/PLAN.md` for what is
-growing now.
+Read `PHILOSOPHY.md` before changing anything, `docs/BRIEF.md` for what Brian
+asked for, and `docs/PLAN.md` for what is growing now and how the work is
+divided among sub-agents. Heavy work (rendering, generating, filming, the
+scene tests) runs on the desktop, not the laptop.

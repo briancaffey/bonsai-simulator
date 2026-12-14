@@ -28,8 +28,12 @@ not say it is beautiful.
 ## 4. From seed
 
 Everything on screen and everything heard is generated from code when the page
-loads. No model files, no image textures, no audio files. What we do not
-understand well enough to write down, we study until we can.
+loads. What we do not understand well enough to write down, we study until we
+can. One exception, and only where code cannot reach the standard asked for
+(the car is the case in mind): a model made by someone else may be used if its
+licence allows it, its source and licence are recorded in `docs/ASSETS.md`, it
+is brought within the frame budget, and it is placed with as much care as if
+we had made it. Textures and sound stay generated.
 
 ## 5. One branch at a time
 
@@ -79,6 +83,21 @@ on a pole, smoke from the kitchen, a path worn across the moss. The trees
 themselves are the clearest trace: every bend in them is decades of someone's
 attention. Bonsai is what it looks like when people live with nature instead
 of beside it, and the whole property says so without showing a face.
+
+Films are the one place a person may appear: a picture generated from a frame
+of the simulator may show the grower at his trees or someone with the paper
+and tea, people of the 1980s, drawn with respect and kept small. The simulator
+itself still draws no one.
+
+## 12. True to life (写実, *shajitsu*)
+
+It has to look real. A thing is studied before it is built: what it is made
+of, how it is joined, how light falls on it, how it wears. Nature does not
+repeat itself, so nothing here does: no two boards, stones, tiles or leaves
+alike, no knife edge on anything a hand has touched, dirt where the rain runs
+and moss where it stays. Stylised is not the aim and never the excuse. And it
+must stay light on its feet: realism that drops frames is not finished, so
+every piece is measured before and after (`docs/PLAN.md`, the measure).
 
 ## How the work is done
 

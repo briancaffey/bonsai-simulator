@@ -1,66 +1,247 @@
 # The plan
 
-Read `PHILOSOPHY.md` first. This file is the current shape of the tree: what
-is growing, what comes next, and what has been decided. It is pruned as work
-lands; finished pieces are deleted from here, not ticked.
+Read `PHILOSOPHY.md` first, then `docs/BRIEF.md`, which is Brian's direction
+of 14 December 2026 and the reason for everything below. This file is the
+current shape of the tree: what is growing, in what order, and how the work
+is divided. It is pruned as work lands; finished pieces are deleted from
+here, not ticked.
 
 Scale of the world: a unit is about 40 cm, 2.5 units to a metre. The floor is
-at y = -0.8 and the table top at y = 0.
+at y = -0.8 and the table top at y = 0. -x is south, +x north, +z west.
 
 ## What has landed
 
-The tools' feel, bark and joints, the whole house (bonsai room, living room,
-kitchen, entrance, two verandas), the three gardens, the valley and its
-forest, the view from above, carrying trees between spots, the sun by hour
-and season, weather, snow on trees, the sounds of the place. Their design is
-in `docs/PROPERTY.md` and in the code; they are not listed here any more.
+The tools' feel, bark and joints; a house of four rooms and two verandas;
+three gardens with a pond and koi; garden trees grown like the bonsai; the
+valley and forest; the view from above; carrying trees; sun by hour and
+season, weather, snow; the sounds of the place; a film camera with a
+stepped clock, an offline sound render and an ffmpeg cut; two finished
+films (One Branch at a Time; Sumi: Ink), one cut and unreviewed (Snow on
+the Pine), two with shots written and renders interrupted (Ma; One Year).
+Design is in `docs/PROPERTY.md`, `docs/FILM.md` and the code.
+
+## The aim now
+
+**It has to look real.** Not more things: the same things, and a few new
+ones, made as a careful eye would expect to find them. Every object, every
+group, every section, redone where it falls short, put together, looked at,
+and gone round again.
+
+## Where the work happens
+
+On A2, the desktop with the graphics card, in a Claude Code session opened
+to Remote Control and named "Bonsai Simulator". The laptop is not used for
+rendering, generating, filming or the scene tests. Machine notes that are
+true of A2 are kept in `docs/A2.md` by that session (never an address or a
+hostname).
+
+## How the work is divided
+
+One session designs, briefs, reviews and merges. Sub-agents on Opus 5.5 do
+the building, each in its own worktree on its own branch, each with one
+piece of work and its own port.
+
+**A round** is:
+
+1. **Look.** Stand in the place, from four or more viewpoints (inside, from
+   the garden, from the gate, from the air; noon, dusk, rain, snow). Save
+   the pictures. Write down what is false, plainly.
+2. **Brief.** One brief per piece: what it is in life (study it first:
+   what the real thing is made of, how it is joined, how it weathers), what
+   is false now, what done looks like, which files are its own, the budget
+   it must stay inside.
+3. **Build**, in parallel where files do not overlap (see the table).
+4. **Merge** one at a time, each followed by lint, typecheck, build, the
+   scene tests, the measure (below), and a look in the browser.
+5. **Judge** against the pictures from step 1 and the photographs from the
+   study film. What still falls short goes into the next round's briefs.
+   A piece that came out wrong is cut off, not patched.
+
+Pieces are sized so a round takes a few hours, and rounds repeat until a
+stranger would take a screenshot for a photograph of a model at least, and
+of a place at best.
+
+**Who owns which files**, so agents in one round never collide:
+
+| Piece | Owns |
+| --- | --- |
+| Measure | a new `perf.ts`, the debug counter, `scripts/measure.mjs` |
+| Light and materials | renderer set-up, tone mapping, shadows, sky light, shared material helpers, the post pass |
+| Wood and plaster | `houseShell.ts`, posts, beams, boards, mats, screens: their textures and joints |
+| House plan | `plan.ts`, `house.ts`, `doors.ts` and one new file per new room |
+| Roof | the roofs and their tiles, ridges, eaves, gutters |
+| Pond | `pond.ts`, `koi.ts`, the water material |
+| Snow and rain | `precip.ts`, `treeSnow.ts` |
+| Garden plants | moss, shrubs, ferns, iris, bamboo, ground |
+| Garden trees | `gardenTrees.ts` |
+| Far land | `landform.ts`, `land.ts`, `forest.ts` |
+| Road | new `road.ts` and what stands along it |
+| Car | new `car.ts` (and `drive.ts` with the truck) |
+| Truck | new `truck.ts` |
+| Things | the small objects, one family at a time: kitchen, entrance, living room, benches, bicycle, newspaper |
+| Looking | the "what is this?" card and its viewer; `things.ts` text |
+| Walking | movement, keys |
+
+Shared files (`game.ts`, `things.ts`, `i18n.ts`, the e2e spec) are touched
+by many: an agent adds its own block and nothing else, and the merger
+resolves by keeping both.
+
+## The measure
+
+Nothing is "fast enough" without a number.
+
+- A debug frame counter, off by default, switched on with `?fps` or a key:
+  frames a second, frame time, draw calls, triangles, textures, geometries.
+- `scripts/measure.mjs`: opens the built site in Chrome with the graphics
+  card, stands at a fixed list of viewpoints (table; living room through
+  open doors; veranda over the pond; gate; yard with the vehicles; aerial;
+  snow close-up), holds each for some seconds and writes frame time (median
+  and worst 1 %), calls and triangles to a table. Run before and after
+  every merge; the table goes in the merge message.
+- Budget for every viewpoint: 60 frames a second on a laptop's integrated
+  graphics, which on A2's card means a frame time far under that; so the
+  budget is kept in counts as well: at most 1.5 million triangles and 350
+  draw calls in view, texture memory stated. A piece that breaks the budget
+  is not merged until it fits: levels of detail, instancing, baked light,
+  culling by room.
+- A2 is far faster than the laptop. Do not judge speed by feel there.
+  From time to time Brian opens the site on the laptop with the counter on.
 
 ## Branches
 
-### 1. Trees: the full-sized ones
+In rough order. The first three make everything after them look better,
+so they go first.
 
-- Garden trees worth looking at from two metres: the maple over the pond,
-  the cloud-pruned pine on its mound, the old plum by the wicket gate, the
-  persimmon by the kitchen door.
-- A forest whose crowns read as trees from the house and from the air; soft
-  ground shade; a default view from above that shows the house.
+### 1. Measure
 
-### 2. Lens: pictures and film
+As above. First, so every later piece has a before and after.
 
-- Camera moves that are smooth and repeatable, for filming scenes.
-- Stills and clips from the simulator as the source for generated images
-  and video in other styles (ink, anime, realistic).
-- Short films about the philosophy: shot in the simulator across seasons,
-  weather and places, cut with care, narrated in Japanese with English and
-  Japanese subtitles, with generated music. Several, then more ideas.
-- The generating services are Brian's own and are reached through settings
-  kept outside the repository; no address or token is ever committed.
+### 2. Light and materials
 
-### 3. Trimming
+Most of "not real" is light. Study and then set: physically based
+materials with roughness and normal detail generated in code; a sky that
+lights the scene (an environment map rendered from our own sky, so wood
+and water reflect it); soft contact shadows where things meet (ambient
+occlusion, baked or in the post pass); shadows without banding or peter-
+panning; tone mapping and exposure by hour; fog with depth. Light through
+paper screens that glows. One shared library of surfaces (old cedar, new
+cypress, plaster, tile, stone, moss, steel, chrome, glass, rubber, paper,
+cloth) so every later piece draws from the same shelf.
 
-Things seen and not yet cut back. One at a time, judged in the browser.
+### 3. Nature's variation
 
-- Nobody has listened to any generated sound (footsteps, doors, pot, pond,
-  birds, rain, fire, clock). Levels and character are unchecked.
-- Frame rate on a quiet laptop has not been measured. Looking back through
-  several open doors can cost 2 to 3 million triangles.
-- Snow close up reads as stacked pillows; rain is faint from the table;
-  overcast barely darkens the room; the pond is black at dusk.
-- Pond garden: moss and azaleas too saturated; ferns, sedge and iris crude;
-  reflections blobby.
-- Wood: the maple's fork crease, the elm's sleeve seam, stretched root
-  flare, polygonal cut caps. A carried tree clips walls.
-- The tour's text is older than the house. Small cues for what a click or
-  drag will do, one at a time.
-- Mobile and tablet have been tested less than the desktop.
+A shared helper set for irregularity: no two boards, stones, tiles or
+leaves the same; edges worn, corners softened (no knife edges on anything
+a hand has touched); dirt where water runs and moss where it stays; lines
+that sag a little. Used by every piece after it.
 
-### 4. Teaching
+### 4. The house, made true
 
-- The ideas behind the house, the garden and the trees, added where a visitor
-  reaches for them (rule 10), as each place is built.
+Find and fix everything that does not meet: posts under beams, walls to
+roofs, sills to floors, the gate roof, the gap above the entrance hall.
+Then joinery where it shows, tiles with thickness and ridge ends, eaves
+with rafters, gutters and a rain chain, shutters in their box.
 
-## Order
+### 5. The house, larger
 
-1. Trees.
-2. Lens: camera moves, then the first films.
-3. Trimming, between and after, by what Brian sees.
+As `docs/HOUSE.md`: entrance hall, second formal room, north corridor,
+altar room, store, bath and washroom, workroom, the veranda carried round,
+the roof an L with a lean-to. One room per agent, the plan first.
+
+### 6. Water and koi
+
+Water with depth: clear at the edge and dark in the middle, reflecting the
+sky and the maple, refracting the stones under it, with slow wind ripple.
+Rings from a rising fish and from rain that spread, cross and fade. Koi
+that glide, turn slowly, idle under the bridge, and come up only now and
+then.
+
+### 7. Snow
+
+Study first (how snow falls, drifts and rests; how films and games draw
+it). Then: flakes with size, tumble, drift and depth instead of circles;
+on a tree in close-up, flakes that land on needles and twigs and build
+from where they land, bridging between needles, sagging, and sliding off
+when heavy. The general snow on roofs and ground stays and is refined.
+
+### 8. Trees and plants
+
+Garden trees to the bonsai's standard at arm's length: bark, branch
+collars, twigs, leaves with thickness and light through them. The far
+forest as trees, not cones: trunks at the edge, layered crowns, colour
+that varies. Moss, ferns, iris, azalea and bamboo redone from life.
+
+### 9. Tighter land, the road, the yard
+
+Bring the hills and forest in close. A paved road of the 1980s past the
+gate, ending at both sides: edge line, mirror at the bend, gutter, a
+utility pole and wires to the house, a guard rail, a bus-stop sign or a
+roadside shrine. An east yard: carport, work yard, benches, tap and basin,
+vegetable rows, the storehouse. A path all the way round the house.
+
+### 10. The car and the truck
+
+The car is the standard-bearer: a real model, studied from photographs
+and drawings, with panel gaps, trim, lamps with lenses, glass, an
+interior seen through it, tyres with tread, a correct plate (white with
+green characters, an office name, a class number, a kana and four digits;
+the truck's is yellow with black). The white kei truck with drop sides, a
+bed with ropes and crates of trees. If code cannot reach the standard,
+rule 4 allows a model under a free licence, recorded. Both in budget, with
+levels of detail.
+
+Driving: get in at the door, drive along the road and the yard, get out.
+Simple and pleasant: steering, speed, a little body roll, engine and tyre
+sound, lamps at dusk. The road ends in a turning place, not a wall. Trees
+can be set on the truck's bed and ride there.
+
+### 11. Bonsai everywhere they belong
+
+Every bench filled; trees on the veranda edge, by the entrance, on the
+alcove, on the workroom bench, on stands in the yard, a row of young stock
+in training pots. Each a real tree from the generator, cheap at a
+distance (levels of detail), full when approached.
+
+### 12. Things
+
+Every small object redone, a family per agent: kitchen, entrance, living
+room, garden tools, benches, the bicycle. The newspaper as a Japanese
+newspaper: a vertical masthead at the right, a headline in heavy type,
+columns of vertical text divided by rules, a photograph, a weather box,
+the date in the era's calendar.
+
+### 13. Looking
+
+"What is this?" on everything, everywhere. The card shows the thing above
+its text in a small view of its own that turns, pans and zooms (one small
+renderer shared by all cards, drawing a clone or the object's own mesh
+under neutral light; released when the card closes).
+
+### 14. Walking
+
+A somewhat quicker pace, easing in and out, no catching on door frames.
+I, J, K, L look up, left, down, right at an even rate beside W, A, S, D.
+Navigation changes go one at a time (Brian's standing wish).
+
+### 15. Films
+
+`docs/STYLE-FILMS.md`: photograph study first, then anime and pixel once
+the road, car and larger house are in. Then finish Ma and One Year, and
+review Snow on the Pine (it will want re-shooting once the new snow lands).
+
+### 16. Teaching, and the tour
+
+Words for each new place and thing, in three languages, as they are
+built. The tour rewritten for the house as it now is.
+
+## Known faults carried over
+
+Nobody but Brian can hear: no generated sound, voice or music has been
+judged by ear. Mobile and tablet tests have not been run on main for some
+time. In Sumi the first word 絵師 may be spoken wrongly. The red pine lies
+across the roof from the air; the plum's shoots end in spikes; a carried
+tree clips walls; the kitchen has no kettle sound.
+
+## Later
+
+`docs/CUTOVER.md`: the blog article shows this site. Written; not started.

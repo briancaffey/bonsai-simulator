@@ -183,14 +183,33 @@ new places. 19 tests pass. Measure with the wing: table 330 calls,
 aerial 313, tsuginoma 118 / 484k, court 95 / 549k, yard 75 / 647k,
 toritsugi 65 / 57k; everything inside the budget. Left from these two
 steps, for whoever is nearest:
-- a dotted dark speckle on the wing's plaster (dithered shadow);
-- tiles at the valleys step in a sawtooth, not cut on the line;
-- the wing's walls have no inner faces and `GLOW_BOX` is unchanged;
 - the Crown's place cannot be reached on foot until step 13 moves
-  `YARD.z0` and grades the drive-in; `drive.ts` already treats the
-  drive-in's mouth as yard;
+  `YARD.z0` and grades the drive-in;
 - five small doors are only 0.8 to 1.1 units clear and read narrow;
-- from the court the veranda is drawn through shuttered glass.
+- a closed glazed door passes no sight (`doors.ts` `portal()`), so
+  from the guests' hall the old house's wall beyond `higashiS` is not
+  drawn and rain falls against black: step 11 settles it.
+The speckle (the light model's inside boxes lay on the walls' faces),
+the valley tiles, the walls' inner faces and `GLOW_BOX` are fixed.
+
+**Landed: steps 4, 5, 6 and 8**, the guests' hall, the second formal
+room, the altar room, and the washroom, bath and toilet. 20 tests pass
+(run with `PORT` set: the default port is reused if another server is
+on it). Measure: table 330 calls and unchanged; toritsugi 109, tsuginoma
+121, butsuma 86; aerial 315. Texture memory rose from 250 to 277 MB at
+every viewpoint, because each room makes its textures at start-up (the
+second formal room alone 15 MB): later rooms keep under 4 MB each, and
+the sweep makes room textures on first sight. Left from these rooms:
+- the hour and season reach rooms four ways: `userData.live` called by
+  `house.ts` is the one to keep; the altar room reads the kitchen
+  lamp's state and the hall is told by the entrance;
+- the living room's small butsudan (`chanomaLife.ts`) should go now
+  that the house has its altar room, and the kettle's steam there has
+  never shown (`Float32BufferAttribute` copies its array);
+- night in the wing is an even amber wash;
+- the altar's gold reads as flat tiles close up and its Buddha is
+  simple shapes; the transom's carving is stacked sheets and cannot be
+  seen from the altar room's side; bath tile is too even.
 What follows is the record of what steps 2 and 3 were asked to do.
 
 **Step 2. The outside** (the roof piece).

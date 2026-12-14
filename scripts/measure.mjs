@@ -50,6 +50,7 @@ export const VIEWPOINTS = [
   { name: 'tsuginoma', world: { day: 20, hour: 10, weather: 'fair', doors: { ranmaA: 1, ranmaB: 1, tsuginomaEn: 1 } }, eye: { stand: [9.5, -11.5, 0, -0.1, true] } },
   { name: 'court', world: { day: 20, hour: 10, weather: 'fair' }, eye: { stand: [-2.5, -25, PI + 0.25, -0.05, false] } },
   { name: 'yard', world: { day: 20, hour: 10, weather: 'fair' }, eye: { stand: [21.5, -49, 2.29, -0.05, false] } },
+  { name: 'butsuma', world: { day: 20, hour: 10, weather: 'fair', doors: { ranmaA: 1, ranmaB: 1 } }, eye: { stand: [6.3, -26.6, -1.98, -0.05, false] } },
   { name: 'aerial', world: { day: 12, hour: 9.5, weather: 'fair' }, eye: { aloft: [-0.853, 1.12, 140] } },
   { name: 'snow-close', world: { day: 100, hour: 14.5, weather: 'snow', snow: 0.6, trees: { 'bench:0': 'pine' }, treeSnow: 0.8 }, eye: { stand: [-8.45, 5.6, PI, 0.3, true] } },
   { name: 'rain-dusk', world: { day: 40, hour: 19.1, weather: 'rain', wet: 1 }, eye: { stand: [3.5, 6.3, PI + 0.05, -0.2] } },

@@ -563,5 +563,6 @@ export const MEASURE_VIEWS = [
   { name: 'toritsugi', stand: [16.2, -6.5, Math.PI / 2, -0.05, false], doors: { toritsugiRoka: 1 }, what: 'on the landing, looking south into the hall' },
   { name: 'tsuginoma', stand: [9.5, -11.5, 0, -0.1, true], doors: { ranmaA: 1, ranmaB: 1, tsuginomaEn: 1 }, what: 'kneeling in the tsugi-no-ma, through the transom doors to the butsuma, the engawa open' },
   { name: 'court', stand: [-2.5, -25, Math.PI + 0.25, -0.05, false], doors: {}, what: 'from the court\'s far end, back along the engawa toward the old house' },
-  { name: 'yard', stand: [21.5, -49, 2.29, -0.05, false], doors: {}, what: 'by the carport, across the yard to the wing\'s east end' }
+  { name: 'yard', stand: [21.5, -49, 2.29, -0.05, false], doors: {}, what: 'by the carport, across the yard to the wing\'s east end' },
+  { name: 'butsuma', stand: [6.3, -26.6, -1.98, -0.05, false], doors: { ranmaA: 1, ranmaB: 1 }, what: 'in the altar room\'s far corner, across the mats to the butsudan, the transom doors open' }
 ] as const

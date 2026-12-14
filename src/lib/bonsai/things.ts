@@ -124,7 +124,7 @@ const en: Record<string, Thing> = {
   // The entrance, the kitchen, the approach and the living room's things (Hearth).
   genkan: { name: 'Entrance', native: '玄関', text: 'The way into the house: an earth floor at the level of the ground, and a step up. Shoes are left on the earth, so the dirt of the road stays there; everything above the step is inside.' },
   agarikamachi: { name: 'Entrance step', native: '上がり框', text: 'The edge board of the raised floor, usually one fine plank, polished by years of feet. You sit on it to take your shoes off, step up in socks, then turn the shoes to face the door for leaving.' },
-  getabako: { name: 'Shoe cupboard', native: '下駄箱', text: 'A cupboard by the door for the family\'s footwear. It is still called a geta box, though it holds whatever shoes are worn now.' },
+  getabako: { name: 'Shoe cupboard', native: '下駄箱', text: 'A cupboard by the door for the family\'s footwear, shoes put in heel outward. It is still called a geta box, though it holds whatever shoes are worn now, and on its top go the keys, a flower and a souvenir.' },
   bangasa: { name: 'Oiled-paper umbrellas', native: '番傘', text: 'Umbrellas of bamboo ribs and paper made waterproof with persimmon tannin and oil. They are stood head down to drain, by the door.' },
   hyosatsu: { name: 'Name plate', native: '表札', text: 'A board with the family name by the door, so a visitor and the postman know whose house this is. The brush has faded with the weather.' },
   koshido: { name: 'Lattice door', native: '格子戸', text: 'The front door: close-set wooden bars over frosted glass of a pressed pattern, on wheels in a groove in the stone sill. It lets light into the entrance and shows, as a shadow, when someone stands outside.' },
@@ -181,8 +181,8 @@ const en: Record<string, Thing> = {
   senpuki: { name: 'Electric fan', native: '扇風機', text: 'A pale blue fan on a stem, turning its head slowly from side to side. Children speak into it to hear their voices shake.' },
   katoributa: { name: 'Mosquito-coil pig', native: '蚊遣り豚', text: 'A pottery pig that holds a green coil of insect incense; the smoke drifts out of its mouth all through a summer evening.' },
   sutobu: { name: 'Paraffin stove', native: '石油ストーブ', text: 'A round stove of enamel and chrome, the flame glowing orange in its cage, a kettle on top singing. It is lit when the frosts begin.' },
-  denwa: { name: 'Telephone', native: '電話', text: 'The house telephone, cream, on a crocheted mat on the shoe cupboard, with the notepad and pencil beside it. It is answered with the family name.' },
-  surippa: { name: 'Slippers', native: 'スリッパ', text: 'Slippers for guests set in a row on the boards, toes toward the house, so a visitor steps up out of their shoes and straight into them.' },
+  denwa: { name: 'Telephone', native: '電話', text: 'The black dial telephone, heavy enough not to slide when the receiver is lifted. It is answered with the family name, and numbers are taken down on the pad beside it.' },
+  surippa: { name: 'Slippers', native: 'スリッパ', text: 'Slippers set on the boards with their toes toward the house, so whoever steps up out of their shoes steps straight into them. They are left at the edge of the mats, which are walked on barefoot or in socks.' },
   shojo: { name: 'Certificate', native: '賞状', text: 'A certificate of merit in a gilt frame: a prize from school or a prize for the best rice of the year, hung where visitors will see it.' },
   hashitate: { name: 'Chopsticks', native: '箸立て', text: 'A lacquered tube of the family\'s chopsticks, each person\'s own pair, and spare ones for guests.' },
   fukin: { name: 'Dish cloth', native: '布巾', text: 'A cotton cloth with a blue stripe drying over the rail at the front of the sink.' },
@@ -254,7 +254,17 @@ const en: Record<string, Thing> = {
   garasudo: { name: 'Glass door', native: 'ガラス戸', text: 'A sliding door of thin wooden bars holding small panes of glass. Older glass is drawn rather than floated, and the world through it wavers a little as you move.' },
   kido: { name: 'Gate', native: '木戸', text: 'A plain gate of a frame and bamboo, hung on a post, that swings into the court. It keeps out dogs and the wind more than people.' },
   taruki: { name: 'Rafters', native: '垂木', text: 'The rafters that carry the boards and tiles of a lean-to roof. Under a low roof they are left in sight, and the ceiling is the underside of the roof boards themselves.' },
-  yard: { name: 'Yard', native: '裏庭', text: 'The working ground behind the house: where the car stands, washing dries, vegetables grow, and the hedge keeps the wood out.' }
+  yard: { name: 'Yard', native: '裏庭', text: 'The working ground behind the house: where the car stands, washing dries, vegetables grow, and the hedge keeps the wood out.' },
+  byobu: { name: 'Folding screen', native: '屏風', text: 'A two-fold screen of paper on a light lattice, painted in ink with bamboo. Set across the hall it turns the wind from the door and keeps the rooms beyond from being seen at once.' },
+  hengaku: { name: 'Framed calligraphy', native: '扁額', text: 'A board of calligraphy hung high over the head rail, leaning forward so it reads from below. These four characters, harmony, respect, purity and tranquillity, are the tea ceremony\'s and greet a guest at the door.' },
+  hanaire: { name: 'Bamboo vase', native: '竹花入', text: 'A vase cut from one length of bamboo between two nodes, a window cut in its side and the node below it left as the floor. The crack running down from the rim came as it dried and is kept: it is the bamboo\'s.' },
+  tsubaki: { name: 'Camellia', native: '椿', text: 'The wild camellia, one flower and a bud, put in the vase in winter and spring. The whole flower falls at once rather than shedding its petals, so it is cut in bud and seldom kept long.' },
+  mukuge: { name: 'Rose of Sharon', native: '木槿', text: 'One flower of the rose of Sharon, white with a crimson eye, for the summer. Each flower opens at dawn and closes by evening, so a fresh stem is cut every morning.' },
+  kikyo: { name: 'Balloon flower', native: '桔梗', text: 'The balloon flower, one of the seven flowers of autumn, its bud a swollen five-sided lantern that pops open into a violet star. A single stem is enough in a narrow vase.' },
+  denwadai: { name: 'Telephone table', native: '電話台', text: 'A small table for the telephone, a lace cloth over its top and the directories on the shelf beneath. It stands in the passage, where a call can be heard from every room and taken without disturbing a guest.' },
+  monoire: { name: 'Cupboard', native: '物入れ', text: 'A built-in cupboard closed by board doors. The guests\' cushions are kept here, brought out when visitors come and put back when they have gone.' },
+  pendant: { name: 'Pendant lamp', native: '和風ペンダント', text: 'A square lamp of paper on a frame of light wood, hung on its flex from the ceiling and switched on by its pull-cord. The paper softens the bulb\'s light and the ceiling stays lit above it.' },
+  shikidai: { name: 'Shikidai', native: '式台', text: 'A broad board step between the earth floor and the raised floor, kept for guests. A visitor is received here with a bow, steps up out of their shoes, and turns them to face the door.' }
 }
 
 const ja: Record<string, Thing> = {
@@ -374,7 +384,7 @@ const ja: Record<string, Thing> = {
   // The entrance, the kitchen, the approach and the living room's things (Hearth).
   genkan: { name: '玄関', text: '家の入口。地面と同じ高さの土間と、一段上がる床。靴は土間に脱ぎ、外の土はそこに残ります。段の上はもう家の中です。' },
   agarikamachi: { name: '上がり框', text: '上がり口の床の縁の横木。たいてい一枚の良い板で、長年の足で磨かれています。腰かけて靴を脱ぎ、上がってから靴の向きを戸口へ揃えます。' },
-  getabako: { name: '下駄箱', text: '戸口の脇の履物入れ。今は靴をしまっても、下駄箱と呼びます。' },
+  getabako: { name: '下駄箱', text: '戸口の脇の履物入れで、靴はかかとを手前にしまいます。今は靴を入れても下駄箱と呼び、上には鍵と花と旅のみやげを置きます。' },
   bangasa: { name: '番傘', text: '竹の骨に紙を張り、柿渋と油で水をはじくようにした傘。戸口に頭を下にして立てて水を切ります。' },
   hyosatsu: { name: '表札', text: '戸口に掛けた家の名の板。客にも郵便屋にも誰の家かわかるように。墨は雨風で薄れています。' },
   koshido: { name: '格子戸', text: '表の戸。型板ガラスの外に細い格子を詰め、石の敷居の溝を戸車で走ります。玄関に光を入れ、外に人が立てば影でわかります。' },
@@ -431,8 +441,8 @@ const ja: Record<string, Thing> = {
   senpuki: { name: '扇風機', text: '首をゆっくり振る水色の扇風機。子どもは前で声を出して、震える声を聞きます。' },
   katoributa: { name: '蚊遣り豚', text: '緑の蚊取り線香を入れる焼き物の豚。夏の夕方じゅう、口から煙が流れます。' },
   sutobu: { name: '石油ストーブ', text: 'ほうろうとクロームの丸い石油ストーブ。籠の中で炎が橙に光り、上のやかんが鳴ります。霜が降りはじめると点けます。' },
-  denwa: { name: '電話', text: '下駄箱の上のレース編みの敷物に置いたクリーム色の家の電話。横にメモ帳と鉛筆。名字で出ます。' },
-  surippa: { name: 'スリッパ', text: '板の間につま先を家の方へ向けて並べた来客用のスリッパ。靴を脱いで上がると、そのまま履けます。' },
+  denwa: { name: '電話', text: '受話器を上げても動かないほど重い黒いダイヤル電話。名字で出て、番号は横のメモ帳に書き留めます。' },
+  surippa: { name: 'スリッパ', text: 'つま先を家の方へ向けて板の間にそろえたスリッパ。靴を脱いで上がると、そのまま履けます。畳は素足か靴下で歩くので、畳の縁で脱ぎます。' },
   shojo: { name: '賞状', text: '金の額に入った賞状。学校の賞か、その年いちばんの米の賞。客の目に入る所に掛けます。' },
   hashitate: { name: '箸立て', text: '塗りの筒に家族それぞれの箸と、客用の箸。' },
   fukin: { name: '布巾', text: '流しの前の横棒に掛けて干した、青い縞の木綿の布巾。' },
@@ -501,7 +511,17 @@ const ja: Record<string, Thing> = {
   garasudo: { name: 'ガラス戸', text: '細い木の桟に小さなガラスをはめた引き戸。古いガラスは引き延ばして作られ、動くと向こうの景色が少し揺らぎます。' },
   kido: { name: '木戸', text: '枠に竹を打っただけの簡素な戸。柱に吊られ、中庭のほうへ開きます。人よりも犬と風を防ぐためのものです。' },
   taruki: { name: '垂木', text: '下屋の野地板と瓦を支える垂木。低い屋根の下では見せたままにし、野地板の裏がそのまま天井になります。' },
-  yard: { name: '裏庭', text: '家の裏の働く場所。車を置き、洗濯物を干し、野菜を作り、生垣が林を隔てます。' }
+  yard: { name: '裏庭', text: '家の裏の働く場所。車を置き、洗濯物を干し、野菜を作り、生垣が林を隔てます。' },
+  byobu: { name: '屏風', text: '軽い骨に紙を張り、墨で竹を描いた二曲の屏風。取次に立てて戸口の風を除け、奥の部屋がすぐには見えないようにします。' },
+  hengaku: { name: '扁額', text: '長押の上に掛け、下から読めるよう前へ傾けた書の額。和敬清寂の四文字は茶の湯の心で、戸口で客を迎えます。' },
+  hanaire: { name: '竹花入', text: '節と節の間を一本の竹から切り出し、横に窓をあけて下の節を底にした花入。口から走るひびは乾くうちに入ったもので、竹のものとしてそのまま使います。' },
+  tsubaki: { name: '椿', text: '冬から春に入れる藪椿の一輪と蕾。花びらを散らさず花ごと落ちるので、蕾のうちに切り、長くは置きません。' },
+  mukuge: { name: '木槿', text: '夏に入れる白い底紅の木槿。一つの花は朝開いて夕方にはしぼむので、毎朝新しく切って入れます。' },
+  kikyo: { name: '桔梗', text: '秋の七草の一つ。五角にふくらんだ風船のような蕾が、ぽんと開いて紫の星になります。細い花入には一本で足ります。' },
+  denwadai: { name: '電話台', text: 'レースを掛けた電話のための小さな台で、下の棚に電話帳を置きます。どの部屋からもベルが聞こえ、客の邪魔をせずに出られる廊下に置きます。' },
+  monoire: { name: '物入れ', text: '板戸を立てた作り付けの物入れ。客用の座布団をしまい、来客のときに出して、帰ったらまた戻します。' },
+  pendant: { name: '和風ペンダント', text: '白木の枠に紙を張った角形の照明で、天井からコードで吊り、引き紐で点けます。紙が電球の光をやわらげ、天井も明るく照らします。' },
+  shikidai: { name: '式台', text: '土間から床へ上がる口に置いた、客のための幅の広い板の段。客はここで礼を受けて靴を脱いで上がり、靴の向きを戸口へ直します。' }
 }
 
 const zh: Record<string, Thing> = {
@@ -621,7 +641,7 @@ const zh: Record<string, Thing> = {
   // The entrance, the kitchen, the approach and the living room's things (Hearth).
   genkan: { name: '玄关', native: '玄関', text: '进家的入口:与地面齐平的土间,再上一级台阶。鞋脱在土间上,外面的尘土留在那里;台阶上面就是屋里了。' },
   agarikamachi: { name: '上台阶横木', native: '上がり框', text: '地板边缘的横木,通常是一整块好木板,被多年的脚步磨得发亮。坐在上面脱鞋,穿着袜子上去,再把鞋转过来朝着门,方便出门。' },
-  getabako: { name: '鞋柜', native: '下駄箱', text: '门边放全家鞋子的柜子。如今放的是什么鞋,都还叫"木屐箱"。' },
+  getabako: { name: '鞋柜', native: '下駄箱', text: '门边放全家鞋子的柜子,鞋子脚跟朝外放进去。如今放的是什么鞋都还叫"木屐箱",柜顶上放钥匙、一枝花和旅行带回的纪念品。' },
   bangasa: { name: '油纸伞', native: '番傘', text: '竹骨糊纸,用柿涩和油防水的伞。在门边头朝下立着沥水。' },
   hyosatsu: { name: '门牌', native: '表札', text: '门边写着家姓的木牌,让来客和邮差知道这是谁家。墨迹已被风雨冲淡。' },
   koshido: { name: '格子门', native: '格子戸', text: '正门:压花磨砂玻璃外密排细木格,装着滚轮在石门槛的槽里滑动。它让光照进玄关,外面有人站着,看影子便知。' },
@@ -678,8 +698,8 @@ const zh: Record<string, Thing> = {
   senpuki: { name: '电风扇', native: '扇風機', text: '淡蓝色的电风扇,慢慢左右摇头。孩子们对着它说话,听自己发颤的声音。' },
   katoributa: { name: '蚊香猪', native: '蚊遣り豚', text: '放绿色蚊香的陶猪,整个夏夜烟都从它嘴里飘出来。' },
   sutobu: { name: '煤油炉', native: '石油ストーブ', text: '搪瓷和镀铬的圆形煤油炉,火焰在罩里发出橙光,顶上的水壶在响。开始下霜时点起来。' },
-  denwa: { name: '电话', native: '電話', text: '家里的奶油色电话,放在鞋柜上的钩针垫上,旁边是便笺和铅笔。接电话时报上姓氏。' },
-  surippa: { name: '拖鞋', native: 'スリッパ', text: '给客人的拖鞋在地板上排成一行,鞋尖朝里,客人脱了鞋上来就能穿上。' },
+  denwa: { name: '电话', native: '電話', text: '黑色的拨号电话,沉得拿起听筒时机身也不会滑动。接电话时报上姓氏,号码记在旁边的便笺上。' },
+  surippa: { name: '拖鞋', native: 'スリッパ', text: '拖鞋鞋尖朝里摆在地板上,人脱了鞋上来就能直接穿上。榻榻米要光脚或穿袜子走,所以在榻榻米边上脱下。' },
   shojo: { name: '奖状', native: '賞状', text: '金框里的奖状:学校的奖,或那年最好的稻米奖,挂在客人看得见的地方。' },
   hashitate: { name: '筷筒', native: '箸立て', text: '漆筒里插着家里每个人自己的筷子,还有给客人的。' },
   fukin: { name: '抹布', native: '布巾', text: '搭在水槽前横杆上晾着的蓝条棉布。' },
@@ -748,7 +768,17 @@ const zh: Record<string, Thing> = {
   garasudo: { name: '玻璃门', native: 'ガラス戸', text: '细木格里嵌着小块玻璃的推拉门。旧玻璃是拉制的而非浮法,人一动,对面的景物便微微晃动。' },
   kido: { name: '木门', native: '木戸', text: '只是在框上钉了竹子的简朴小门,挂在柱子上,向中庭里开。挡的与其说是人,不如说是狗和风。' },
   taruki: { name: '椽子', native: '垂木', text: '承托披屋望板和瓦的椽子。低矮的屋顶下就让它们露着,望板的背面就是天花板。' },
-  yard: { name: '后院', native: '裏庭', text: '屋后干活的地方:停车、晾衣、种菜,一道绿篱把树林隔在外面。' }
+  yard: { name: '后院', native: '裏庭', text: '屋后干活的地方:停车、晾衣、种菜,一道绿篱把树林隔在外面。' },
+  byobu: { name: '屏风', native: '屏風', text: '轻木骨架上糊纸、用墨画了竹子的两扇屏风。立在门厅里挡住门口的风,也让人不能一眼望见里面的房间。' },
+  hengaku: { name: '匾额', native: '扁額', text: '挂在长押上方、向前倾斜以便从下面看的书法匾额。"和敬清寂"四字是茶道的精神,在门口迎接客人。' },
+  hanaire: { name: '竹花器', native: '竹花入', text: '从一段竹子的两节之间截下,侧面开窗,以下面的竹节为底。口沿往下的裂缝是干燥时自己裂开的,当作竹子本来的样子留着。' },
+  tsubaki: { name: '山茶', native: '椿', text: '冬春两季插的野山茶,一朵花一个花苞。山茶花不是一瓣瓣地落,而是整朵掉下,所以趁花苞时剪下,也不久留。' },
+  mukuge: { name: '木槿', native: '木槿', text: '夏天插的一朵白色红心木槿。每朵花清晨开、傍晚合,所以每天早上都剪一枝新的。' },
+  kikyo: { name: '桔梗', native: '桔梗', text: '秋之七草之一,花苞鼓成五角的小灯笼,啪地一声绽开成紫色的星。细长的花器里插一枝就够了。' },
+  denwadai: { name: '电话台', native: '電話台', text: '放电话的小桌,台面上铺着蕾丝,下层搁板放电话簿。放在走廊上,哪个房间都听得见铃声,接电话也不打扰客人。' },
+  monoire: { name: '储物柜', native: '物入れ', text: '装着木板拉门的内嵌储物柜。收着客人用的坐垫,来客时拿出来,走后再收回去。' },
+  pendant: { name: '和风吊灯', native: '和風ペンダント', text: '浅色木框糊纸的方形吊灯,用电线从天花板吊下,拉绳开关。纸把灯泡的光变柔,上方的天花板也照得亮亮的。' },
+  shikidai: { name: '式台', native: '式台', text: '土间和地板之间为客人设的一级宽木板台阶。客人在这里受礼,脱鞋上来,再把鞋子掉头朝向门口。' }
 }
 
 export const THINGS: Record<Lang, Record<string, Thing>> = { en, ja, zh }
@@ -787,6 +817,8 @@ export const READINGS: Record<string, string> = {
   kibako: 'きばこ', sashiki: 'さしき', toriki: 'とりき', kokedama: 'こけだま', kusamono: 'くさもの',
   higashi: 'えんがわ', toritsugi: 'とりつぎ', tsuginoma: 'つぎのま', butsuma: 'ぶつま', nando: 'なんど', sagyoba: 'さぎょうば', roka: 'ろうか',
   furo: 'ふろ', nakaniwa: 'なかにわ', garasudo: 'がらすど', kido: 'きど', taruki: 'たるき', yard: 'うらにわ',
+  byobu: 'びょうぶ', hengaku: 'へんがく', hanaire: 'たけはないれ', tsubaki: 'つばき', mukuge: 'むくげ', kikyo: 'ききょう', denwadai: 'でんわだい',
+  monoire: 'ものいれ', pendant: 'わふうぺんだんと', shikidai: 'しきだい', denwa: 'でんわ', surippa: 'すりっぱ',
   'species:pine': 'くろまつ', 'species:maple': 'もみじ', 'species:juniper': 'しんぱく', 'species:sakura': 'さくら', 'species:elm': 'にれ',
   'species:willow': 'やなぎ', 'species:ginkgo': 'いちょう', 'species:azalea': 'さつき', 'species:wisteria': 'ふじ', 'species:cedar': 'すぎ',
   'species:ficus': 'がじゅまる'

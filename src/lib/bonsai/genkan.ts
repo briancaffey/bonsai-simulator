@@ -35,6 +35,8 @@ import type { Floor, Solid, Wall } from './plan'
 import type { Season } from './species'
 import { OPENED } from './layout'
 import { NORTH, IN, DOMA, STEP_X, BOARD_Y, PART, maker, sandal, boardDoor, namePlateTexture, glowTexture, matte } from './hearth'
+import { toritsugiSun, toritsugiSeason } from './toritsugi'
+import { shoe as leatherShoe, slipper } from './toritsugiParts'
 
 export const GENKAN = { x0: NORTH.x0, x1: IN.line, z0: NORTH.z0, z1: NORTH.mid }
 /** The hall's wall toward the living room; the living room's own face of it is at x = 12.5, and a door slides inside it. */
@@ -256,9 +258,16 @@ export function buildGenkan (kit: HouseKit): Genkan {
   {
     // The shikidai: one broad board on the earth floor before the opening, a step up toward the landing beyond.
     const t = SHIKI.step
-    const sk = add(kamachi, woodBox(t.x1 - t.x0, t.y - DOMA, t.z1 - SHIKI.line, { r: 0.012, seg: 2, grain: 'x', u: 1.4, off: r() }), keyaki, (t.x0 + t.x1) / 2, (t.y + DOMA) / 2, (t.z1 + SHIKI.line) / 2, { cast: true })
-    sk.userData.info = 'agarikamachi'
-    shade((t.x0 + t.x1) / 2, DOMA + 0.003, t.z1 + 0.1, t.x1 - t.x0 + 0.3, 0.5, 0.45)
+    // A slab of keyaki two fingers thick, its edge eased, on a plinth set well back so it seems to lie on the earth
+    // floor's shadow; under the landing's lip a board of the same wood closes the riser.
+    const th = 0.09
+    const sk = add(kamachi, woodBox(t.x1 - t.x0, th, t.z1 - SHIKI.line, { r: 0.018, seg: 3, grain: 'x', u: 2.2, off: r() }), keyaki, (t.x0 + t.x1) / 2, t.y - th / 2, (t.z1 + SHIKI.line) / 2, { cast: true })
+    sk.userData.info = 'shikidai'
+    const plinth = batch()
+    plinth.box(t.x1 - t.x0 - 0.16, t.y - th - DOMA + 0.002, t.z1 - SHIKI.line - 0.14, (t.x0 + t.x1) / 2, (t.y - th + DOMA) / 2, (t.z1 + SHIKI.line) / 2 - 0.03, { grain: 'x' })
+    plinth.box(t.x1 - t.x0, BOARD_Y - t.y - 0.004, 0.05, (t.x0 + t.x1) / 2, (BOARD_Y + t.y) / 2 - 0.002, SHIKI.line + 0.027, { grain: 'x', r: 0.006 })
+    plinth.build(part('shikidai', kamachi), cedar, { cast: true })
+    shade((t.x0 + t.x1) / 2, DOMA + 0.003, (t.z1 + SHIKI.line) / 2, t.x1 - t.x0 + 0.1, t.z1 - SHIKI.line + 0.2, 0.6)
   }
   // The step stone: a dressed block of granite between the earth and the board, its top worn a little hollow.
   const shoe = part('kutsunugi')
@@ -344,54 +353,83 @@ export function buildGenkan (kit: HouseKit): Genkan {
   gb.box(gw - 0.1, G.h - 0.1, 0.02, gx, DOMA + G.h / 2, G.z0 + 0.01, { grain: 'y' })
   const SHELVES = [DOMA + 0.85, DOMA + 1.5]
   for (const y of SHELVES) { gb.box(gw - 0.1, 0.035, gd - 0.08, gx, y, gz - 0.02, { grain: 'x' }) }
-  // The doors: the right one shut, the left one slid behind it, so the left half stands open.
-  const dw = gw / 2 + 0.03
-  for (const [x, z] of [[gx + dw / 2 - 0.02, G.z1 + 0.012], [gx + dw / 2 - 0.32, G.z1 - 0.022]] as const) {
-    gb.box(dw, G.h - 0.3, 0.025, x, DOMA + 0.2 + (G.h - 0.3) / 2, z, { grain: 'y', r: 0.004, u: 0.6 })
+  // The doors: each a frame of stiles and rails round a thin panel set back in it, a finger pull let in near the meeting
+  // edge; the right one shut, the left one slid behind it, so the left half stands open on the shoes.
+  const dw = gw / 2 + 0.03; const dh = G.h - 0.3
+  const doorsAt = [[gx + dw / 2 - 0.02, G.z1 + 0.012], [gx + dw / 2 - 0.32, G.z1 - 0.022]] as const
+  for (const [x, z] of doorsAt) {
+    const y0 = DOMA + 0.2
+    for (const s of [-1, 1]) { gb.box(0.07, dh, 0.03, x + s * (dw / 2 - 0.035), y0 + dh / 2, z, { grain: 'y', r: 0.004 }) }
+    for (const [y, h] of [[y0 + 0.045, 0.09], [y0 + dh * 0.5, 0.05], [y0 + dh - 0.04, 0.08]] as const) { gb.box(dw - 0.14, h, 0.03, x, y, z, { grain: 'x', r: 0.004 }) }
+    // The two panels, thinner and set back: the grain up the lower, across the upper, as such doors were made.
+    gb.box(dw - 0.14, dh * 0.5 - 0.11, 0.012, x, y0 + 0.09 + (dh * 0.5 - 0.11) / 2, z - 0.006, { grain: 'y', u: 0.5 })
+    gb.box(dw - 0.14, dh * 0.5 - 0.09, 0.012, x, y0 + dh * 0.5 + 0.025 + (dh * 0.5 - 0.09) / 2, z - 0.006, { grain: 'y', u: 0.5 })
   }
+  // The plinth, set back under the doors, dark where shoes kick it; a keyaki board on top, thicker than the carcase.
   gb.build(geta, cedar, { cast: true })
+  const gk = batch()
+  gk.box(gw + 0.1, 0.07, gd + 0.08, gx, DOMA + G.h + 0.005, gz + 0.03, { r: 0.014, grain: 'x', u: 1.4 })
+  gk.build(geta, keyaki, { cast: true })
   {
-    // On the cupboard: a crocheted mat, the telephone of the house (cream, push-button), the notepad and pencil beside it, a small vase with a stem.
-    const top = DOMA + G.h
-    const cream: [number, number, number] = [0.9, 0.86, 0.76]
+    // On the cupboard: a crocheted mat, a small vase with a stem, a lacquered tray with the house keys, the carved
+    // bear from a trip north that every such cupboard had. In it, the house's sandals and its shoes, a tin of polish.
+    const top = DOMA + G.h + 0.04
     const p: Part[] = []
-    // The finger pulls let into the doors: dark ovals.
-    for (const [x, z] of [[gx + dw / 2 - 0.02, G.z1 + 0.012], [gx + dw / 2 - 0.32, G.z1 - 0.022]] as const) {
+    // The finger pulls let into the doors: dark ovals, a brass rim.
+    for (const [x, z] of doorsAt) {
       const pull = new CircleGeometry(0.035, 14); pull.scale(0.7, 1.3, 1)
-      p.push({ geo: tint(pull, () => [0.12, 0.1, 0.09]), m: at(x - dw / 2 + 0.1, DOMA + 1.2, z + 0.0135) })
+      p.push({ geo: tint(pull, () => [0.12, 0.1, 0.09]), m: at(x - dw / 2 + 0.13, DOMA + 1.3, z + 0.0155) })
+      const rim = new TorusGeometry(0.036, 0.005, 4, 16); rim.scale(0.7, 1.3, 1)
+      p.push({ geo: tint(rim, () => [0.62, 0.5, 0.26]), m: at(x - dw / 2 + 0.13, DOMA + 1.3, z + 0.0155) })
     }
-    const lace = new CircleGeometry(0.36, 28); lace.rotateX(-Math.PI / 2); lace.scale(1.3, 1, 1)
-    p.push({ geo: tint(lace, (q) => { const a = Math.atan2(q.z, q.x); const k = 0.9 + 0.08 * Math.sin(a * 20) * Math.sin(Math.hypot(q.x, q.z) * 60); return [k, k, k * 0.96] }), m: at(gx - 0.2, top + 0.003, gz + 0.02) })
-    // The telephone: a sloped body, the handset across its cradle, its coiled cord.
-    p.push({ geo: tint(eased(0.36, 0.13, 0.3, { r: 0.04 }), () => cream), m: at(gx - 0.25, top + 0.07, gz + 0.04) })
-    p.push({ geo: tint(eased(0.4, 0.06, 0.09, { r: 0.03 }), () => cream), m: at(gx - 0.25, top + 0.16, gz + 0.13) })
-    for (const s of [-1, 1]) { p.push({ geo: tint(new SphereGeometry(0.05, 12, 8), () => cream), m: at(gx - 0.25 + s * 0.17, top + 0.16, gz + 0.13).multiply(new Matrix4().makeScale(1, 0.7, 1)) }) }
-    for (let i = 0; i < 12; i++) { p.push({ geo: tint(new BoxGeometry(0.04, 0.012, 0.03), () => [0.3, 0.3, 0.3]), m: at(gx - 0.33 + (i % 3) * 0.06, top + 0.14, gz - 0.02 - Math.floor(i / 3) * 0.035) }) }
-    const coil: Vector3[] = []
-    for (let i = 0; i <= 60; i++) { const t = i / 60; const a = t * Math.PI * 18; coil.push(new Vector3(gx - 0.45 - t * 0.12 + Math.cos(a) * 0.012, top + 0.15 - t * 0.12 + Math.sin(a) * 0.012, gz + 0.13 - t * 0.05)) }
-    p.push({ geo: tint(tube(coil, () => 0.004, 4), () => cream) })
-    // The notepad and its pencil.
-    p.push({ geo: tint(new BoxGeometry(0.18, 0.02, 0.24), () => [0.95, 0.94, 0.88]), m: at(gx + 0.15, top + 0.01, gz - 0.02, 0.1) })
-    p.push({ geo: tint(new CylinderGeometry(0.006, 0.006, 0.16, 6), () => [0.85, 0.7, 0.2]), m: at(gx + 0.15, top + 0.026, gz + 0.12, 0.3, 0, Math.PI / 2) })
+    const lace = new CircleGeometry(0.36, 40); lace.rotateX(-Math.PI / 2); lace.scale(1.3, 1, 1)
+    p.push({ geo: tint(lace, (q) => { const a = Math.atan2(q.z, q.x); const d = Math.hypot(q.x / 1.3, q.z); const k = 0.9 + 0.08 * Math.sin(a * 20) * Math.sin(d * 60) - (d > 0.33 ? 0.06 * (0.5 + 0.5 * Math.sin(a * 48)) : 0); return [k, k, k * 0.96] }), m: at(gx - 0.2, top + 0.003, gz + 0.02) })
+    // The tray, black lacquer with a red inside, and two keys on a ring with a wooden tag.
+    p.push({ geo: tint(lathe([[0, 0], [0.13, 0], [0.14, 0.02], [0.135, 0.022], [0.122, 0.006], [0, 0.006]], 24), (q) => q.y > 0.008 && Math.hypot(q.x, q.z) < 0.13 ? [0.06, 0.05, 0.05] : q.y < 0.007 && Math.hypot(q.x, q.z) < 0.121 ? [0.42, 0.08, 0.06] : [0.06, 0.05, 0.05]), m: at(gx + 0.25, top + 0.004, gz + 0.06) })
+    for (const [dx, a] of [[0, 0.3], [0.02, -0.5]] as const) {
+      p.push({ geo: tint(new TorusGeometry(0.018, 0.004, 6, 14), () => [0.72, 0.62, 0.38]), m: at(gx + 0.23 + dx, top + 0.014, gz + 0.04, a, Math.PI / 2) })
+      p.push({ geo: tint(new BoxGeometry(0.09, 0.005, 0.022), () => [0.7, 0.66, 0.58]), m: at(gx + 0.23 + dx + Math.cos(a) * 0.06, top + 0.012, gz + 0.04 - Math.sin(a) * 0.06, a) })
+    }
+    p.push({ geo: tint(eased(0.05, 0.012, 0.09, { r: 0.004 }), () => [0.6, 0.45, 0.3]), m: at(gx + 0.3, top + 0.014, gz + 0.11, 0.8) })
+    // The bear: crouched on all fours, a salmon in its jaws, cut in a few broad planes.
+    {
+      const bx = gx - 0.2; const bz = gz + 0.02; const by = top + 0.006
+      const brown: [number, number, number] = [0.3, 0.2, 0.13]
+      const blob = (sx: number, sy: number, sz: number, x: number, y: number, z: number, c = brown, ry = 0) => p.push({ geo: tint(new SphereGeometry(1, 9, 6), (q) => { const k = 0.85 + 0.15 * Math.sin(q.x * 30 + q.y * 20) * Math.sin(q.z * 25); return [c[0] * k, c[1] * k, c[2] * k] }), m: at(bx + x, by + y, bz + z, ry).multiply(new Matrix4().makeScale(sx, sy, sz)) })
+      // The body long and low, the shoulders humped, the head carried low and forward, the muzzle drawn out.
+      blob(0.12, 0.075, 0.07, -0.01, 0.115, 0)
+      blob(0.075, 0.08, 0.068, 0.07, 0.125, 0)
+      blob(0.05, 0.045, 0.045, 0.15, 0.1, 0)
+      blob(0.035, 0.024, 0.026, 0.195, 0.088, 0, brown, 0)
+      blob(0.012, 0.01, 0.012, 0.228, 0.092, 0, [0.06, 0.04, 0.03])
+      for (const [x, z] of [[-0.08, -0.042], [-0.08, 0.042], [0.075, -0.045], [0.075, 0.045]] as const) { blob(0.028, 0.055, 0.026, x, 0.05, z) }
+      for (const z of [-0.028, 0.028]) { blob(0.014, 0.014, 0.007, 0.135, 0.142, z, [0.22, 0.14, 0.09]) }
+      // The salmon across its jaws, silver-brown, tail down.
+      blob(0.075, 0.02, 0.012, 0.21, 0.075, 0.02, [0.55, 0.48, 0.4], 1.35)
+      // Its base: a slab of the same wood, the bark left on its edge.
+      p.push({ geo: tint(eased(0.38, 0.03, 0.2, { r: 0.01 }), () => [0.36, 0.26, 0.17]), m: at(bx + 0.03, by + 0.015 - 0.006, bz) })
+    }
     // A slender vase, a twig of something in season.
     p.push({ geo: tint(lathe([[0, 0], [0.05, 0], [0.06, 0.06], [0.03, 0.2], [0.022, 0.24], [0.03, 0.26], [0, 0.25]], 18), () => [0.32, 0.42, 0.5]), m: at(gx + 0.6, top, gz + 0.02) })
     p.push({ geo: tint(tube([new Vector3(gx + 0.6, top + 0.2, gz + 0.02), new Vector3(gx + 0.66, top + 0.45, gz + 0.06), new Vector3(gx + 0.75, top + 0.62, gz + 0.04)], () => 0.005, 4), () => [0.3, 0.22, 0.15]) })
+    // Inside: a man's black shoes on the floor of it beside his geta, a woman's brown ones on the shelf beside her zori,
+    // and on the top shelf the polish: a round tin and a brush.
+    p.push({ geo: leatherShoe(0.66, [0.05, 0.045, 0.04], 0.1), m: at(G.x0 + 0.5, DOMA + 0.22, gz + 0.0, Math.PI).multiply(at(-0.08, 0, 0, 0.03)) })
+    p.push({ geo: leatherShoe(0.66, [0.05, 0.045, 0.04], 0.1), m: at(G.x0 + 0.5, DOMA + 0.22, gz + 0.0, Math.PI).multiply(at(0.08, 0, 0.02, -0.02)) })
+    p.push({ geo: leatherShoe(0.58, [0.32, 0.17, 0.09], 0.13), m: at(G.x0 + 0.5, SHELVES[0] as number + 0.02, gz - 0.02, Math.PI).multiply(at(-0.07, 0, 0, 0.02)) })
+    p.push({ geo: leatherShoe(0.58, [0.32, 0.17, 0.09], 0.13), m: at(G.x0 + 0.5, SHELVES[0] as number + 0.02, gz - 0.02, Math.PI).multiply(at(0.07, 0, 0.015, -0.03)) })
+    p.push({ geo: tint(new CylinderGeometry(0.06, 0.06, 0.035, 18), (q) => q.y > 0.015 ? [0.6, 0.5, 0.2] : [0.45, 0.42, 0.38]), m: at(G.x0 + 0.55, (SHELVES[1] as number) + 0.035, gz + 0.15) })
+    p.push({ geo: tint(eased(0.2, 0.035, 0.07, { r: 0.01 }), () => [0.42, 0.28, 0.16]), m: at(G.x0 + 0.5, (SHELVES[1] as number) + 0.07, gz - 0.12, 0.3) })
+    p.push({ geo: tint(new BoxGeometry(0.17, 0.03, 0.05), () => [0.1, 0.08, 0.07]), m: at(G.x0 + 0.5, (SHELVES[1] as number) + 0.035, gz - 0.12, 0.3) })
     const ph = add(geta, merge(p), keep(new MeshPhysicalMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.35, clearcoat: 0.5 })))
-    ph.userData.info = 'denwa'
-    // Slippers for guests, set out in a row on the boards at the step, toes toward the house.
+    ph.userData.info = 'getabako'
+    // The guests' slippers are set out on the landing above the shikidai (toritsugi.ts); for the house's own, a pair
+    // on the boards at the step, toes toward the house, kicked a little out of line.
     const sl: Part[] = []
-    // (Not in the turned cupboard: back in the house's own frame.)
-    const cols: Array<[number, number, number]> = [[0.5, 0.2, 0.18], [0.3, 0.36, 0.48], [0.5, 0.2, 0.18], [0.3, 0.36, 0.48]]
-    cols.forEach((c, i) => {
-      for (const side of [-1, 1]) {
-        const z = -3.6 + i * 0.5 + side * 0.11
-        const sole = eased(0.6, 0.03, 0.2, { r: 0.012, lod: 'far' })
-        const upper = new CylinderGeometry(0.1, 0.1, 0.26, 12, 1, true, 0, Math.PI); upper.rotateZ(Math.PI / 2); upper.scale(1, 0.6, 1)
-        sl.push({ geo: tint(sole, () => [c[0] * 0.6, c[1] * 0.6, c[2] * 0.6]), m: at(STEP_X - 0.42, BOARD_Y + 0.015, z) })
-        sl.push({ geo: tint(upper, () => c), m: at(STEP_X - 0.6, BOARD_Y + 0.03, z) })
-      }
-    })
-    const sm = add(part('surippa'), merge(sl), matte(kit, '#ffffff', { roughness: 0.6, vertexColors: true, side: DoubleSide }))
+    for (const [z, ry] of [[-3.32, 0.12], [-3.06, -0.05]] as const) {
+      sl.push({ geo: slipper(0.62, [0.32, 0.36, 0.44], [0.7, 0.66, 0.58]), m: at(STEP_X - 0.5, BOARD_Y, z, -Math.PI / 2 + ry) })
+    }
+    const sm = add(part('surippa'), merge(sl), matte(kit, '#ffffff', { roughness: 0.6, vertexColors: true, side: DoubleSide }), 0, 0, 0, { cast: true })
     sm.userData.info = 'surippa'
     // A framed certificate on the hall wall: a school prize, the frame gilt.
     const cert = new Group(); cert.userData.info = 'shojo'; g.add(cert)
@@ -401,12 +439,9 @@ export function buildGenkan (kit: HouseKit): Genkan {
   }
   // What is inside: the house's sandals, a man's geta, a woman's zori, a child's.
   const shoes: Array<{ kind: 'geta' | 'zori', len: number, x: number, y: number, z: number, ry: number }> = [
-    { kind: 'geta', len: 0.62, x: G.x0 + 0.32, y: DOMA + 0.2, z: gz - 0.02, ry: 0 },
-    { kind: 'geta', len: 0.62, x: G.x0 + 0.62, y: DOMA + 0.2, z: gz + 0.0, ry: 0.04 },
-    { kind: 'zori', len: 0.56, x: G.x0 + 0.3, y: SHELVES[0] as number + 0.02, z: gz - 0.04, ry: 0 },
-    { kind: 'zori', len: 0.56, x: G.x0 + 0.58, y: SHELVES[0] as number + 0.02, z: gz - 0.02, ry: -0.03 },
-    { kind: 'geta', len: 0.42, x: G.x0 + 0.3, y: SHELVES[1] as number + 0.02, z: gz - 0.06, ry: 0.06 },
-    { kind: 'geta', len: 0.42, x: G.x0 + 0.52, y: SHELVES[1] as number + 0.02, z: gz - 0.05, ry: 0 }
+    { kind: 'geta', len: 0.62, x: G.x0 + 0.2, y: DOMA + 0.22, z: gz - 0.02, ry: 0 },
+    { kind: 'zori', len: 0.56, x: G.x0 + 0.19, y: SHELVES[0] as number + 0.02, z: gz - 0.04, ry: 0 },
+    { kind: 'geta', len: 0.42, x: G.x0 + 0.2, y: SHELVES[1] as number + 0.02, z: gz - 0.06, ry: 0.06 }
   ]
   // And on the earth by the step, one pair stepped out of and turned to face the door, as is done.
   const inCupboard = shoes.length
@@ -489,7 +524,22 @@ export function buildGenkan (kit: HouseKit): Genkan {
     const R = STAND.r
     const body = lathe([[0, 0.02], [R * 0.8, 0.02], [R * 0.82, 0], [R * 0.95, 0], [R * 0.98, 0.05], [R * 1.05, 0.35], [R, 0.7], [R * 0.96, 0.76], [R * 1.04, 0.8], [R * 1.02, 0.82], [R * 0.9, 0.8], [R * 0.88, 0.1], [0, 0.08]], 32, 40)
     tint(body, (q) => { const k = 0.55 + 0.45 * smoothstep(0.0, 0.4, q.y); const band = Math.exp(-Math.pow((q.y - 0.62) / 0.04, 2)); return [k * (0.62 - 0.4 * band), k * (0.58 - 0.25 * band), k * (0.5 + 0.1 * band)] })
-    const st = add(kasa, body, keep(new MeshPhysicalMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.3, clearcoat: 0.7, map: kit.speckle.map })), STAND.x, DOMA, STAND.z, { cast: true })
+    // And the everyday one: a black cloth umbrella, rolled and strapped, its crook handle of cane over the rim.
+    const brolly: Part[] = [{ geo: body }]
+    {
+      const len = 2.1
+      const fold = lathe([[0, 0], [0.008, 0], [0.01, 0.12], [0.05, 0.3], [0.065, 0.7], [0.05, 1.3], [0.03, 1.55], [0.014, 1.62], [0, 1.62]], 12, 16)
+      tint(fold, (q) => { const k = 0.9 + 0.1 * Math.sin(Math.atan2(q.z, q.x) * 8); return q.y < 0.12 ? [0.6, 0.58, 0.55] : [0.05 * k, 0.05 * k, 0.06 * k] })
+      const lean = at(0.04, 0.05, -0.05, 0.4, -0.05, 0.06)
+      brolly.push({ geo: fold, m: lean })
+      brolly.push({ geo: tint(eased(0.03, 0.06, 0.03, { r: 0.008 }), () => [0.08, 0.08, 0.09]), m: lean.clone().multiply(at(0.055, 0.62, 0)) })
+      brolly.push({ geo: tint(new CylinderGeometry(0.008, 0.008, len - 1.62, 8), () => [0.55, 0.55, 0.56]), m: lean.clone().multiply(at(0, 1.62 + (len - 1.62) / 2 - 0.02, 0)) })
+      const hook: Vector3[] = []
+      for (let i = 0; i <= 14; i++) { const a = Math.PI * i / 14; hook.push(new Vector3(0.06 - Math.cos(a) * 0.06, len + Math.sin(a) * 0.075, 0)) }
+      hook.unshift(new Vector3(0, len - 0.2, 0))
+      brolly.push({ geo: tint(tube(hook, () => 0.016, 8), () => [0.36, 0.22, 0.12]), m: lean })
+    }
+    const st = add(kasa, merge(brolly), keep(new MeshPhysicalMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.3, clearcoat: 0.7, map: kit.speckle.map })), STAND.x, DOMA, STAND.z, { cast: true })
     st.userData.info = 'bangasa'
     shade(STAND.x, DOMA + 0.004, STAND.z, 0.7, 0.7, 0.55, 'round')
     const papers: Part[] = []; const woods: Part[] = []
@@ -684,6 +734,8 @@ export function buildGenkan (kit: HouseKit): Genkan {
     doors,
     lamp: lampAt,
     setSun (v: number) {
+      // The guests' hall beyond the shikidai is built later and hears of the day from here (toritsugi.ts).
+      toritsugiSun(v)
       lampPaper.emissiveIntensity = lerp(2.4, 0.25, v)
       pool.opacity = lerp(0.28, 0, Math.min(1, v * 1.6))
       // By day the frosted glass is the brightest thing in the hall, never white; at dusk it goes blue and then grey. From
@@ -694,6 +746,7 @@ export function buildGenkan (kit: HouseKit): Genkan {
       glassOut.value.setRGB(1.0, 0.62, 0.3).multiplyScalar(0.5 * lit).add(dim.setRGB(0.05, 0.05, 0.048).multiplyScalar(day))
     },
     setSeason (season: Season) {
+      toritsugiSeason(season)
       bloomMat.color.set(seasonBloom[season])
       bloomMat.emissive.set(seasonBloom[season]).multiplyScalar(0.25)
     }

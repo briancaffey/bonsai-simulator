@@ -72,14 +72,25 @@ const VIEWS = {
   'alcove-winter': { cam: [[-0.6, 0.9, -1.6], [-2.4, 0.2, -4.9], 35], doors: {}, day: 102, hours: [10] },
   'alcove-close': { cam: [[-0.7, -0.05, -3.0], [-1.6, -0.45, -4.6], 32], doors: {}, day: 12, hours: [10] },
   'alcove-kneel': { stand: [-1.9, -1.2, 0, -0.05, true], doors: {}, day: 12, hours: [10] },
+  // The guests' hall (toritsugi.ts) and the entrance's shikidai, shoe cupboard and umbrella stand (genkan.ts): `--set toritsugi`.
+  'hall-landing': { stand: [16.2, -6.5, PI / 2, -0.05], doors: {} },
+  'hall-n': { stand: [8.9, -6.4, -PI / 2 + 0.2, -0.05], doors: {} },
+  'hall-w': { stand: [9.0, -8.6, PI + 0.5, -0.1], doors: {} },
+  'hall-kneel': { stand: [13.8, -7.0, PI / 2 + 0.25, 0.0, true], doors: {} },
+  'hall-passage': { stand: [6.2, -5.6, 0.1, -0.12], doors: {} },
+  'hall-flower': { cam: [[11.95, -0.25, -5.95], [11.35, -0.15, -5.47], 26], doors: {}, hours: [12] },
+  'hall-phone': { cam: [[6.7, 1.2, -6.6], [5.4, 0.8, -7.75], 32], doors: {}, hours: [12, 21] },
+  'hall-shikidai': { stand: [16.0, -2.0, 0.05, -0.2], doors: {} },
+  'hall-getabako': { stand: [16.4, -3.6, PI, -0.15], doors: {}, hours: [12] },
   // Shot first in a set (the page opens there): the eye is never brought back to it.
   'table-view': { table: true, doors: {}, day: 12, hours: [10, 21] }
 }
 const THIRD = ['table-view', 'kitchen-door', 'kitchen-n', 'kitchen-kneel', 'kitchen-s', 'counter-close', 'stove-close', 'sink-close', 'sink-near', 'lamp-up',
   'living-door', 'living-w', 'living-s', 'tv-close', 'tv-side', 'entrance-out', 'entrance-in', 'entrance-hall', 'glass-in', 'glass-out',
   'alcove-spring', 'alcove-summer', 'alcove-autumn', 'alcove-winter', 'alcove-close', 'alcove-kneel']
+const TORITSUGI = ['table-view', 'hall-landing', 'hall-n', 'hall-w', 'hall-kneel', 'hall-passage', 'hall-flower', 'hall-phone', 'hall-shikidai', 'hall-getabako']
 const only = opt('only', '')
-const views = only ? only.split(',') : opt('set', '') === 'third' ? THIRD : Object.keys(VIEWS)
+const views = only ? only.split(',') : opt('set', '') === 'third' ? THIRD : opt('set', '') === 'toritsugi' ? TORITSUGI : Object.keys(VIEWS)
 for (const v of views) { if (!VIEWS[v]) { console.error(`no view ${v}: ${Object.keys(VIEWS).join(' ')}`); process.exit(1) } }
 const tag = opt('tag', 'now')
 const [W, H] = opt('size', '1440x900').split('x').map(Number)

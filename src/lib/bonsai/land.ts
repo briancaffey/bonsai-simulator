@@ -6,7 +6,7 @@
 
 import {
   Group, Mesh, InstancedMesh, BufferGeometry, BufferAttribute, Float32BufferAttribute, SphereGeometry,
-  MeshLambertMaterial, MeshStandardMaterial, ShaderMaterial, Color, Vector3, Matrix4, Quaternion, Euler, FogExp2,
+  MeshLambertMaterial, MeshStandardMaterial, ShaderMaterial, Color, Vector3, Matrix4, Quaternion, Euler,
   BackSide, DoubleSide, DataTexture, RedFormat, HalfFloatType, UnsignedByteType, LinearFilter, ClampToEdgeWrapping, DataUtils, type Camera
 } from 'three'
 import { makeRng, rand, clamp, lerp, smooth, fbm3, hash3 } from './rng'
@@ -21,12 +21,13 @@ import { heightAt, cover, nearest, along, STREAM, LANE, laneHeight, SHELF, PLOT,
 import { buildForest, type Forest, type Stand, type Sort } from './forest'
 import { buildHouseShell, type HouseShell } from './houseShell'
 import { makeLandShade } from './landShade'
+import { SkyFog } from './light'
 import type { SkyNow } from './sky'
 
 export interface Land {
   group: Group
   /** Haze over the distance; the game hangs it on the scene. */
-  fog: FogExp2
+  fog: SkyFog
   heightAt (x: number, z: number): number
   /** The lowest a camera may fly at a point: above the ground and the treetops. */
   clearance (x: number, z: number): number
@@ -257,7 +258,7 @@ export function buildLand (seed: number, assets: TreeAssets): Land {
   const disposables: Array<{ dispose(): void }> = []
   const keep = <T extends { dispose(): void }>(x: T): T => { disposables.push(x); return x }
   const col = new Color()
-  const fog = new FogExp2('#c4d0d8', 0.0011)
+  const fog = new SkyFog('#c4d0d8', 0.0011)
   const shade = makeLandShade(wind)
   let season: Season = 'spring'
 

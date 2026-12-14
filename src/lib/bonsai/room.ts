@@ -13,7 +13,7 @@ import {
   DirectionalLight, HemisphereLight, PointLight, Color, Vector2, Vector3, Matrix4, Quaternion, DoubleSide, AdditiveBlending,
   type Material, type Texture, type Object3D
 } from 'three'
-import { makeRng, rand, lerp } from './rng'
+import { makeRng, rand, lerp, smooth } from './rng'
 import {
   woodSurface, tatamiSurface, plasterSurface, scrollTexture, fusumaTexture, heriTexture, weaveSurface,
   blobTexture, beamTexture, type Surface
@@ -43,6 +43,8 @@ export const TOOL_ROLL = new Vector3(0, 0, 0.7)
 export const BOOK = new Vector3(-1.25, 0, 0.9)
 const HALF = 5
 export const CEIL = 5.2
+/** The sun's one shadow map, texels a side. */
+const SHADOW_MAP = 4096
 export const BEAM = 3.6
 /** Width of a shoji or fusuma panel. */
 export const PANEL = 2.2
@@ -121,8 +123,13 @@ export interface Room {
   kit: HouseKit
   /** The plot wall round the west garden, for the west to show. */
   westWall: Group
-  /** Stretch the sun's shadow over the whole house, or keep it to this room (sharper). */
-  setShadowWide (wide: boolean): void
+  /**
+   * Fit the sun's shadow round a point and a reach (light.ts), or, with
+   * null, round the room, its veranda and the garden bench, as at the table.
+   */
+  setShadowFocus (at: Vector3 | null, reach?: number): void
+  /** Whether the eye is under the roof: paper screens glow with the light on their far side. */
+  setEyeInside (inside: boolean): void
   sun: DirectionalLight
   /** Shared soft-shadow material for things that stand on a surface. */
   blob: Material
@@ -927,19 +934,22 @@ export function buildRoom (seed: number, wind: Wind): Room {
   shade(BASKET.x, 0.003, BASKET.z, 0.8, 0.8, 0.7, 'round')
 
   // ------------------------------------------------------------ light
-  // The sky lights the room softly through paper; the sun itself only
-  // comes in through the open screens, and falls across the table.
+  // Daylight is the sun's beam, the sky and the bounce from the ground. The
+  // hemisphere is the sky and the ground; the shaders (light.ts) let it reach
+  // under the roof only as far as the sky can be seen from there, so the room
+  // is lit softly from the screens and its back and corners are dim. The sun
+  // comes in only through the open screens, and falls across the table. The
+  // fill is light come in through the openings, low from the garden side by
+  // day and, after dark, the warm lamp behind the kneeler; the shaders keep
+  // it under the roof.
   const hemi = new HemisphereLight('#fff1d8', '#7a6746', 0.8)
   root.add(hemi)
   const sun = new DirectionalLight('#fff0d8', 3)
   sun.position.set(-9.5, 4.5, -0.9)
   sun.target.position.set(0, 0.4, 0)
   sun.castShadow = true
-  // The shadow map covers the whole room, not just the table: anything it
-  // missed would be lit as if the walls were not there. It is fitted round
-  // the room and the veranda in front of the open screens, from wherever
-  // the sun is (see `aim`).
-  sun.shadow.mapSize.set(4096, 4096)
+  // One map, fitted round what the eye can see from where it is (see `fitShadow`).
+  sun.shadow.mapSize.set(SHADOW_MAP, SHADOW_MAP)
   const sc = sun.shadow.camera
   sc.left = -5.9; sc.right = 5.9; sc.top = 6.5; sc.bottom = -4.2; sc.near = 0.5; sc.far = 24
   sun.shadow.bias = -0.0004
@@ -948,7 +958,8 @@ export function buildRoom (seed: number, wind: Wind): Room {
   root.add(sun, sun.target)
   sun.shadow.camera.layers.enable(SHADOW_ONLY)
   const fill = new DirectionalLight('#dfe8ff', 0.5)
-  fill.position.set(3, 4, 6)
+  const fillDay = new Vector3(-6, 1.6, 5); const fillNight = new Vector3(3, 4, 6)
+  fill.position.copy(fillDay)
   root.add(fill)
   const sunDir = sun.target.position.clone().sub(sun.position).normalize()
   // The other walls keep out the morning and evening sun: unseen sheets, drawn only into the sun's shadow.
@@ -999,24 +1010,50 @@ export function buildRoom (seed: number, wind: Wind): Room {
   g.add(dust)
 
   // ------------------------------------------------------------ the sun's path
-  // The sun moves with the hour and the season (sky.ts). The shadow camera
-  // is fitted round what must be in it from wherever the sun is; the beam
-  // in the air, the dust and the bamboo's shadow follow it.
-  /** What the sun's shadow must cover: the room with its veranda and garden bench, or the whole house. */
+  // The sun moves with the hour and the season (sky.ts). Its shadow map is
+  // fitted round what must be in it: at the table, the room with its veranda
+  // and garden bench, from wherever the sun is; elsewhere a square round a
+  // point ahead of the eye (light.ts), moved only by whole texels of the map
+  // so that shadows hold still while the eye walks. The beam in the air, the
+  // dust and the bamboo's shadow follow the sun.
   const roomBox = [new Vector3(-12.4, -1.4, -7.4), new Vector3(5.2, 5.6, 8.4)]
-  const houseBox = [new Vector3(-12.4, -1.4, -7.4), new Vector3(18, 6, 10.5)]
-  let wideNow = false
-  const lightView = new Matrix4(); const corner = new Vector3(); const UPY = new Vector3(0, 1, 0)
+  const focus = { at: new Vector3(), reach: 0, on: false }
+  const lightView = new Matrix4(); const lightRot = new Matrix4(); const corner = new Vector3(); const UPY = new Vector3(0, 1, 0); const ORIGIN = new Vector3()
+  /** Depth bias as a distance in the world (units), whatever the depth range of the map. */
+  const setBias = (texel: number, range: number, soft: number) => {
+    sun.shadow.bias = -0.008 / range
+    sun.shadow.normalBias = texel * 2.2
+    sun.shadow.radius = soft
+  }
   const fitShadow = () => {
-    const [lo, hi] = (wideNow ? houseBox : roomBox) as [Vector3, Vector3]
-    sun.updateMatrixWorld(); sun.target.updateMatrixWorld()
-    lightView.lookAt(sun.position, sun.target.position, UPY).setPosition(sun.position).invert()
-    let x0 = Infinity; let x1 = -Infinity; let y0 = Infinity; let y1 = -Infinity; let z0 = Infinity; let z1 = -Infinity
-    for (let k = 0; k < 8; k++) {
-      corner.set(k & 1 ? hi.x : lo.x, k & 2 ? hi.y : lo.y, k & 4 ? hi.z : lo.z).applyMatrix4(lightView)
-      x0 = Math.min(x0, corner.x); x1 = Math.max(x1, corner.x); y0 = Math.min(y0, corner.y); y1 = Math.max(y1, corner.y); z0 = Math.min(z0, corner.z); z1 = Math.max(z1, corner.z)
+    if (focus.on) {
+      // The sun's own frame, without position: the point is snapped to whole texels across the beam.
+      lightRot.lookAt(ORIGIN, sunDir, UPY)
+      const r = focus.reach; const texel = 2 * r / SHADOW_MAP
+      corner.copy(focus.at).applyMatrix4(lightView.copy(lightRot).transpose())
+      corner.x = Math.round(corner.x / texel) * texel; corner.y = Math.round(corner.y / texel) * texel
+      corner.applyMatrix4(lightRot)
+      // Back toward the sun far enough to take in the roof and the trees that shade the place.
+      const back = 40
+      sun.target.position.copy(corner)
+      sun.position.copy(corner).addScaledVector(sunDir, -back)
+      sc.left = -r; sc.right = r; sc.top = r; sc.bottom = -r; sc.near = 1; sc.far = back + r + 8
+      // Soft edges a few centimetres wide, as a real sun leaves them a step from the caster.
+      setBias(texel, sc.far - sc.near, Math.min(6, Math.max(2, 0.03 / texel)))
+    } else {
+      sun.target.position.set(0, 0.4, 0)
+      sun.position.copy(sun.target.position).addScaledVector(sunDir, -16)
+      const [lo, hi] = roomBox as [Vector3, Vector3]
+      sun.updateMatrixWorld(); sun.target.updateMatrixWorld()
+      lightView.lookAt(sun.position, sun.target.position, UPY).setPosition(sun.position).invert()
+      let x0 = Infinity; let x1 = -Infinity; let y0 = Infinity; let y1 = -Infinity; let z0 = Infinity; let z1 = -Infinity
+      for (let k = 0; k < 8; k++) {
+        corner.set(k & 1 ? hi.x : lo.x, k & 2 ? hi.y : lo.y, k & 4 ? hi.z : lo.z).applyMatrix4(lightView)
+        x0 = Math.min(x0, corner.x); x1 = Math.max(x1, corner.x); y0 = Math.min(y0, corner.y); y1 = Math.max(y1, corner.y); z0 = Math.min(z0, corner.z); z1 = Math.max(z1, corner.z)
+      }
+      sc.left = x0; sc.right = x1; sc.top = y1; sc.bottom = y0; sc.near = Math.max(0.1, -z1 - 1); sc.far = -z0 + 1
+      setBias(Math.max(x1 - x0, y1 - y0) / SHADOW_MAP, sc.far - sc.near, 4)
     }
-    sc.left = x0; sc.right = x1; sc.top = y1; sc.bottom = y0; sc.near = Math.max(0.1, -z1 - 1); sc.far = -z0 + 1
     sc.updateProjectionMatrix()
   }
   /** How far the beam reaches across the mats, in units past the sill, for the shafts and the dust. */
@@ -1024,7 +1061,6 @@ export function buildRoom (seed: number, wind: Wind): Room {
   const opening = new Vector3(-HALF, 1.6, -0.5)
   const aim = (toward: Vector3) => {
     sunDir.copy(toward).negate()
-    sun.position.copy(sun.target.position).addScaledVector(toward, 16)
     fitShadow()
     // The bamboo stands about nine units out from the screens; its leaves shade the room only while the sun is behind them.
     const flat = Math.max(1e-3, -toward.x)
@@ -1101,24 +1137,32 @@ export function buildRoom (seed: number, wind: Wind): Room {
     pad,
     woods: { dark: darkWood, post: postWood, cedar }
   }
-  let light = 1; let beam = 1; let byMoon = false
-  const moonCol = new Color('#9db0d8'); const coolFill = new Color('#dfe8ff'); const warmFill = new Color('#ffc890')
+  let light = 1; let beam = 1; let byMoon = false; let eyeInside = true
+  const moonCol = new Color('#9db0d8'); const coolFill = new Color('#dfe8ff'); const warmFill = new Color('#ffc890'); const lampLit = new Color('#ffb66a')
   /** Everything the day's light touches, from its level and the sun's beam. */
   const relight = () => {
     const v = light
     sun.intensity = byMoon ? 0.5 * beam : lerp(0.05, 3.3, v) * beam
     if (byMoon) { sun.color.copy(moonCol) } else { sun.color.copy(warm).lerp(day, Math.min(1, v * 1.4)) }
     // Under a grey sky the light comes from all of it.
-    hemi.intensity = lerp(0.22, 1.1, v) * (1 + 0.12 * (1 - beam) * v)
+    hemi.intensity = lerp(0.03, 1.1, v) * (1 + 0.12 * (1 - beam) * v)
+    hemi.color.copy(dusk).lerp(day, smooth(0.05, 0.5, v))
     // After dark the table keeps a soft warm light to work by, as from a lamp behind the kneeler.
     const dark = 1 - Math.min(1, v / 0.32)
-    fill.intensity = lerp(0.1, 0.6, v) * (1 + 0.3 * (1 - beam) * v) + dark * 0.75
+    fill.intensity = lerp(0.05, 0.75, v) * (1 + 0.3 * (1 - beam) * v) + dark * 0.55
     fill.color.copy(coolFill).lerp(warmFill, dark)
+    fill.position.lerpVectors(fillDay, fillNight, dark)
     lantern.intensity = lerp(20, 2.5, v)
     lanternPaper.emissiveIntensity = lerp(2.6, 0.7, v)
+    // Paper glows with the light on its far side: the day from inside, the lamps from outside after dark.
     for (const m of paperMats) {
-      m.emissiveIntensity = lerp(0.05, 0.95, v)
-      m.emissive.copy(dusk).lerp(white, Math.min(1, v * 1.5))
+      if (eyeInside) {
+        m.emissiveIntensity = lerp(0.02, 1.25, v) * (1 - 0.25 * (1 - beam) * v)
+        m.emissive.copy(dusk).lerp(white, Math.min(1, v * 1.5))
+      } else {
+        m.emissiveIntensity = lerp(0.55, 0.12, smooth(0.05, 0.4, v))
+        m.emissive.copy(lampLit).lerp(white, smooth(0.1, 0.5, v))
+      }
     }
     garden.setSun(v)
     // The beam shows in the air only while it reaches into the room.
@@ -1135,10 +1179,20 @@ export function buildRoom (seed: number, wind: Wind): Room {
     doors: doorList,
     kit,
     westWall: garden.westWall,
-    setShadowWide (wide: boolean) {
-      if (wide === wideNow) { return }
-      wideNow = wide
+    setShadowFocus (at: Vector3 | null, r = 0) {
+      if (!at) {
+        if (focus.on) { focus.on = false; fitShadow() }
+        return
+      }
+      // Refitted only when the point has moved a texel or the reach has changed.
+      if (focus.on && r === focus.reach && at.distanceToSquared(focus.at) < (2 * r / SHADOW_MAP) ** 2) { return }
+      focus.on = true; focus.at.copy(at); focus.reach = r
       fitShadow()
+    },
+    setEyeInside (inside: boolean) {
+      if (inside === eyeInside) { return }
+      eyeInside = inside
+      relight()
     },
     sun,
     blob,

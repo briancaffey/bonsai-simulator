@@ -515,8 +515,9 @@ if (partI >= 1 && partI <= 4 && aInfo.x > 3.5 && aInfo.x < 4.5 && transformed.y 
   vec3 axle = (partM * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
   transformed.z += sign(transformed.z - axle.z) * pen * 0.25;
 }
-// Away from its place, the patch of ground it was parked on is not carried along: folded to nothing.
-if (uAway > 0.5 && aInfo.x > 18.5 && aInfo.x < 19.5) { transformed = vec3(0.0); }
+// Away from its place, the patch of ground it was parked on is not carried along: folded to nothing. (Only what
+// lies at the ground: the soil in the truck's bed rides with it.)
+if (uAway > 0.5 && aInfo.x > 18.5 && aInfo.x < 19.5 && position.y < 0.1) { transformed = vec3(0.0); }
 `
 
 const VERT_WORLD = /* glsl */`
@@ -547,7 +548,7 @@ export function vehicleMaterial (u: VehicleUniforms): MeshPhysicalMaterial {
         uniform float uLamp[${LAMPS}];
         uniform sampler2D uAtlas;
         uniform float uChalk; uniform float uFlake; uniform float uDust;
-        uniform float uWet; uniform float uSnow; uniform vec3 uSnowSky;
+        uniform float uWet; uniform float uSnow; uniform vec3 uSnowSky; uniform float uInside;
         varying vec4 vInfo; varying vec3 vObj; varying vec3 vObjN; varying vec3 vWorldN; varying vec3 vWorldP; varying vec2 vUvA;
         ${NOISE}
         float vCh; float vRough; float vMetal; float vCoat; vec3 vSheen; float vHgt; float vWetK; float vSnowK;`)
@@ -576,7 +577,8 @@ export function vehicleMaterial (u: VehicleUniforms): MeshPhysicalMaterial {
           diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.42, 0.2, 0.08), vec3(0.24, 0.11, 0.05), vN(vObj * 90.0)), rust);
           vRough = mix(vRough, 0.85, rust); vCoat *= 1.0 - rust; vMetal *= 1.0 - rust;
         } else if (vCh == 1.0 || vCh == 15.0) {
-          diffuseColor.rgb = vCh == 1.0 ? vec3(0.86, 0.87, 0.88) : vec3(0.92);
+          // A reflector takes its vertex colour: white in a lamp's bowl, darker for a mirror's silvered glass.
+          diffuseColor.rgb = vCh == 1.0 ? vec3(0.86, 0.87, 0.88) : vec3(0.92) * base;
           vRough = 0.07 + 0.08 * vN(vObj * 60.0) * uChalk + 0.03 * grime;
           vMetal = 1.0;
           float pit = step(0.985 - 0.04 * grime, vH(floor(vObj * 900.0)));
@@ -609,6 +611,16 @@ export function vehicleMaterial (u: VehicleUniforms): MeshPhysicalMaterial {
           float flute = 0.5 + 0.5 * cos(fract(lq.x) * 6.2832);
           diffuseColor.rgb = base * (0.6 + 0.2 * flute) * prism;
           vRough = 0.08; vCoat = 1.0; vMetal = 0.55;
+          // A red lens is deep, nearly black-red by day: thick tinted acrylic over the silvered bowl, which shows
+          // through only as a sparkle where a facet turns the light back; horizontal ribs moulded across it in rows.
+          if (base.r > base.g * 4.0 + 0.02 && base.r > base.b * 4.0 + 0.02) {
+            float rib = smoothstep(0.0, 0.12, abs(fract(vObj.y * 42.0) - 0.5));
+            diffuseColor.rgb = vec3(0.16, 0.006, 0.008) * (0.55 + 0.45 * rib) * (0.75 + 0.25 * flute) * prism;
+            float spark = step(0.975, vH(floor(vec3(lq, vObj.z * 7.0))));
+            vMetal = mix(0.1, 0.85, spark);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.5, 0.03, 0.025), spark);
+            vRough = mix(0.12, 0.06, spark); vCoat = 0.6;
+          }
         } else if (vCh == 7.0 || vCh == 8.0 || vCh == 18.0) {
           vec4 t = texture2D(uAtlas, vUvA);
           if (vCh == 8.0) {
@@ -644,6 +656,9 @@ export function vehicleMaterial (u: VehicleUniforms): MeshPhysicalMaterial {
           diffuseColor.rgb = mix(vec3(0.05, 0.045, 0.04), vec3(0.16, 0.1, 0.06), vF(vObj * 9.0) * (0.4 + grime));
           vRough = 0.9;
         } else if (vCh == 19.0) {
+          // Toward its edge (the grime slot) fewer and fewer specks of it are drawn, scattered: the ground beneath
+          // shows between them, so seen from far it thins out instead of ending at a line.
+          if (grime > 0.0 && vN(vObj * 3.2) * 0.75 + vH(floor(vWorldP * 10.0)) * 0.25 < grime * 1.05 - 0.05) discard;
           diffuseColor.rgb = base * (0.85 + 0.3 * vN(vObj * 40.0));
           vRough = 0.95;
         } else if (vCh == 14.0) {
@@ -720,6 +735,15 @@ export function vehicleMaterial (u: VehicleUniforms): MeshPhysicalMaterial {
             // The dials and the radio, lit at night from behind through green filters, as the cars of the time had them.
             // Only what is printed light on them glows: the black between stays dark.
             if (vCh == 18.0) { lc = diffuseColor.rgb * 2.2 * mix(vec3(1.0), vec3(0.45, 1.0, 0.62), smoothstep(0.4, 0.9, lit)); }
+            // A lit red lens: the bulb's glow is brightest at the middle of each moulded cell and along each rib, and
+            // stays red: held under the level where the picture's tone curve would bleach it to pink.
+            if (vCh == 6.0 && lc.r > 0.9 && lc.g < 0.25 && lc.b < 0.25) {
+              vec2 cq = vec2((vObj.z + vObj.x) * 130.0, vObj.y * 100.0);
+              vec2 cf = abs(fract(cq) - 0.5) * 2.0;
+              float cell = 1.0 - 0.45 * max(cf.x, cf.y) * max(cf.x, cf.y);
+              float ribL = smoothstep(0.0, 0.12, abs(fract(vObj.y * 42.0) - 0.5));
+              lc = vec3(1.0, 0.045, 0.02); fac = cell * (0.75 + 0.25 * ribL); hot = 0.55;
+            }
             totalEmissiveRadiance += lc * lit * fac * hot;
           }
         }`)
@@ -728,7 +752,10 @@ export function vehicleMaterial (u: VehicleUniforms): MeshPhysicalMaterial {
         // its length turns the colour of that horizon, so paint takes less of it than chrome and glass do.
         // Inside the cabin the sky is mostly roof: the cloth, the carpet, the dash and the lace see little of it.
         if (vCh == 9.0 || vCh == 10.0 || vCh == 11.0 || vCh == 12.0 || vCh == 16.0) {
-          iblIrradiance *= 0.18; radiance *= 0.2;
+          // Seen from the seat, the eye has adapted to the cabin: what faces the glass and the sky through it (the
+          // dash's top, the cappings) reads in its forms, not as a dark mass.
+          float seen = uInside * (0.5 + 0.5 * smoothstep(0.0, 0.9, normalize(vWorldN).y));
+          iblIrradiance *= mix(0.18, 0.5, seen); radiance *= 0.2;
           // And the sun reaches in only in patches, through tinted glass: the cabin reads dark from outside.
           reflectedLight.directDiffuse *= 0.4; reflectedLight.directSpecular *= 0.4;
         }
@@ -746,7 +773,7 @@ export function vehicleMaterial (u: VehicleUniforms): MeshPhysicalMaterial {
         material.clearcoat = vCoat * (1.0 - vSnowK);
         material.sheenColor = vSheen;`)
   }
-  m.customProgramCacheKey = () => 'vehicle-3'
+  m.customProgramCacheKey = () => 'vehicle-4'
   return m
 }
 
@@ -798,11 +825,12 @@ export function glassMaterial (u: VehicleUniforms, tint: ColorRepresentation = '
         // behind: drawn as a tinted mirror (most of its colour goes to what it reflects) over a darkened view in.
         // With the glass drawn nearly metallic this colour is how much it reflects: about 0.55, green-grey.
         diffuseColor.rgb = vec3(0.5, 0.57, 0.54) * mix(1.0, 0.8, gTint);
-        // Seen from outside, the cabin behind is dark against the day, so what the eye takes from the glass is mostly
-        // the sky and the trees in it, dimmed: a darker mirror, very little seen through.
-        if (uInside < 0.5) { diffuseColor.rgb *= 0.62; }`)
+        // Seen from outside it is not a mirror but glass: two faces of it reflect what is above them, a few per cent
+        // square on and much more at a slant (Fresnel, which the lighting below does), and what comes through from
+        // the cabin is the cabin's own shade, dim and green behind the tint. The body of the glass is that shade.
+        if (uInside < 0.5) { diffuseColor.rgb = vec3(0.010, 0.014, 0.013) * mix(1.0, 0.7, gTint); }`)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
-        metalnessFactor = 0.82;`)
+        metalnessFactor = uInside > 0.5 ? 0.82 : 0.0;`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         float gDust = uDust * smoothstep(0.55, 0.9, vF(vObj * 9.0)) * 0.25;
         roughnessFactor = 0.03 + gDust;`)
@@ -834,14 +862,16 @@ export function glassMaterial (u: VehicleUniforms, tint: ColorRepresentation = '
         // sky the scene's map holds there: only what it sends up steeply is sky; the rest is dark green-grey.
         if (uInside < 0.5) {
           vec3 gr = (vec4(reflect(-geometryViewDir, geometryNormal), 0.0) * viewMatrix).xyz;
-          radiance *= mix(vec3(0.14, 0.17, 0.15), vec3(1.0), smoothstep(0.45, 0.92, gr.y));
+          // Two faces reflect, the outer and the inner: about twice what one surface of glass gives.
+          radiance *= mix(vec3(0.14, 0.17, 0.15), vec3(1.0), smoothstep(0.45, 0.92, gr.y)) * 1.8;
         }`)
       .replace('#include <opaque_fragment>', `
         {
           float ndv = abs(dot(normalize(normal), normalize(vViewPosition)));
-          // Square on about three quarters reflection, the cabin dim through the rest; at a slant nearly a mirror.
+          // Square on the cabin shows dimly through the tint (its seats and wheel made out in their shade); at a
+          // slant the reflection takes over.
           float fres = pow(1.0 - ndv, 3.0);
-          float a = clamp(0.86 + fres * 0.12 + vInfo.w * 0.1, 0.0, 0.98);
+          float a = clamp(0.72 + fres * 0.26 + vInfo.w * 0.1, 0.0, 0.98);
           // From the driver's seat the cabin is dark and the day bright: the screen is clear, reflecting only at a slant.
           // Drops on it catch the light from inside: each a bright speck against what is beyond.
           if (uInside > 0.5) { a = clamp(0.07 + fres * 0.45 + vInfo.w * 0.18 + gDrop * 0.75, 0.0, 0.9); }
@@ -855,7 +885,7 @@ export function glassMaterial (u: VehicleUniforms, tint: ColorRepresentation = '
         }
         #include <opaque_fragment>`)
   }
-  m.customProgramCacheKey = () => 'vehicle-glass-6'
+  m.customProgramCacheKey = () => 'vehicle-glass-7'
   return m
 }
 
@@ -1232,14 +1262,26 @@ export function patchEdge (hl: number, hw: number, th: number, seed: number): [n
 
 /** The patch, seen from far: a flat fan at the ground in its colour, drawn with the vehicle's body. */
 export function farPatch (S: Shape, cx: number, cz: number, hl: number, hw: number, seed: number, col: ColorRepresentation) {
+  // Its middle solid; then a ring out past the edge whose vertices carry how far it has faded (in the grime slot),
+  // which the shader turns into a stipple of fewer and fewer specks: the stones thin out into the yard as the
+  // near patch's do, rather than stopping at a line.
   S.set({ ch: CH.ground, col, grime: 0, part: PART.body, lamp: LAMP.none })
-  const n = 28
+  // Few sides: the stipple hides the outline's corners, and it costs no more than the plain fan it replaced.
+  const n = 9
   const y = 0.012
+  const up = new Vector3(0, 1, 0)
+  const at = (k: number, f: number) => { const [x, z] = patchEdge(hl, hw, k / n * Math.PI * 2, seed); return new Vector3(cx + x * f, y, cz + z * f) }
+  const c = S.vv(new Vector3(cx, y, cz), up)
+  const ringA: number[] = []; const ringB: number[] = []
+  for (let k = 0; k < n; k++) { ringA.push(S.vv(at(k, 0.78), up)) }
+  S.grime = 1
+  for (let k = 0; k < n; k++) { ringB.push(S.vv(at(k, 1.12), up)) }
+  S.grime = 0
   for (let k = 0; k < n; k++) {
-    const [x0, z0] = patchEdge(hl, hw, k / n * Math.PI * 2, seed)
-    const [x1, z1] = patchEdge(hl, hw, (k + 1) / n * Math.PI * 2, seed)
-    const p0 = new Vector3(cx + x0, y, cz + z0)
-    S.face(new Vector3(cx, y, cz), new Vector3(cx + x1, y, cz + z1), p0, p0)
+    const a = ringA[k] as number; const b = ringA[(k + 1) % n] as number
+    const a2 = ringB[k] as number; const b2 = ringB[(k + 1) % n] as number
+    S.tri(c, b, a)
+    S.quad(a, b, b2, a2)
   }
 }
 

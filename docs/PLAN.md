@@ -357,10 +357,18 @@ The aerial is inside the budget (307) after the land's third round.
 Driving, landed (`drive.ts`, saved format v6): E at a driver's door, then
 W A S D, Space, H, `,` `.`, I J K L, C or V for the chase view; the
 vehicle stays where it is left. The road, its downhill verge and the yard
-can be walked. In a second round: the view from each seat, weather in
-the cabin, a passing place at each end so the Crown can turn, the road's
-ends closed to the eye, brighter dipped beams, the hitch when the house
-first comes into view. Nobody has heard the engine or felt the steering.
+can be walked. The second round landed: a dash, wheel and dials in each
+seat, a shelter over each cabin with wipers and drops on the glass,
+dipped beams drawn in the ground's own shading (`carLamp.ts`), a passing
+place at each road end (`BAYS`, `BROWS` in `landform.ts`; the Crown
+turns in five moves or fewer) and a rise that closes each end. Left: the
+Crown's seat shows no pillars or roof edge; the truck's dash is a plain
+slab; the windscreen is pale from the front by day; sky shows to the
+right at the west end; a stall of about 200 ms when the garden's trees
+are first built (`collection.ts` builds them all in one frame: build
+them a few at a time); bonsai riding on the truck's bed. The driving
+view costs 36 calls and 609k triangles.
+Nobody has heard the engine or felt the steering.
 
 ### 11. Bonsai everywhere they belong
 
@@ -401,10 +409,13 @@ Landed (`ask.ts`, `lookView.ts`): "what is this?" on foot, in every room
 and garden and from the air (right-click, hold `?`, long press), and a
 card that shows the thing in a small view of its own that turns, pans
 and zooms, released on close. 766 of 774 meshes answer by name
-(`scripts/ask-audit.mjs`). Left: a veranda post says it is in the dry
-garden; the tatami view shows a yellow band; a bonsai's leaves stir in
-the card; a forest tree shows as one small tree; the other rooms' posts
-and rails answer as the room; touch gestures untried on a real phone.
+(`scripts/ask-audit.mjs`). A second round landed: the tatami's worn
+path no longer turns orange, a thing in the card holds still while the
+world moves, anything over 1.2 m stands beside a 2 m ranging pole, a
+tree opens whole, and the gutter says the room it hangs from. Left: 13
+meshes answer nothing (the wire on the table's bonsai among them); the
+rain chain's basin partly says the pond garden; the pole beside a floor
+leans in the view from above; touch gestures untried on a real phone.
 
 ### 14. Walking
 

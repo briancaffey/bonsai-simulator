@@ -23,7 +23,7 @@ import { MAPLE, PINE, PLUM, pondSdf, WATER_Y } from './pond'
 import { buildGardenTrees, type GardenTrees, type GardenPlanting, type GardenKind } from './gardenTrees'
 import type { TreeAssets } from './assets'
 import {
-  heightAt, cover, nearest, along, STREAM, ROAD, ROAD_HALF, roadY, wallHeight, SHELF, PLOT, GATE, LAND, YARD, TERRACES, terraceAt, woodAt, upHill, inLand, bedAt
+  heightAt, cover, nearest, along, STREAM, ROAD, ROAD_HALF, halfAt, inBay, BROWS, roadY, wallHeight, SHELF, PLOT, GATE, LAND, YARD, TERRACES, terraceAt, woodAt, upHill, inLand, bedAt
 } from './landform'
 import { buildForest, type Forest, type Stand, type Kind } from './forest'
 import { buildRoad, type Road } from './road'
@@ -192,6 +192,53 @@ function sizeOf (kind: Kind, r: () => number): number {
   return kind === 'ho' ? rand(r, 1.1, 2.1) : kind === 'susuki' ? rand(r, 3.4, 4.8) : kind === 'yomogi' ? rand(r, 1.0, 2.0) : kind === 'clover' ? rand(r, 0.4, 0.8) : rand(r, 0.6, 1.8)
 }
 
+/** Trees and undergrowth over the brows at the road's ends (landform.ts BROWS): a few big ones, and their skirts. */
+function browStands (seed: number): Stand[] {
+  const r = makeRng(seed)
+  const out: Stand[] = []
+  for (const b of BROWS) {
+    const dir = Math.sign(b.crest - b.from)
+    for (let k = 0; k < 9; k++) {
+      // Big trees on the crest and over it, across the lane and either side, where no one walks.
+      const s = b.crest + dir * rand(r, -2, 6)
+      const off = rand(r, -10, 10)
+      const p = along(ROAD, s)
+      const x = p.x - p.dz * off; const z = p.z + p.dx * off
+      const kind: Kind = k % 3 === 0 ? 'sugi' : k % 3 === 1 ? 'konara' : 'kaede'
+      const h = kind === 'sugi' ? rand(r, 36, 48) : kind === 'konara' ? rand(r, 24, 34) : rand(r, 15, 22)
+      out.push({ kind, x, y: heightAt(x, z) - 0.3, z, h, yaw: rand(r, 0, TAU), lean: rand(r, 0, 0.04), k: rand(r, 0.95, 1.15), deep: 0.6 })
+    }
+    for (let k = 0; k < 8; k++) {
+      // And the wood going on either side short of the crest, beyond the verge and the rail, where the land falls away.
+      const s = b.crest + dir * rand(r, -14, 4)
+      const off = (k % 2 ? 1 : -1) * rand(r, 10, 24)
+      const p = along(ROAD, s)
+      const x = p.x - p.dz * off; const z = p.z + p.dx * off
+      const kind: Kind = k % 4 === 0 ? 'sugi' : k % 4 === 1 ? 'konara' : k % 4 === 2 ? 'hinoki' : 'kaede'
+      const h = kind === 'sugi' || kind === 'hinoki' ? rand(r, 34, 46) : rand(r, 18, 30)
+      out.push({ kind, x, y: heightAt(x, z) - 0.3, z, h, yaw: rand(r, 0, TAU), lean: rand(r, 0, 0.04), k: rand(r, 0.95, 1.2), deep: 0.6 })
+    }
+    for (let k = 0; k < 14; k++) {
+      // Shrubs and bamboo grass along the brow's foot and up it, closing the gap under the trees.
+      const s = b.crest + dir * rand(r, -4, 3)
+      const off = rand(r, -9, 9)
+      const p = along(ROAD, s)
+      const x = p.x - p.dz * off; const z = p.z + p.dx * off
+      const kind: Kind = k % 2 ? 'shrub' : 'sasa'
+      out.push({ kind, x, y: heightAt(x, z), z, h: kind === 'shrub' ? rand(r, 5, 8) : rand(r, 2.2, 3.2), yaw: rand(r, 0, TAU), lean: 0, k: rand(r, 0.9, 1.2), deep: 0.3 })
+    }
+  }
+  // West, the lane runs out along the land's northern edge: a line of tall trees along that edge closes the view
+  // to the right of it, where the cut-off ground would show the sky.
+  for (let k = 0; k < 10; k++) {
+    const x = rand(r, 26, 70); const z = rand(r, LAND.z1 - 5, LAND.z1 - 0.8)
+    if (nearest(ROAD, x, z).d < ROAD_HALF + 4) { continue }
+    const kind: Kind = k % 3 === 0 ? 'konara' : 'sugi'
+    out.push({ kind, x, y: heightAt(x, z) - 0.3, z, h: kind === 'sugi' ? rand(r, 36, 48) : rand(r, 24, 32), yaw: rand(r, 0, TAU), lean: rand(r, 0, 0.03), k: rand(r, 0.95, 1.2), deep: 0.7 })
+  }
+  return out
+}
+
 /** Everything that grows outside the wall, placed. */
 function plant (seed: number, road: Road, near: GardenPlanting[]): Stand[] {
   const r = makeRng(seed)
@@ -205,8 +252,13 @@ function plant (seed: number, road: Road, near: GardenPlanting[]): Stand[] {
     if (rd.side < 0) { return rd.d > ROAD_HALF + 0.9 + wallHeight(rd.s) * 0.33 + m }
     return rd.d > ROAD_HALF + 1.2 + m
   }
+  const BIG = new Set<Kind>(['sugi', 'hinoki', 'konara', 'kaede', 'sakura', 'akamatsu', 'take'])
   const add = (kind: Kind, x: number, z: number, h: number, o: Partial<Stand> = {}) => {
-    out.push({ kind, x, y: heightAt(x, z) - (o.y ?? 0), z, h, yaw: o.yaw ?? rand(r, 0, TAU), lean: o.lean ?? 0, k: o.k ?? rand(r, 0.9, 1.12), deep: o.deep ?? 0 })
+    const st: Stand = { kind, x, y: heightAt(x, z) - (o.y ?? 0), z, h, yaw: o.yaw ?? rand(r, 0, TAU), lean: o.lean ?? 0, k: o.k ?? rand(r, 0.9, 1.12), deep: o.deep ?? 0 }
+    // Nothing grows on a passing place (landform.ts BAYS), and no trunk at its edge. Asked here, after every
+    // random number for this one is drawn, so that the rest of the planting is drawn and placed as it always was.
+    if (inBay(x, z, BIG.has(kind) ? 2.7 : 0.6)) { return }
+    out.push(st)
   }
   // ------------------------------------------------------------ the trees
   const S = 5.2
@@ -493,7 +545,8 @@ export function buildLand (seed: number, assets: TreeAssets): Land {
       const x = LAND.x0 + i * GS; const z = LAND.z0 + j * GS
       const k = i * (NZ + 1) + j
       // Under the asphalt the ground is kept out of sight.
-      const under = nearest(ROAD, x, z).d < ROAD_HALF + 0.3 ? 0.3 : 0
+      const rdu = nearest(ROAD, x, z)
+      const under = rdu.d < halfAt(rdu) + 0.3 ? 0.3 : 0
       pos[k * 3] = x; pos[k * 3 + 1] = heightAt(x, z) - under; pos[k * 3 + 2] = z
       const c = cover(x, z)
       cov.set([c.wood, c.verge, c.paddy, c.bed, c.plot, c.yard, c.worn], k * 7)
@@ -518,7 +571,7 @@ export function buildLand (seed: number, assets: TreeAssets): Land {
       for (const [x, z] of run.pts) {
         const top = heightAt(x, z)
         const rd = nearest(ROAD, x, z)
-        const roadTop = rd.d < ROAD_HALF + 0.2 ? roadY(rd.s) : -999
+        const roadTop = rd.d < halfAt(rd) + 0.2 ? roadY(rd.s) : -999
         for (const d of DEPTHS) {
           const y = Math.max(LAND.base, top - d)
           pos[k * 3] = x; pos[k * 3 + 1] = y; pos[k * 3 + 2] = z
@@ -982,6 +1035,10 @@ export function buildLand (seed: number, assets: TreeAssets): Land {
   const garden: GardenTrees = buildGardenTrees(assets, [...gardenPlantings(), ...nearList])
   g.add(garden.group)
   const wood = plant(seed + 51, road, nearList)
+  // The wood thick over each brow where the lane goes out of sight; drawn after the planting, from their own numbers.
+  wood.push(...browStands(seed + 53))
+  // Kept for checks: what was planted where (the planting must not move when something is added to the land).
+  g.userData.planted = wood
   const forest: Forest = buildForest(seed + 52, wind, shade, wood)
   g.add(forest.group)
   const trees = wood.filter(t => t.kind === 'sugi' || t.kind === 'hinoki' || t.kind === 'konara' || t.kind === 'kaede' || t.kind === 'sakura' || t.kind === 'akamatsu' || t.kind === 'take')

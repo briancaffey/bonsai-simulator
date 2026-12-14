@@ -37,6 +37,12 @@ import { PARKED, type Vehicles } from './vehicles'
 import { outdoorAt, overhang, groundY, NURSERY, ROAD_OPEN } from './plan'
 import { nearest, along, ROAD, LAND, YARD } from './landform'
 import { roadPosts } from './road'
+import { CAR_BOXES, CAR_SIZES } from './precip'
+import { CAR_LAMP } from './carLamp'
+
+/** The dipped beam's strength (carLamp.ts: the hot spot's, a metre off), and the tail lamps'. */
+const BEAM = 2400
+const TAIL = 0.5
 import type { BonsaiAudio } from './audio'
 
 export type CarId = 'crown' | 'kei'
@@ -129,16 +135,17 @@ interface Boarding { out: boolean, t: number, side: 1 | -1, from: Vector3, fromQ
 /**
  * Where the road is closed to driving, by distance along it: where it is
  * closed to walking (plan.ts), or sooner where it runs out across the land's
- * edge at a slant, so each end is square across the road with room to turn.
+ * edge at a slant. Short of each end there is a passing place to turn round
+ * in (landform.ts BAYS).
  */
 let ends: [number, number] | null = null
 function driveEnds (): [number, number] {
   if (ends) { return ends }
   const inside = (s: number) => {
     const p = along(ROAD, s)
-    for (const k of [-6.5, 6.5]) {
+    for (const k of [-5.5, 5.5]) {
       const x = p.x - p.dz * k; const z = p.z + p.dx * k
-      if (x < LAND.x0 + 3.5 || x > LAND.x1 - 3.5 || z < LAND.z0 + 3.5 || z > LAND.z1 - 3.5) { return false }
+      if (x < LAND.x0 + 3.2 || x > LAND.x1 - 3.2 || z < LAND.z0 + 3.2 || z > LAND.z1 - 3.2) { return false }
     }
     return true
   }
@@ -233,7 +240,7 @@ export class Drive {
   /** Speed of the one driven, m/s (0 on foot). */
   get speed () { return this.car ? this.cars[this.car].speed : 0 }
   /** For checks: the driven vehicle's front wheels' angle and how blocked it stands (0 free). */
-  get trace () { const c = this.car ? this.cars[this.car] : null; return c ? { steer: c.steer, pen: this.blocked(c, c.x, c.z, c.yaw), throttle: c.throttle } : null }
+  get trace () { const c = this.car ? this.cars[this.car] : null; return c ? { steer: c.steer, pen: this.blocked(c, c.x, c.z, c.yaw), throttle: c.throttle, stepMs: this.stepMs } : null }
   /** Getting in or out, as against sitting at the wheel. */
   get boarding () { return !!this.board }
 
@@ -319,6 +326,10 @@ export class Drive {
     this.lamp.intensity = 0
     c.v.setLamps({ head: 0, tail: 0, brake: 0, reverse: 0, indicator: null, dash: 0 })
     this.indicator = null
+    // Left standing, the screen fills with drops again in rain; the needles fall back.
+    c.v.spec.uniforms.uWipe.value.z = 0
+    c.v.setGauges(0, 0)
+    CAR_LAMP.uCarLampOn.value = 0; CAR_LAMP.uCarTailOn.value = 0
   }
 
   // ------------------------------------------------------------ the controls
@@ -335,7 +346,11 @@ export class Drive {
   }
 
   /** The sky: whether it is dusk or night, or raining, for the headlamps that come on by themselves. */
-  setSky (light: number, rain: number) { this.dusk = light < 0.32 || rain > 0.25 }
+  setSky (light: number, rain: number) { this.dusk = light < 0.32 || rain > 0.25; this.rain = rain }
+  /** How hard it is raining now, 0..1; the wipers' phase through a stroke, and how long they have stood parked. */
+  private rain = 0
+  private wipeP = 0
+  private wipeParked = 0
   private lampsOn () { return this.lampsSet ?? this.dusk }
 
   /** V while driving: the cabin, then a close view from behind, then the cabin again. */
@@ -415,7 +430,14 @@ export class Drive {
    * with the head turned by `head`: yaw left +, pitch up +). Returns 'out'
    * when getting out has finished, with where to stand.
    */
+  /** The longest a step has taken (ms), for checks. */
+  stepMs = 0
   step (dt: number, fwd: number, side: number, head: { yaw: number, pitch: number }): { x: number, z: number, yaw: number } | null {
+    const t0 = performance.now()
+    try { return this.stepIn(dt, fwd, side, head) } finally { this.stepMs = Math.max(this.stepMs, performance.now() - t0) }
+  }
+
+  private stepIn (dt: number, fwd: number, side: number, head: { yaw: number, pitch: number }): { x: number, z: number, yaw: number } | null {
     this.clock += dt
     const id = this.car
     if (!id) { return null }
@@ -531,7 +553,8 @@ export class Drive {
       const goal = -side * lock
       c.steer += Math.sign(goal - c.steer) * Math.min(Math.abs(goal - c.steer), rate * dt)
     } else {
-      const back = Math.min(1, sp / 2.5) * 1.1 * dt
+      // (Standing, it comes back slowly too, as one lets the wheel go: so a car held on full lock against something can be backed out straight.)
+      const back = (Math.min(1, sp / 2.5) * 1.1 + (sp < 0.3 ? 0.6 : 0)) * dt
       c.steer -= Math.sign(c.steer) * Math.min(Math.abs(c.steer), back)
     }
     c.steer = Math.max(-lock, Math.min(lock, c.steer))
@@ -639,19 +662,26 @@ export class Drive {
     body.position.set(0, c.bh, 0)
     g.updateMatrixWorld(true)
     c.v.touch()
+    // Nothing falls inside it (precip.ts): its box, from the sills to the roof.
+    const i = c.id === 'crown' ? 0 : 1
+    const y = g.position.y
+    CAR_BOXES[i]!.set(c.x, c.z, Math.cos(c.yaw), Math.sin(c.yaw))
+    CAR_SIZES[i]!.set(c.v.spec.footprint[0] * M, c.v.spec.footprint[1] * M, y - 0.5 * M, y + (c.id === 'crown' ? 1.45 : 1.85) * M)
   }
 
   /** The driver's eye, in the scene, moving with the body. */
   private seatEye (c: Car, out: Vector3) {
     const s = c.v.seat
-    // A hand forward of the seat's middle, so the head is clear of the headrest.
-    return out.set(s.x + (c.id === 'crown' ? 0.1 : 0.04), c.v.eyeHeight, s.z).applyMatrix4(c.v.body.matrixWorld)
+    // Where a driver's eyes are: in the Crown back in the seat, an arm's length from the wheel; in the kei, sitting
+    // up over the front wheels, a little forward of the bench's middle.
+    return out.set(s.x + (c.id === 'crown' ? -0.11 : 0.04), c.v.eyeHeight, s.z).applyMatrix4(c.v.body.matrixWorld)
   }
 
   /** Looking from the seat: the body's turn and the head's. */
   private cabinQ (c: Car, yaw: number, pitch: number, out: Quaternion) {
     c.v.body.getWorldQuaternion(out)
-    tmpE.set(pitch, -Math.PI / 2 + yaw, 0, 'YXZ')
+    // Eyes rest a little below level, on the road ahead: the horizon sits above the picture's middle.
+    tmpE.set(pitch - (c.id === 'crown' ? 0.035 : 0.08), -Math.PI / 2 + yaw, 0, 'YXZ')
     return out.multiply(tmpQ.setFromEuler(tmpE))
   }
 
@@ -697,8 +727,31 @@ export class Drive {
     const reversing = c.speed < -0.05 || (fwd < 0 && Math.abs(c.speed) < 0.15 && this.reverseHold > 0.2)
     const live = !this.board || !this.board.out
     c.v.setLamps({ head: on && live ? 1 : 0, tail: on && live ? 1 : 0, brake: braking ? 1 : 0, reverse: reversing ? 1 : 0, indicator: flash ? this.indicator : null, dash: live ? (on ? 1 : 0.35) : 0 })
-    // The beam: from between the headlamps, down the road ahead.
-    const want = on && live ? 260 : 0
+    // The wipers: on by themselves in rain, a stroke every 1.4 s, quicker when it pours; they finish the stroke
+    // and park when it stops. The glass's drops are thinned behind the blades and come back at the rain's rate.
+    const raining = this.rain > 0.06 && live
+    const period = this.rain > 0.5 ? 1.0 : 1.4
+    if (raining || this.wipeP > 0) {
+      this.wipeP += dt / period
+      if (this.wipeP >= 1) { this.wipeP = raining ? this.wipeP % 1 : 0 }
+      this.wipeParked = 0
+    } else { this.wipeParked += dt }
+    c.v.setWipers(0.5 - 0.5 * Math.cos(this.wipeP * Math.PI * 2))
+    const u = c.v.spec.uniforms
+    u.uWipe.value.set(this.wipeP, period, 1, this.wipeParked)
+    u.uWipeRate.value = this.rain * 0.55
+    // The dipped beam's shape on the road, the ground and what stands along them (carLamp.ts), and the tail lamps'
+    // red behind; brighter tails when braking.
+    const L = CAR_LAMP
+    const beam = on && live ? BEAM : 0
+    L.uCarLampOn.value += (beam - L.uCarLampOn.value) * (1 - Math.exp(-dt * 10))
+    if (L.uCarLampOn.value < 1) { L.uCarLampOn.value = beam ? L.uCarLampOn.value : 0 }
+    this.local(c, c.half[0] + 0.05, 0.72, 0, L.uCarLampP.value)
+    L.uCarLampF.value.set(Math.cos(c.yaw), 0, -Math.sin(c.yaw))
+    this.local(c, -c.half[0] - 0.05, 0.85, 0, L.uCarTailP.value)
+    L.uCarTailOn.value = live ? (on ? TAIL : 0) + (braking ? TAIL * 2.5 : 0) : 0
+    // And a plain spot for everything else in front: the trees over the road, a parked car, someone walking.
+    const want = on && live ? 140 : 0
     this.lamp.intensity += (want - this.lamp.intensity) * (1 - Math.exp(-dt * 10))
     this.local(c, c.half[0] + 0.05, 0.72, 0, this.lamp.position)
     this.local(c, c.half[0] + 16, -0.2, 0, this.lampAim.position)
@@ -716,6 +769,8 @@ export class Drive {
     const within = Math.min(1, (sp - lo) / Math.max(0.1, hi - lo))
     const rpm = (g === 0 ? 0.1 + 0.5 * within : 0.3 + 0.5 * within) * (c.id === 'crown' ? 0.85 : 1) + 0.15 * Math.abs(c.throttle) * (1 - within)
     this.host.audio.setEngine(c.id, rpm, Math.abs(c.throttle))
+    // The dials: the Crown's speedometer to 180 km/h and its tachometer to 8000, idling at 800; the kei's to 120.
+    c.v.setGauges(sp * 3.6 / (c.id === 'crown' ? 180 : 120), 0.1 + 0.62 * rpm)
     this.host.audio.setTyres(this.offRoad(c), sp)
   }
 

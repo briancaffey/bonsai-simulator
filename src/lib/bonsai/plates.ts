@@ -36,9 +36,18 @@ export const ATLAS = {
   suzuki: px(512, 448, 1024, 512),
   crownEmblem: px(0, 512, 256, 768),
   carGauges: px(256, 512, 512, 640),
+  /** Each of the Crown's dials alone, square: the tachometer and the speedometer; the fuel and water gauges; the radio and the heater's panel. */
+  crownTacho: px(384, 512, 512, 640),
+  crownSpeedo: px(256, 512, 384, 640),
+  crownFuel: px(0, 768, 64, 832),
+  crownTemp: px(64, 768, 128, 832),
+  crownRadio: px(128, 768, 384, 832),
+  crownHeater: px(384, 768, 640, 832),
   stickers: px(512, 512, 768, 640),
   crownFlap: px(768, 512, 1024, 576),
   keiGauge: px(768, 576, 1024, 704),
+  /** The kei's speedometer alone, square. */
+  keiDial: px(832, 576, 960, 704),
   tissue: px(256, 640, 512, 768),
   carryBadge: px(512, 640, 768, 704),
   sBadge: px(768, 704, 832, 768),
@@ -134,8 +143,8 @@ function crown (ctx: CanvasRenderingContext2D, cx: number, cy: number, s: number
   ctx.restore()
 }
 
-/** A round gauge: rim, ticks, numbers, needle at rest. */
-function gauge (ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, max: number, step: number, label: string) {
+/** A round gauge: rim, ticks, numbers, and the needle at rest unless the needle is a part of its own (`needle` false). */
+function gauge (ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, max: number, step: number, label: string, needle = true) {
   ctx.save()
   ctx.fillStyle = '#0d0f10'
   ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill()
@@ -153,8 +162,58 @@ function gauge (ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number
   }
   ctx.font = `500 ${r * 0.13}px ${SANS}`
   ctx.fillText(label, cx, cy + r * 0.42)
-  ctx.strokeStyle = '#ff7a2a'; ctx.lineWidth = 3
-  ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(a0) * r * 0.8, cy + Math.sin(a0) * r * 0.8); ctx.stroke()
+  if (needle) {
+    ctx.strokeStyle = '#ff7a2a'; ctx.lineWidth = 3
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(a0) * r * 0.8, cy + Math.sin(a0) * r * 0.8); ctx.stroke()
+  }
+  ctx.restore()
+}
+
+/** A small gauge over a quarter turn: E to F, C to H; a red end; its needle a part of its own. */
+function small (ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, lo: string, hi: string, sign: string) {
+  ctx.save()
+  ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fillStyle = '#121416'; ctx.fill()
+  const a0 = -Math.PI * 0.75; const a1 = -Math.PI * 0.25
+  ctx.strokeStyle = '#e8eef0'; ctx.lineWidth = 2
+  ctx.beginPath(); ctx.arc(cx, cy + r * 0.25, r * 0.78, a0, a1); ctx.stroke()
+  for (let k = 0; k <= 4; k++) {
+    const a = a0 + (a1 - a0) * k / 4
+    ctx.strokeStyle = (hi === 'H' && k === 4) || (lo === 'E' && k === 0) ? '#e0402a' : '#e8eef0'
+    ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * r * 0.62, cy + r * 0.25 + Math.sin(a) * r * 0.62); ctx.lineTo(cx + Math.cos(a) * r * 0.9, cy + r * 0.25 + Math.sin(a) * r * 0.9); ctx.stroke()
+  }
+  ctx.fillStyle = '#e8eef0'; ctx.font = `700 ${r * 0.34}px ${SANS}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+  ctx.fillText(lo, cx - r * 0.62, cy + r * 0.05); ctx.fillText(hi, cx + r * 0.62, cy + r * 0.05)
+  ctx.font = `600 ${r * 0.3}px ${SANS}`; ctx.fillText(sign, cx, cy + r * 0.58)
+  ctx.restore()
+}
+
+/** The radio: a long dial with its scale and pointer, two knobs, push buttons; and the heater's slides below. */
+function radio (ctx: CanvasRenderingContext2D) {
+  ctx.save()
+  ctx.fillStyle = '#17181a'; ctx.fillRect(128, 768, 256, 64)
+  ctx.fillStyle = '#c9c4b6'; ctx.fillRect(176, 778, 160, 22)
+  ctx.fillStyle = '#2a2a2a'; ctx.font = `600 9px ${SANS}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+  const fm = ['76', '80', '84', '88', '90']; const am = ['53', '60', '80', '100', '130', '160']
+  fm.forEach((t, i) => ctx.fillText(t, 186 + i * 36, 784)); am.forEach((t, i) => ctx.fillText(t, 184 + i * 29, 795))
+  ctx.fillStyle = '#d4402a'; ctx.fillRect(238, 778, 2, 22)
+  for (const x of [150, 362]) {
+    ctx.beginPath(); ctx.arc(x, 792, 13, 0, Math.PI * 2); ctx.fillStyle = '#2c2d30'; ctx.fill()
+    ctx.beginPath(); ctx.arc(x, 792, 9, 0, Math.PI * 2); ctx.fillStyle = '#8d8f93'; ctx.fill()
+  }
+  for (let k = 0; k < 5; k++) { ctx.fillStyle = '#3a3b3e'; ctx.fillRect(182 + k * 30, 808, 24, 14); ctx.fillStyle = '#5b5d61'; ctx.fillRect(184 + k * 30, 809, 20, 3) }
+  ctx.fillStyle = '#9a9ca0'; ctx.font = `600 8px ${SANS}`; ctx.fillText('TOYOTA  AM/FM', 256, 826)
+  // The heater: three slides in their slots with the words over them, and the fan's knob.
+  ctx.fillStyle = '#17181a'; ctx.fillRect(384, 768, 256, 64)
+  const words = ['AIR', 'TEMP', 'MODE']
+  words.forEach((w, i) => {
+    const x = 410 + i * 70
+    ctx.fillStyle = '#8e9094'; ctx.fillText(w, x + 25, 780)
+    ctx.fillStyle = '#050505'; ctx.fillRect(x, 794, 52, 5)
+    ctx.fillStyle = i === 1 ? '#c0392b' : '#c8c8c8'; ctx.fillRect(x + 10 + i * 9, 788, 7, 17)
+  })
+  ctx.fillStyle = '#3a7bd5'; ctx.fillRect(480, 812, 20, 3); ctx.fillStyle = '#c0392b'; ctx.fillRect(500, 812, 20, 3)
+  ctx.beginPath(); ctx.arc(618, 800, 12, 0, Math.PI * 2); ctx.fillStyle = '#2c2d30'; ctx.fill()
+  ctx.fillStyle = '#8e9094'; ctx.fillText('FAN', 618, 822)
   ctx.restore()
 }
 
@@ -176,9 +235,12 @@ export function vehicleAtlas (): CanvasTexture {
   ctx.save(); ctx.translate(768, 480); ctx.scale(1.25, 1); ctx.fillText('SUZUKI', 0, 0); ctx.restore()
   crown(ctx, 128, 660, 1.45)
   // Gauges: the speedometer and the tachometer under one hood.
-  ctx.fillStyle = '#121416'; ctx.fillRect(256, 512, 256, 128)
-  gauge(ctx, 320, 576, 58, 180, 20, 'km/h')
-  gauge(ctx, 448, 576, 58, 8, 1, 'x1000r/min')
+  // (Clear round them: each dial is cut round by its own alpha.)
+  gauge(ctx, 320, 576, 58, 180, 20, 'km/h', false)
+  gauge(ctx, 448, 576, 58, 8, 1, 'x1000r/min', false)
+  small(ctx, 32, 800, 28, 'E', 'F', 'FUEL')
+  small(ctx, 96, 800, 28, 'C', 'H', 'TEMP')
+  radio(ctx)
   // Stickers on the windscreen: the inspection mark (検査標章), square, and the round check sticker.
   ctx.fillStyle = '#fbfbf6'; ctx.fillRect(512, 512, 128, 128)
   ctx.fillStyle = '#1b3e8a'; ctx.font = `800 64px ${SANS}`; ctx.fillText('62', 576, 560)
@@ -190,8 +252,7 @@ export function vehicleAtlas (): CanvasTexture {
   ctx.fillStyle = '#1b1b1b'; ctx.fillRect(768, 512, 256, 64)
   ctx.fillStyle = '#d8d8d4'; ctx.font = `700 34px ${SANS}`; ctx.fillText('C R O W N', 896, 546)
   // The kei truck's single gauge.
-  ctx.fillStyle = '#16181a'; ctx.fillRect(768, 576, 256, 128)
-  gauge(ctx, 896, 640, 58, 120, 20, 'km/h')
+  gauge(ctx, 896, 640, 58, 120, 20, 'km/h', false)
   // A box of tissues with its cover crocheted: the box's print shows through.
   const tg = ctx.createLinearGradient(256, 640, 512, 768)
   tg.addColorStop(0, '#e8d4dc'); tg.addColorStop(1, '#d9c2cf')

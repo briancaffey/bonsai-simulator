@@ -79,7 +79,11 @@ const QUALITY: Record<Lod, Q> = {
   mid: { side: 0.1, ring: 0.5, wheel: 'mid' },
   far: { side: 0.4, ring: 0.2, wheel: 'far' }
 }
-const PART_K = { doorR: 6, doorL: 7, gateR: 8, gateL: 9, gateT: 10 } as const
+const PART_K = { doorR: 6, doorL: 7, gateR: 8, gateL: 9, gateT: 10, needleS: 11, wiperA: 12, wiperB: 13 } as const
+/** The speedometer's face, in its pod on the dash before the driver: plumb, facing back, its middle here. */
+const DIAL = { x: 1.213, y: 1.17, z: 0.3, r: 0.046 }
+/** The steering wheel's middle. */
+const WHEEL = { x: 1.06, y: 1.17, z: 0.3 }
 
 function buildCarry (lod: Lod) {
   const q = QUALITY[lod]
@@ -250,9 +254,11 @@ function buildCarry (lod: Lod) {
     // Wipers at the screen's foot.
     S.set({ ch: CH.satin, col: '#0c0c0c', grime: 0.1 })
     for (const z of [0.55, -0.12]) {
+      S.part = z > 0 ? PART_K.wiperA : PART_K.wiperB
       S.tube([new Vector3(xFront(1.12) + 0.012, 1.12, z), new Vector3(xFront(1.13) + 0.012, 1.13, z - 0.22), new Vector3(xFront(1.16) + 0.008, 1.16, z - 0.42)], 0.005, 4)
       S.box(xFront(1.1) + 0.02, 1.1, z, 0.015, 0.012, 0.012)
     }
+    S.part = PART.body
   }
 
   // ------------------------------------------------------------ the door's fittings
@@ -456,15 +462,32 @@ function cab (S: Shape, lod: Lod) {
     S.part = PART.body
   })
   // The dash: painted steel, a black pad, one gauge before the driver.
-  S.set({ ch: CH.paint, col: WHITE, grime: 0.2 })
+  // (Painted, but inside: the channel without the rain's beads.)
+  S.set({ ch: CH.satin, col: WHITE, grime: 0.2 })
   S.box(1.33, 0.95, 0, 0.07, 0.13, 0.66)
   S.set({ ch: CH.plastic, col: '#1d1d1d' })
   S.rbox(1.28, 1.09, 0, 0.09, 0.025, 0.66, 0.015, near ? 2 : 1)
+  // The speedometer in a small pod standing on the pad, seen through the wheel's upper half.
+  S.set({ ch: CH.plastic, col: '#161616' })
+  S.rbox(DIAL.x + 0.037, DIAL.y, DIAL.z, 0.035, 0.062, 0.068, 0.02, near ? 2 : 1)
+  S.rbox(DIAL.x + 0.02, DIAL.y + 0.058, DIAL.z, 0.03, 0.01, 0.07, 0.008, 1)
   if (near) {
     S.set({ ch: CH.gauge, lamp: LAMP.dash })
-    S.decal(new Vector3(1.255, 1.035, 0.3), new Vector3(0, 0, 1), new Vector3(-0.2, 1, 0).normalize(), 0.07, 0.035, ATLAS.keiGauge)
-    S.set({ lamp: LAMP.none })
+    S.decal(new Vector3(DIAL.x, DIAL.y, DIAL.z), new Vector3(0, 0, 1), new Vector3(0, 1, 0), DIAL.r, DIAL.r, ATLAS.keiDial)
+    // Its needle on a pivot of its own, made pointing up.
+    S.set({ part: PART_K.needleS, ch: CH.plastic, col: '#ff6a1a' })
+    S.box(DIAL.x - 0.005, DIAL.y + 0.016, DIAL.z, 0.001, 0.021, 0.0014)
+    S.set({ part: PART.body, col: '#0e0e0e', lamp: LAMP.none })
+    S.box(DIAL.x - 0.007, DIAL.y, DIAL.z, 0.002, 0.005, 0.005)
   }
+  // The A pillars from inside: painted steel between the screen's edge and the door's frame.
+  S.set({ ch: CH.satin, col: WHITE, grime: 0.15 })
+  S.both(() => {
+    const a = (y: number) => new Vector3(xFront(y) - 0.012, y, zHalf(y) - 0.075)
+    const b = (y: number) => new Vector3(xFront(y) - 0.075, y, zHalf(y) - 0.012)
+    S.face(a(1.12), b(1.12), b(1.58), a(1.58))
+    S.face(b(1.12), a(1.12), a(1.58), b(1.58))
+  })
   // The long shifter from the floor.
   S.set({ ch: CH.steel, col: '#1b1b1b' })
   S.tube([new Vector3(0.92, 0.6, 0.02), new Vector3(0.88, 0.85, 0.03), new Vector3(0.8, 1.05, 0.04)], 0.007, 5)
@@ -472,7 +495,7 @@ function cab (S: Shape, lod: Lod) {
   S.rbox(0.795, 1.07, 0.04, 0.02, 0.02, 0.02, 0.018, 2)
   // The steering wheel on its own pivot: thin, black, three spokes, on a steep column.
   S.set({ part: PART.steering, ch: CH.plastic, col: '#151515' })
-  S.at(1.0, 1.16, 0.3, () => {
+  S.at(WHEEL.x, WHEEL.y, WHEEL.z, () => {
     S.with(new Matrix4().makeRotationZ(-0.95), () => {
       const rim: Vector3[] = []
       const n = near ? 28 : 10
@@ -480,7 +503,7 @@ function cab (S: Shape, lod: Lod) {
       S.tube(rim, 0.01, near ? 6 : 4)
       for (const a of [Math.PI / 2, -Math.PI / 2, Math.PI]) { S.tube([new Vector3(0, 0, 0), new Vector3(-0.01, Math.cos(a) * 0.17, Math.sin(a) * 0.17)], 0.008, 4) }
       S.rbox(0.0, 0, 0, 0.02, 0.035, 0.035, 0.015, 1)
-      S.tube([new Vector3(0.02, 0, 0), new Vector3(0.36, 0, 0)], 0.022, 6)
+      S.tube([new Vector3(0.02, 0, 0), new Vector3(0.3, 0, 0)], 0.022, 6)
     })
   })
   S.set({ part: PART.body })
@@ -559,7 +582,10 @@ export function keiSpec (): VehicleSpec {
       { name: 'wheelFR', id: PART.wheelFR, at: [0, 0, 0], parent: 'steerFR' },
       { name: 'wheelRL', id: PART.wheelRL, at: [-AX, CARRY.hub, -CARRY.trackR / 2], parent: 'root' },
       { name: 'wheelRR', id: PART.wheelRR, at: [-AX, CARRY.hub, CARRY.trackR / 2], parent: 'root' },
-      { name: 'steering', id: PART.steering, at: [1.0, 1.16, 0.3] },
+      { name: 'steering', id: PART.steering, at: [WHEEL.x, WHEEL.y, WHEEL.z] },
+      { name: 'needleS', id: PART_K.needleS, at: [DIAL.x - 0.005, DIAL.y, DIAL.z] },
+      { name: 'wiperA', id: PART_K.wiperA, at: [xFront(1.1) + 0.02, 1.1, 0.55] },
+      { name: 'wiperB', id: PART_K.wiperB, at: [xFront(1.1) + 0.02, 1.1, -0.12] },
       { name: 'doorR', id: PART_K.doorR, at: [DOOR_F - 0.01, 0.8, 0.69] },
       { name: 'doorL', id: PART_K.doorL, at: [DOOR_F - 0.01, 0.8, -0.69] },
       { name: 'gateR', id: PART_K.gateR, at: [0, DECK, BEDW + 0.014] },
@@ -576,7 +602,9 @@ export function keiSpec (): VehicleSpec {
     steerRatio: 14,
     column: [-Math.cos(0.95), Math.sin(0.95), 0],
     seat: [0.52, 0.86, 0.3],
-    eyeHeight: 1.52,
+    eyeHeight: 1.45,
+    // The flat screen leans back about 20 degrees from upright.
+    wipers: { axis: [0.94, 0.34, 0], foot: 1.12, slant: 1.064, z: [0.55, -0.12], reach: 0.44, sweep: 1.75 },
     wheelRadius: CARRY.tyreR - 0.008,
     wheelbase: CARRY.wheelbase,
     track: CARRY.trackF,

@@ -29,7 +29,7 @@
 // right; the root is scaled to the scene's units (M = 2.5 to the metre).
 
 import {
-  BufferGeometry, Float32BufferAttribute, Matrix3, Matrix4, Vector3, Color, Object3D, Group, Mesh,
+  BufferGeometry, Float32BufferAttribute, Matrix3, Matrix4, Vector3, Vector4, Color, Object3D, Group, Mesh,
   MeshPhysicalMaterial, MeshBasicMaterial, DoubleSide, FrontSide, CanvasTexture, type IUniform, type ColorRepresentation
 } from 'three'
 import { OUTSIDE } from './precip'
@@ -438,6 +438,16 @@ export interface VehicleUniforms {
   uAway: IUniform<number>
   /** 1 while the eye sits inside this vehicle: its glass is seen through as glass is from inside, not as the mirror it is from outside. */
   uInside: IUniform<number>
+  /**
+   * The wipers, for the drops on the screen: (phase through a stroke 0..1, seconds a stroke takes, 1 while they
+   * work or have worked, seconds since they last parked); and the rate at which the rain sets drops back on the
+   * glass, a share of the most there can be a second.
+   */
+  uWipe: IUniform<Vector4>
+  uWipeRate: IUniform<number>
+  /** Where they sweep: the screen's foot height and its slant length a metre of height, the two pivots' z; the blades' reach and sweep. */
+  uWipeGeo: IUniform<Vector4>
+  uWipeArm: IUniform<Vector4>
 }
 
 export function vehicleUniforms (atlas: CanvasTexture | null): VehicleUniforms {
@@ -450,7 +460,11 @@ export function vehicleUniforms (atlas: CanvasTexture | null): VehicleUniforms {
     uGround: { value: 0 },
     uDust: { value: 0.3 },
     uAway: { value: 0 },
-    uInside: { value: 0 }
+    uInside: { value: 0 },
+    uWipe: { value: new Vector4(0, 1.3, 0, 1000) },
+    uWipeRate: { value: 0 },
+    uWipeGeo: { value: new Vector4(0, 1, 0, 0) },
+    uWipeArm: { value: new Vector4(0, 0, 0, 0) }
   }
 }
 
@@ -703,6 +717,9 @@ export function vehicleMaterial (u: VehicleUniforms): MeshPhysicalMaterial {
             float fac = vCh == 6.0 ? 0.8 + 0.2 * cos(fract((vObj.z + vObj.x) * 130.0) * 6.2832) : 1.0;
             // Red glass lit from behind stays red: a white-hot core reads pink.
             float hot = vCh == 18.0 ? 0.4 : (lc.g < 0.5 && lc.b < 0.5 ? 1.1 : 3.0);
+            // The dials and the radio, lit at night from behind through green filters, as the cars of the time had them.
+            // Only what is printed light on them glows: the black between stays dark.
+            if (vCh == 18.0) { lc = diffuseColor.rgb * 2.2 * mix(vec3(1.0), vec3(0.45, 1.0, 0.62), smoothstep(0.4, 0.9, lit)); }
             totalEmissiveRadiance += lc * lit * fac * hot;
           }
         }`)
@@ -729,7 +746,7 @@ export function vehicleMaterial (u: VehicleUniforms): MeshPhysicalMaterial {
         material.clearcoat = vCoat * (1.0 - vSnowK);
         material.sheenColor = vSheen;`)
   }
-  m.customProgramCacheKey = () => 'vehicle-2'
+  m.customProgramCacheKey = () => 'vehicle-3'
   return m
 }
 
@@ -752,14 +769,38 @@ export function glassMaterial (u: VehicleUniforms, tint: ColorRepresentation = '
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         uniform float uWet; uniform float uSnow; uniform float uDust; uniform float uLamp[${LAMPS}]; uniform float uInside;
+        uniform vec4 uWipe; uniform float uWipeRate; uniform vec4 uWipeGeo; uniform vec4 uWipeArm;
         varying vec4 vInfo; varying vec3 vObj; varying vec3 vObjN; varying vec3 vWorldN; varying vec3 vWorldP; varying vec2 vUvA;
-        ${NOISE}`)
+        ${NOISE}
+        // How long since a blade last swept this point of the screen, in seconds (long where none reaches).
+        float wipeSince (vec3 o, vec3 on) {
+          if (uWipe.z < 0.5 || on.x < 0.25 || uWipeArm.x <= 0.0) { return 1000.0; }
+          vec2 uv = vec2(o.z, (o.y - uWipeGeo.x) * uWipeGeo.y);
+          float best = 1000.0;
+          for (int i = 0; i < 2; i++) {
+            vec2 d = uv - vec2(i == 0 ? uWipeGeo.z : uWipeGeo.w, 0.0);
+            float r = length(d);
+            if (r < uWipeArm.x * 0.22 || r > uWipeArm.x) { continue; }
+            // Parked the blade lies toward -z (an angle of pi); it sweeps up through uWipeArm.y.
+            float f = (3.14159 - atan(d.y, d.x)) / uWipeArm.y;
+            if (f < 0.0 || f > 1.0) { continue; }
+            // The blade's angle goes as (1 - cos 2 pi phase) / 2: it passes f going up at p1 and coming down at p2.
+            float p = uWipe.x; float p1 = acos(1.0 - 2.0 * f) / 6.28318; float p2 = 1.0 - p1;
+            float t = p < p1 ? p - p2 + 1.0 : (p < p2 ? p - p1 : p - p2);
+            best = min(best, t * uWipe.y + uWipe.w);
+          }
+          return best;
+        }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         float gTint = vInfo.w;
+        float gDrop = 0.0; vec2 gDf = vec2(0.0); float gDd = 1.0; float gDr = 0.2;
         // Outside in daylight a car's glass shows the sky and what is round it, green-grey, the cabin a dim shape
         // behind: drawn as a tinted mirror (most of its colour goes to what it reflects) over a darkened view in.
         // With the glass drawn nearly metallic this colour is how much it reflects: about 0.55, green-grey.
-        diffuseColor.rgb = vec3(0.5, 0.57, 0.54) * mix(1.0, 0.8, gTint);`)
+        diffuseColor.rgb = vec3(0.5, 0.57, 0.54) * mix(1.0, 0.8, gTint);
+        // Seen from outside, the cabin behind is dark against the day, so what the eye takes from the glass is mostly
+        // the sky and the trees in it, dimmed: a darker mirror, very little seen through.
+        if (uInside < 0.5) { diffuseColor.rgb *= 0.62; }`)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
         metalnessFactor = 0.82;`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
@@ -768,30 +809,53 @@ export function glassMaterial (u: VehicleUniforms, tint: ColorRepresentation = '
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         if (uWet > 0.01) {
           // Drops on the glass, and runs where they have joined and slid.
-          vec3 q = vObj * vec3(60.0, 26.0, 60.0);
-          vec3 cq = floor(q);
-          vec3 f = fract(q) - 0.5;
-          float d = length(f.xz * vec2(1.0, 1.0)) + abs(f.y) * 0.4;
-          float h = step(0.4, vH(cq)) * smoothstep(0.32, 0.0, d) * uWet;
+          // On the glass's own face (across it, and up it however it leans), each cell with a drop or none, scattered
+          // within it and of its own size.
+          // (Up a screen leaning back, x falls as y rises: y - 0.6 x grows about as the distance up the glass does.)
+          vec2 gq = (abs(vObjN.z) > 0.5 ? vec2(vObj.x, vObj.y) : vec2(vObj.z, vObj.y - sign(vObjN.x) * vObj.x * 0.6)) * 55.0;
+          vec2 cg = floor(gq);
+          vec3 cq = vec3(cg, floor(vObj.x * 4.0));
+          vec2 f = fract(gq) - 0.5 - (vec2(vH(cq + 1.3), vH(cq + 5.9)) - 0.5) * 0.5;
+          float d = length(f * vec2(1.0, 0.85));
+          float rd = 0.1 + 0.2 * vH(cq + 3.7);
+          // Fewer where a blade has passed lately: the rain sets them back at its rate.
+          float dens = clamp(wipeSince(vObj, vObjN) * uWipeRate, 0.0, 1.0);
+          if (uWipeRate <= 0.0) { dens = 1.0; }
+          float h = step(1.0 - 0.6 * dens, vH(cq)) * smoothstep(rd, rd * 0.4, d) * uWet;
+          gDrop = h; gDf = f; gDd = d; gDr = rd;
           vec2 dh = vec2(dFdx(h), dFdy(h));
           vec3 sx = normalize(dFdx(-vViewPosition)); vec3 sy = normalize(dFdy(-vViewPosition));
           vec3 r1 = cross(sy, normal); vec3 r2 = cross(normal, sx);
           float det = dot(sx, r1);
           normal = normalize(abs(det) * normal - sign(det) * (dh.x * r1 + dh.y * r2) * 0.12);
         }`)
+      .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
+        // From outside, what the glass mirrors near the level is the wood and the hillside round it, not the open
+        // sky the scene's map holds there: only what it sends up steeply is sky; the rest is dark green-grey.
+        if (uInside < 0.5) {
+          vec3 gr = (vec4(reflect(-geometryViewDir, geometryNormal), 0.0) * viewMatrix).xyz;
+          radiance *= mix(vec3(0.14, 0.17, 0.15), vec3(1.0), smoothstep(0.45, 0.92, gr.y));
+        }`)
       .replace('#include <opaque_fragment>', `
         {
           float ndv = abs(dot(normalize(normal), normalize(vViewPosition)));
           // Square on about three quarters reflection, the cabin dim through the rest; at a slant nearly a mirror.
           float fres = pow(1.0 - ndv, 3.0);
-          float a = clamp(0.76 + fres * 0.22 + vInfo.w * 0.2, 0.0, 0.98);
+          float a = clamp(0.86 + fres * 0.12 + vInfo.w * 0.1, 0.0, 0.98);
           // From the driver's seat the cabin is dark and the day bright: the screen is clear, reflecting only at a slant.
-          if (uInside > 0.5) { a = clamp(0.07 + fres * 0.45 + vInfo.w * 0.18, 0.0, 0.85); }
+          // Drops on it catch the light from inside: each a bright speck against what is beyond.
+          if (uInside > 0.5) { a = clamp(0.07 + fres * 0.45 + vInfo.w * 0.18 + gDrop * 0.75, 0.0, 0.9); }
           diffuseColor.a = a;
+          // Seen from inside, a drop is a small lens: dark through its middle, the sky caught bright along its top.
+          if (uInside > 0.5 && gDrop > 0.0) {
+            float lit = smoothstep(-0.05, 0.25, gDf.y) * smoothstep(gDr, gDr * 0.5, gDd);
+            vec3 caught = clamp(outgoingLight * 2.5 + 0.02, 0.0, 1.0);
+            outgoingLight = mix(outgoingLight, mix(outgoingLight * 0.25, caught, lit), gDrop * 0.85);
+          }
         }
         #include <opaque_fragment>`)
   }
-  m.customProgramCacheKey = () => 'vehicle-glass-3'
+  m.customProgramCacheKey = () => 'vehicle-glass-6'
   return m
 }
 
@@ -815,6 +879,10 @@ export interface Drivable {
   spinWheels (distance: number): void
   /** Open a door (0 shut .. 1 wide). */
   setDoor (id: string, open: number): void
+  /** The wiper blades, as a share of their sweep: 0 parked, 1 at the top of the stroke. */
+  setWipers (at: number): void
+  /** The dials' needles, each as a share of its scale (0..1): the speedometer's, and the tachometer's where there is one. */
+  setGauges (speed: number, revs: number): void
   /** The doors there are. */
   doors: string[]
   /** Where the driver sits, in the root's metres (x forward, y up, z right), and the eye's height above the ground there. */
@@ -855,7 +923,14 @@ export interface VehicleSpec {
   /** Under the vehicle, the contact shadow's half-length and half-width. */
   footprint: [number, number]
   glassTint?: ColorRepresentation
+  /**
+   * The wipers: the axis they turn about (the screen's normal), the screen's foot height and slant length per metre
+   * of height, the two pivots' z, the blades' reach and how far they sweep (radians). Their pivots are 'wiperA', 'wiperB'.
+   */
+  wipers?: { axis: [number, number, number], foot: number, slant: number, z: [number, number], reach: number, sweep: number }
 }
+
+const tmpAxis = new Vector3()
 
 /** Distances in metres where the levels change, with a margin so they do not flicker. */
 const NEAR = 13; const FAR = 48; const HYST = 1.5
@@ -899,6 +974,11 @@ export class Vehicle implements Drivable {
     this.doors = Object.keys(s.doors)
     this.seat = new Vector3(...s.seat)
     this.eyeHeight = s.eyeHeight
+    if (s.wipers) {
+      const w = s.wipers
+      s.uniforms.uWipeGeo.value.set(w.foot, w.slant, w.z[0], w.z[1])
+      s.uniforms.uWipeArm.value.set(w.reach, w.sweep, 0, 0)
+    }
     this.wheelRadius = s.wheelRadius; this.wheelbase = s.wheelbase; this.track = s.track
     this.places = (s.places ?? []).map(p => new Vector3(...p))
     this.pivots.set('root', this.group); this.pivots.set('body', this.body)
@@ -1049,6 +1129,30 @@ export class Vehicle implements Drivable {
     p.rotation.set(0, 0, 0)
     p.rotation[d.axis] = d.angle * Math.max(0, Math.min(1, open))
     this.dirty = true
+  }
+
+  private wiped = 0
+  setWipers (at: number) {
+    const w = this.spec.wipers
+    if (!w || Math.abs(at - this.wiped) < 1e-4) { return }
+    this.wiped = at
+    const axis = tmpAxis.set(...w.axis).normalize()
+    for (const n of ['wiperA', 'wiperB']) {
+      const p = this.pivot(n)
+      if (p) { p.quaternion.setFromAxisAngle(axis, at * w.sweep) }
+    }
+    this.dirty = true
+  }
+
+  setGauges (speed: number, revs: number) {
+    // The dials sweep three-quarters of a turn clockwise from the lower left; the needles are made pointing up.
+    const turn = (n: string, f: number) => {
+      const p = this.pivot(n)
+      if (!p) { return }
+      const a = Math.PI * 1.25 + Math.PI * 1.5 * Math.max(0, Math.min(1, f))
+      if (Math.abs(p.rotation.x - a) > 0.004) { p.rotation.x = a; this.dirty = true }
+    }
+    turn('needleS', speed); turn('needleT', revs)
   }
 
   /** Mark the parts as moved (after the body or a pivot was turned by hand). */

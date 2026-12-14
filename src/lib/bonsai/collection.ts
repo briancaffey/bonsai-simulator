@@ -57,7 +57,7 @@ const BATCHES: Record<BatchId, { zones: ZoneId[], outdoor: boolean }> = {
   south: { zones: ['south'], outdoor: true },
   genkan: { zones: ['genkan'], outdoor: false },
   // Beyond the east wall: seen from the dry garden's side and the gate's, not over the house from the pond garden.
-  nursery: { zones: ['south', 'north'], outdoor: true }
+  nursery: { zones: ['south', 'north', 'naka', 'yard'], outdoor: true }
 }
 
 /** What a tree grows in: a bonsai pot of its own (pot.ts), or a training pot or box in the nursery. */

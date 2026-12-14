@@ -23,6 +23,7 @@ import { SlidingDoor, type DoorPlan } from './doors'
 import { SHELF, PLOT, GATE as GATE_AT } from './landform'
 import type { Floor, Solid, Wall } from './plan'
 import { IN, flatStone } from './hearth'
+import { PLOT_WALL, GEYA } from './layout'
 
 /** The ground of the approach. */
 const GY = SHELF
@@ -40,9 +41,14 @@ export const KADO_DOORS: DoorPlan[] = [
   { id: 'mon', kind: 'mon', axis: 'z', line: PLOT.x1, span: [MON.z0, MON.z1], width: 1.6, panels: [{ shut: MON.z1 - 0.8, open: MON.z1 + 1.2 }, { shut: MON.z0 + 0.8, open: MON.z0 - 1.2 }], track: 0, start: 0, zones: ['north', 'north'] }
 ]
 
+/** How far east the plot wall now runs along x = 23.6, to its post by the drive-in (layout.ts `PLOT_WALL`). */
+const WALL_TO = PLOT_WALL.extend.from
 export const KADO_FLOORS: Floor[] = [
   // The earth between the house and the north wall, from the east wall round to the west garden's wall.
   { x0: 17.45, x1: PLOT.x1 - 0.2, z0: PLOT.z0 + 0.3, z1: 4.4, y: GY, surface: 'earth', rank: 0 },
+  // And on east along the wall, the north strip: past the corridor's wall, then past the bath's.
+  { x0: GEYA.x, x1: PLOT.x1 - 0.2, z0: GEYA.annexZ, z1: PLOT.z0 + 0.3, y: GY, surface: 'earth', rank: 0 },
+  { x0: GEYA.annexX, x1: PLOT.x1 - 0.2, z0: WALL_TO, z1: GEYA.annexZ, y: GY, surface: 'earth', rank: 0 },
   // Under the gate and a few steps out into the lane.
   { x0: PLOT.x1 - 0.3, x1: PLOT.x1 + 2.2, z0: MON.z0, z1: MON.z1, y: GY + 0.02, surface: 'earth', rank: 0 },
   ...STONES.map(([x, z, s]) => ({ x0: x, x1: x, z0: z, z1: z, r: s * 1.05, y: GY + 0.07, surface: 'stone' as const, rank: 2 }))
@@ -52,10 +58,11 @@ const W = (ax: number, az: number, bx: number, bz: number): Wall => ({ a: [ax, a
 export const KADO_WALLS: Wall[] = [
   // The plot wall either side of the gate, both its faces, and its ends.
   W(PLOT.x1 - 0.3, MON.z1, PLOT.x1 - 0.3, 4.6), W(PLOT.x1 + 0.3, MON.z1, PLOT.x1 + 0.3, 4.6), W(PLOT.x1 - 0.3, MON.z1, PLOT.x1 + 0.3, MON.z1),
-  W(PLOT.x1 - 0.3, MON.z0, PLOT.x1 - 0.3, -9.45), W(PLOT.x1 + 0.3, MON.z0, PLOT.x1 + 0.3, -9.45), W(PLOT.x1 - 0.3, MON.z0, PLOT.x1 + 0.3, MON.z0),
-  // The wall between the approach and the west garden, and the plot's east wall.
-  W(IN.line, 4.33, PLOT.x1, 4.33),
-  W(17.45, PLOT.z0 + 0.42, PLOT.x1, PLOT.z0 + 0.42)
+  // South of the gate it runs on east past the house to its post by the drive-in.
+  W(PLOT.x1 - 0.3, MON.z0, PLOT.x1 - 0.3, WALL_TO), W(PLOT.x1 + 0.3, MON.z0, PLOT.x1 + 0.3, WALL_TO), W(PLOT.x1 - 0.3, MON.z0, PLOT.x1 + 0.3, MON.z0),
+  W(PLOT.x1 - 0.3, WALL_TO, PLOT.x1 + 0.3, WALL_TO),
+  // The wall between the approach and the west garden. (The plot's east wall along z -9.45 is gone: the north strip runs on.)
+  W(IN.line, 4.33, PLOT.x1, 4.33)
 ]
 
 export const KADO_SOLIDS: Solid[] = [

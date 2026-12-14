@@ -235,7 +235,21 @@ const en: Record<string, Thing> = {
   sashiki: { name: 'Cuttings', native: '挿し木', text: 'Pieces of this year\'s shoots, cut in early summer, their leaves halved, stuck in a tray of fine akadama and kept moist in the shade. Junipers, elms and azaleas root easily; pines hardly ever.' },
   toriki: { name: 'Air layer', native: '取り木', text: 'A ring of bark is stripped from a branch, and the wound is wrapped in wet sphagnum moss and clear film. Roots grow into the moss over a summer; then the branch is cut off below them and potted as a new tree.' },
   kokedama: { name: 'Moss ball', native: '苔玉', text: 'A small plant whose roots are packed in a ball of clay and peat, wrapped in moss and bound with thread, and set on a dish. It is watered by dipping the whole ball in a bowl.' },
-  kusamono: { name: 'Accent planting', native: '草物', text: 'Grass, a fern or a wild flower in a small pot, set beside a tree when it is shown. It says the season and the place: a clump of grass is a meadow, and the tree above it is a tree in that meadow.' }
+  kusamono: { name: 'Accent planting', native: '草物', text: 'Grass, a fern or a wild flower in a small pot, set beside a tree when it is shown. It says the season and the place: a clump of grass is a meadow, and the tree above it is a tree in that meadow.' },
+  // The house's new places (step 3): the east wing, its veranda and lean-tos, the court, the yard; empty as yet.
+  higashi: { name: 'Glazed veranda', native: '縁側', text: 'A corridor of boards round the outside of the rooms, behind glass doors that slide in two tracks, with wooden storm shutters outside them for the night and for storms. In winter it is the warmest place in the house; in summer the glass comes out.' },
+  toritsugi: { name: 'Guests\' hall', native: '取次', text: 'The small room behind the formal entrance where a guest is met and announced. It has three mats, a screen, and little else: it is a place to pass through, kneel, and wait to be shown in.' },
+  tsuginoma: { name: 'Second room', native: '次の間', text: 'The room before the best room. With the sliding doors between them taken out, the two become one long room for a funeral, a wedding or New Year; on other days it is where guests sit.' },
+  butsuma: { name: 'Altar room', native: '仏間', text: 'The room of the family altar, where the ancestors\' tablets stand. Rice, water and flowers are offered each morning, incense is lit, and the bell is struck before the family speaks to its dead.' },
+  nando: { name: 'Store room', native: '納戸', text: 'A room without a view, for chests of clothes, bedding out of season, boxes of dishes for guests and the hanging scrolls. Its one small window is high and barred.' },
+  sagyoba: { name: 'Workroom', native: '作業場', text: 'Where the grower works under a roof: boards to kneel on at the bench, and an earth floor a step down where soil is sieved and mixed and pots are scrubbed, wet or not.' },
+  roka: { name: 'Corridor', native: '廊下', text: 'A passage of polished boards along the back of the rooms. Wiped every morning with a wet cloth and then a dry one, the cypress takes a soft shine that the feet keep.' },
+  furo: { name: 'Bath', native: '風呂', text: 'Washing is done outside the tub, sitting on a low stool with a bucket; then the tub, deep and hot, is for soaking. The water stays clean, and the whole family uses it in turn.' },
+  nakaniwa: { name: 'Court', native: '中庭', text: 'An enclosed yard between the rooms and the workroom, open to the sun all day in winter. Trees in training stand here on benches, where the grower passes them many times a day.' },
+  garasudo: { name: 'Glass door', native: 'ガラス戸', text: 'A sliding door of thin wooden bars holding small panes of glass. Older glass is drawn rather than floated, and the world through it wavers a little as you move.' },
+  kido: { name: 'Gate', native: '木戸', text: 'A plain gate of a frame and bamboo, hung on a post, that swings into the court. It keeps out dogs and the wind more than people.' },
+  taruki: { name: 'Rafters', native: '垂木', text: 'The rafters that carry the boards and tiles of a lean-to roof. Under a low roof they are left in sight, and the ceiling is the underside of the roof boards themselves.' },
+  yard: { name: 'Yard', native: '裏庭', text: 'The working ground behind the house: where the car stands, washing dries, vegetables grow, and the hedge keeps the wood out.' }
 }
 
 const ja: Record<string, Thing> = {
@@ -463,7 +477,21 @@ const ja: Record<string, Thing> = {
   sashiki: { name: '挿し木', text: '初夏に切ったその年の枝。葉を半分に切り、細かい赤玉土のトレーに挿し、日陰で湿らせておきます。真柏やニレ、さつきはよく根付き、松はめったに付きません。' },
   toriki: { name: '取り木', text: '枝の皮を輪に剥ぎ、湿らせた水苔で包んで透明なフィルムで巻いたもの。夏のあいだに苔の中へ根が出たら、その下で枝を切り、新しい木として鉢に植えます。' },
   kokedama: { name: '苔玉', text: '小さな草木の根を土の玉に包み、苔を巻いて糸で縛り、皿に載せたもの。水は玉ごと鉢の水に浸けてやります。' },
-  kusamono: { name: '草物', text: '草やしだ、山野草を小さな鉢に植えたもの。木を飾るときに添えます。季節と場所を語り、草の一株は野原を、その上の木は野原に立つ一本の木を思わせます。' }
+  kusamono: { name: '草物', text: '草やしだ、山野草を小さな鉢に植えたもの。木を飾るときに添えます。季節と場所を語り、草の一株は野原を、その上の木は野原に立つ一本の木を思わせます。' },
+  // 増築の部屋(第三段): 東の棟、その縁側と下屋、中庭、裏庭。まだ何もない。
+  higashi: { name: '縁側', text: '部屋の外をめぐる板敷きの廊下。二本の溝を滑るガラス戸の外に、夜と嵐のための雨戸があります。冬は家でいちばん暖かく、夏はガラス戸を外します。' },
+  toritsugi: { name: '取次', text: '式台の玄関の奥で客を迎え、取り次ぐ小さな部屋。三畳に衝立があるくらいで、通り抜け、膝をつき、案内を待つ場所です。' },
+  tsuginoma: { name: '次の間', text: '座敷の手前の部屋。あいだの襖を外せば一続きの広間になり、葬式や婚礼、正月に使います。ふだんは客の控えの間です。' },
+  butsuma: { name: '仏間', text: '仏壇を置き、先祖の位牌を祀る部屋。毎朝ご飯と水と花を供え、線香を立て、りんを鳴らしてから手を合わせます。' },
+  nando: { name: '納戸', text: '眺めのない部屋。衣装箪笥や季節外れの布団、客用の器の箱、掛軸をしまいます。窓は高いところに格子の付いた小さいものが一つだけ。' },
+  sagyoba: { name: '作業場', text: '屋根の下で手入れをする場所。作業台の前は膝をつく板の間、一段下は土間で、濡れても構わずに土をふるい、配合し、鉢を洗います。' },
+  roka: { name: '廊下', text: '部屋の裏をつなぐ磨かれた板の通路。毎朝固く絞った雑巾で拭き、乾いた布で拭くと、檜は足に保たれる柔らかな艶を帯びます。' },
+  furo: { name: '風呂', text: '体は湯船の外で、低い腰掛けと桶で洗い、深く熱い湯船には浸かるだけ。湯は汚れず、家族が順に入ります。' },
+  nakaniwa: { name: '中庭', text: '部屋と作業場に囲まれた庭。冬は一日じゅう日が当たります。仕立て中の木を棚に並べ、日に何度も前を通って見ます。' },
+  garasudo: { name: 'ガラス戸', text: '細い木の桟に小さなガラスをはめた引き戸。古いガラスは引き延ばして作られ、動くと向こうの景色が少し揺らぎます。' },
+  kido: { name: '木戸', text: '枠に竹を打っただけの簡素な戸。柱に吊られ、中庭のほうへ開きます。人よりも犬と風を防ぐためのものです。' },
+  taruki: { name: '垂木', text: '下屋の野地板と瓦を支える垂木。低い屋根の下では見せたままにし、野地板の裏がそのまま天井になります。' },
+  yard: { name: '裏庭', text: '家の裏の働く場所。車を置き、洗濯物を干し、野菜を作り、生垣が林を隔てます。' }
 }
 
 const zh: Record<string, Thing> = {
@@ -691,7 +719,21 @@ const zh: Record<string, Thing> = {
   sashiki: { name: '扦插', native: '挿し木', text: '初夏剪下的当年生枝条,叶子剪去一半,插在细赤玉土的苗盘里,放在阴处保持湿润。真柏、榆和杜鹃容易生根;松几乎插不活。' },
   toriki: { name: '高压', native: '取り木', text: '在枝条上环剥一圈树皮,用湿水苔包住伤口,外面裹上透明膜。一个夏天后根长进水苔,就在根下截断枝条,作为一棵新树上盆。' },
   kokedama: { name: '苔玉', native: '苔玉', text: '小植物的根裹在一团泥炭和黏土里,外面包上苔藓,用线缠紧,放在碟子上。浇水时把整个球浸进一盆水里。' },
-  kusamono: { name: '配草', native: '草物', text: '种在小盆里的草、蕨或山野草,陈列盆景时摆在一旁。它点出季节和地方:一丛草就是一片草地,上面的树便是草地上的一棵树。' }
+  kusamono: { name: '配草', native: '草物', text: '种在小盆里的草、蕨或山野草,陈列盆景时摆在一旁。它点出季节和地方:一丛草就是一片草地,上面的树便是草地上的一棵树。' },
+  // 扩建的地方(第三步):东翼、它的檐廊和披屋、中庭、后院。还空着。
+  higashi: { name: '玻璃檐廊', native: '縁側', text: '绕在房间外侧的木板走廊,外面是在两道槽里滑动的玻璃门,再外面是夜里和风雨时关上的木板雨户。冬天这里是全屋最暖的地方;夏天把玻璃门卸下。' },
+  toritsugi: { name: '取次间', native: '取次', text: '正式玄关后面迎接和通报客人的小房间。三叠榻榻米、一面屏风,别无他物:是经过、跪坐、等候引见的地方。' },
+  tsuginoma: { name: '次间', native: '次の間', text: '上座间前面的房间。把中间的隔扇卸下,两间就连成一间长厅,办丧事、婚礼或过年时用;平时是客人坐的地方。' },
+  butsuma: { name: '佛间', native: '仏間', text: '供奉家中佛龛和祖先牌位的房间。每天早上供上米饭、清水和鲜花,点香,敲响铜磬,然后合掌。' },
+  nando: { name: '储藏间', native: '納戸', text: '没有景致的房间,放衣柜、换季的被褥、待客的碗盘箱和挂轴。只有一扇高处装着格栅的小窗。' },
+  sagyoba: { name: '作业间', native: '作業場', text: '在屋檐下做活的地方:工作台前是跪坐的木地板,低一级是泥地,筛土、配土、刷盆,弄湿也无妨。' },
+  roka: { name: '走廊', native: '廊下', text: '沿房间背面的一条擦亮的木板过道。每天早上先用湿布再用干布擦,桧木便有一层被脚步保持的柔光。' },
+  furo: { name: '浴室', native: '風呂', text: '在浴缸外坐着矮凳用木桶洗身,深而热的浴缸只用来泡。水保持干净,全家轮流使用。' },
+  nakaniwa: { name: '中庭', native: '中庭', text: '房间和作业间围起来的院子,冬天整日有阳光。正在培养的树摆在架子上,主人一天要从它们前面经过许多次。' },
+  garasudo: { name: '玻璃门', native: 'ガラス戸', text: '细木格里嵌着小块玻璃的推拉门。旧玻璃是拉制的而非浮法,人一动,对面的景物便微微晃动。' },
+  kido: { name: '木门', native: '木戸', text: '只是在框上钉了竹子的简朴小门,挂在柱子上,向中庭里开。挡的与其说是人,不如说是狗和风。' },
+  taruki: { name: '椽子', native: '垂木', text: '承托披屋望板和瓦的椽子。低矮的屋顶下就让它们露着,望板的背面就是天花板。' },
+  yard: { name: '后院', native: '裏庭', text: '屋后干活的地方:停车、晾衣、种菜,一道绿篱把树林隔在外面。' }
 }
 
 export const THINGS: Record<Lang, Record<string, Thing>> = { en, ja, zh }
@@ -728,6 +770,8 @@ export const READINGS: Record<string, string> = {
   karikomi: 'かりこみ', hinadan: 'ひなだん', shohin: 'しょうひん', sarubo: 'さるぼう', meiboku: 'めいぼく', kengaidai: 'けんがいだい', yoseue: 'よせうえ',
   nesabaki: 'ねさばき', nekiri: 'ね', kaitendai: 'かいてんだい', akadamabukuro: 'あかだまつちのふくろ', naeba: 'なえば', sozai: 'そざい', ikuseibachi: 'いくせいばち',
   kibako: 'きばこ', sashiki: 'さしき', toriki: 'とりき', kokedama: 'こけだま', kusamono: 'くさもの',
+  higashi: 'えんがわ', toritsugi: 'とりつぎ', tsuginoma: 'つぎのま', butsuma: 'ぶつま', nando: 'なんど', sagyoba: 'さぎょうば', roka: 'ろうか',
+  furo: 'ふろ', nakaniwa: 'なかにわ', garasudo: 'がらすど', kido: 'きど', taruki: 'たるき', yard: 'うらにわ',
   'species:pine': 'くろまつ', 'species:maple': 'もみじ', 'species:juniper': 'しんぱく', 'species:sakura': 'さくら', 'species:elm': 'にれ',
   'species:willow': 'やなぎ', 'species:ginkgo': 'いちょう', 'species:azalea': 'さつき', 'species:wisteria': 'ふじ', 'species:cedar': 'すぎ',
   'species:ficus': 'がじゅまる'

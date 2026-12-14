@@ -5,8 +5,14 @@
 
 import { Box3, Vector3, type Object3D } from 'three'
 
-/** The places of the house: the rooms, and the gardens round them (`north` is the approach from the gate). */
-export type ZoneId = 'zashiki' | 'south' | 'chanoma' | 'west' | 'genkan' | 'daidokoro' | 'north'
+/**
+ * The places of the house: the rooms, and the gardens round them (`north` is
+ * the approach from the gate and the road). The wing adds its rooms, the
+ * glazed veranda (`higashi`), the grower's court (`naka`) and the yard
+ * (layout.ts `PLACES`).
+ */
+export type ZoneId = 'zashiki' | 'south' | 'chanoma' | 'west' | 'genkan' | 'daidokoro' | 'north' |
+  'higashi' | 'toritsugi' | 'tsuginoma' | 'butsuma' | 'nando' | 'sagyoba' | 'roka' | 'furo' | 'naka' | 'yard'
 
 export interface DoorPlan {
   id: string
@@ -14,8 +20,9 @@ export interface DoorPlan {
    * A gate swings on its post: its first panel is the leaf, the second stands still.
    * A `mon` is the roofed gate: two board leaves, each swung in on its own post.
    * A `koshi` is a lattice door, an `itado` a plain board door: both slide, and are heavier than paper.
+   * A `garasu` is a glazed door, wavy glass in a light wooden frame, sliding.
    */
-  kind: 'shoji' | 'fusuma' | 'gate' | 'mon' | 'koshi' | 'itado'
+  kind: 'shoji' | 'fusuma' | 'gate' | 'mon' | 'koshi' | 'itado' | 'garasu'
   /** The axis the wall, and so the panels, run along. */
   axis: 'x' | 'z'
   /** Where the wall stands on the other axis. */
@@ -75,7 +82,7 @@ export class SlidingDoor {
     this.panels = panels
     this.open = this.goal = this.from = plan.start
     // Fusuma are heavier and are slid a little more slowly.
-    this.secs = { shoji: 0.85, fusuma: 1.05, gate: 1.2, mon: 1.6, koshi: 1.15, itado: 1.1 }[plan.kind]
+    this.secs = { shoji: 0.85, fusuma: 1.05, gate: 1.2, mon: 1.6, koshi: 1.15, itado: 1.1, garasu: 0.95 }[plan.kind]
     group.userData.door = plan.id
     this.place()
   }

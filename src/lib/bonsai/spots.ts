@@ -18,6 +18,7 @@ import { BENCH, WEST_BENCHES } from './bench'
 import { POND_STONE } from './pond'
 import { GENKAN_SHELF } from './genkan'
 import type { ZoneId } from './doors'
+import { PLACES as NEW_PLACES, type NewZoneId } from './layout'
 
 export type PlaceId = 'table' | 'shelf' | 'toko' | 'jiita' | 'genkan' | 'south' | 'west' | 'bench' | 'tana' | 'pond'
 /** Under a roof, under the eave of the veranda (sun but no rain), or in the open. */
@@ -110,5 +111,18 @@ export const VIEW_BOX: Record<ZoneId, { x0: number, x1: number, y0: number, y1: 
   west: { x0: -4.6, x1: 18.6, y0: -1.0, y1: 4.4, z0: 5.3, z1: 19.6 },
   genkan: { x0: 12.9, x1: 17.2, y0: FLOOR - 0.2, y1: 4.4, z0: -4.6, z1: -0.35 },
   daidokoro: { x0: 12.9, x1: 17.2, y0: FLOOR - 0.2, y1: 4.4, z0: 0.35, z1: 4.6 },
-  north: { x0: 17.9, x1: 23.0, y0: -1.0, y1: 4.4, z0: -9.0, z1: 4.0 }
+  north: { x0: 17.9, x1: 23.0, y0: -1.0, y1: 4.4, z0: -9.0, z1: 4.0 },
+  ...placeBoxes()
+}
+
+/** The new places, empty as yet: each its whole extent, kept off its walls, head under the lowest of its ceilings. */
+function placeBoxes () {
+  const out = {} as Record<NewZoneId, { x0: number, x1: number, y0: number, y1: number, z0: number, z1: number }>
+  for (const p of NEW_PLACES) {
+    const b = p.id === 'yard' ? { x0: -12.8, x1: 23.0, z0: -48, z1: -12.4 } : p.boxes.reduce((a, q) => ({ x0: Math.min(a.x0, q.x0), x1: Math.max(a.x1, q.x1), z0: Math.min(a.z0, q.z0), z1: Math.max(a.z1, q.z1) }))
+    const y0 = Math.min(...p.floors.map(f => f.y)) + 0.25
+    const m = p.roofed ? 0.45 : 0.3
+    out[p.id] = { x0: b.x0 + m, x1: b.x1 - m, y0, y1: p.roofed ? 3.9 : 4.4, z0: b.z0 + m, z1: b.z1 - m }
+  }
+  return out
 }

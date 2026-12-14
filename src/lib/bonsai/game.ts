@@ -17,7 +17,7 @@ import { dropTexture } from './textures'
 import { newSeed } from './code'
 import * as roomParts from './room'
 import { House } from './house'
-import { clear as standable, roadInfo, floorAt, zoneAt, walled, roadEnd, edgeEnd, inPlot, SOLID_GAP, ZONES, type Surface } from './plan'
+import { clear as standable, roadInfo, floorAt, zoneAt, walled, roadEnd, edgeEnd, inPlot, SOLID_GAP, ZONES, OUTDOOR, LIKE, type Surface } from './plan'
 import { SPOTS, PLACES, VIEW_BOX, spotAt, spotById, spotsOf, parseSpot, type PlaceId, type Spot } from './spots'
 import { BENCH, WEST_BENCHES } from './bench'
 import { pondSdf, WATER_Y } from './pond'
@@ -546,9 +546,14 @@ export class BonsaiGame {
     this.last = performance.now()
     this.raf = requestAnimationFrame(this.frame)
     // The rest of the house is built once the room is up, when the page is idle.
+    // Then, in a second idle pass, the east wing, its veranda, the court and the yard.
+    const idle = (fn: () => void, timeout: number) => { if ('requestIdleCallback' in window) { window.requestIdleCallback(fn, { timeout }) } else { fn() } }
     window.setTimeout(() => {
-      const go = () => { if (!this.disposed) { this.house.build(); this.prewarm(this.scene) } }
-      if ('requestIdleCallback' in window) { window.requestIdleCallback(go, { timeout: 4000 }) } else { go() }
+      idle(() => {
+        if (this.disposed) { return }
+        this.house.build(); this.prewarm(this.scene)
+        window.setTimeout(() => idle(() => { if (!this.disposed) { this.buildWing() } }, 4000), 1500)
+      }, 4000)
     }, 2500)
     // The valley round the house is built once the room is on screen.
     window.setTimeout(() => { void this.buildLand() }, 700)
@@ -590,6 +595,22 @@ export class BonsaiGame {
    * detail and the vehicles' cabins included): otherwise each is compiled the first time it comes into view, and
    * that frame stalls for 50 to 200 ms, as when the house first shows from the road.
    */
+  /**
+   * Build the second pass (the wing, the court, the yard) if it is not built,
+   * and compile its materials at once, though none of it is in view: compiling
+   * sees only what is shown, so each part is shown for the moment of the call.
+   */
+  private buildWing () {
+    if (this.disposed || this.house.wingBuilt) { return }
+    this.house.buildWing()
+    for (const o of this.house.wingParts) {
+      const was = o.visible
+      o.visible = true
+      void this.renderer.compileAsync(o, this.camera, this.scene).catch(() => {})
+      o.visible = was
+    }
+  }
+
   private prewarm (root: Object3D) {
     if (this.disposed) { return }
     const go = () => { if (!this.disposed) { void this.renderer.compileAsync(root, this.camera, this.scene).catch(() => {}) } }
@@ -1933,12 +1954,13 @@ export class BonsaiGame {
     /** The renderer itself, for timing what a slow frame did (scripts/drive-look.mjs --spikes). */
     renderer: () => this.renderer,
     /** Where the eye is in the house, what is drawn, and what is underfoot. */
-    house: () => ({ here: this.house.here, shown: this.house.shown, underfoot: this.underfoot, built: this.house.built, doors: Object.fromEntries(this.house.doors.map(d => [d.plan.id, Math.round(d.open * 100) / 100])) }),
+    house: () => ({ here: this.house.here, shown: this.house.shown, underfoot: this.underfoot, built: this.house.built, wing: this.house.wingBuilt, doors: Object.fromEntries(this.house.doors.map(d => [d.plan.id, Math.round(d.open * 100) / 100])) }),
     /** Slide a door at once, for checks and pictures. */
-    door: (id: string, open: number) => { this.house.build(); this.house.door(id)?.set(open, true) },
+    door: (id: string, open: number) => { this.buildWing(); this.house.door(id)?.set(open, true) },
     /** Stand on foot at a point, facing `yaw` (0 is toward -z), kneeling or not. */
     stand: (x: number, z: number, yaw: number, pitch = -0.1, kneel = false) => {
       this.house.build()
+      this.buildWing()
       if (this.drive?.car) { this.leaveCar() }
       if (!this.state.walk) { this.setWalk(true) }
       const f = this.feet
@@ -2059,7 +2081,7 @@ export class BonsaiGame {
     /** Put trees on spots, as a film does: spot id to species or tree number. */
     place: (trees: Record<string, string | number>) => this.filmPlace(trees),
     /** Whether the house and the land are built and no thumbnail is waiting. */
-    settled: () => this.house.built && !!this.land && !this.thumbs.busy && this.collection.ready,
+    settled: () => this.house.built && this.house.wingBuilt && !!this.land && !this.thumbs.busy && this.collection.ready,
     /** The garden's own trees: each one's level, where it is, whether it has been taken. `shown`: draw them or not, to see what they cost. */
     collection: (shown?: boolean) => { if (shown !== undefined) { this.collection.group.visible = shown } return this.collection.info() },
     piece: () => {
@@ -3308,7 +3330,7 @@ export class BonsaiGame {
     d.set(opening ? 1 : 0)
     this.audio.start()
     const kind = d.plan.kind
-    if (kind === 'gate') { this.audio.gate(opening) } else if (kind === 'shoji' || kind === 'fusuma') { this.audio.screen(kind, opening) } else { this.audio.door(kind, opening) }
+    if (kind === 'gate') { this.audio.gate(opening) } else if (kind === 'shoji' || kind === 'fusuma') { this.audio.screen(kind, opening) } else { this.audio.door(kind === 'garasu' ? 'koshi' : kind, opening) }
   }
 
   /**
@@ -3356,7 +3378,7 @@ export class BonsaiGame {
     const under = floorAt(f.x, f.z)
     // A little quicker out of doors than in the rooms, on the verandas and over the earth floors.
     const zone = zoneAt(f.x, f.z, this.house.here)
-    const out = (zone === 'north' || zone === 'south' || zone === 'west') && under?.surface !== 'boards'
+    const out = OUTDOOR.has(zone) && under?.surface !== 'boards'
     const full = kneel ? KNEEL_PACE : out ? PACE_OUT : PACE
     // The pace wanted, which the feet reach and leave at an even rate, over a moment rather than at once.
     // The direction is one of length one, so going diagonally is no quicker than going straight.
@@ -3934,7 +3956,7 @@ export class BonsaiGame {
     const aloft = this.filming ? this.camera.position.y > 30 : this.state.aerial || this.flight
     const shown = this.house.shown
     const here = this.house.here
-    const indoors = !aloft && here !== 'south' && here !== 'west' && here !== 'north'
+    const indoors = !aloft && !OUTDOOR.has(here)
     // From the air only the big things cast, and nothing under the roof is drawn.
     this.house.setAerial(!!aloft)
     // The can is shown again by its own step each frame (simulate) once the eye comes down.
@@ -3944,7 +3966,7 @@ export class BonsaiGame {
     this.kit.roll.visible = room
     if (!room && this.can.idle) { this.can.group.visible = false }
     // Indoors with nothing outside in view, no land; in the bonsai room seeing only the dry garden, only the south of it.
-    if (indoors && !shown.includes('south') && !shown.includes('west') && !shown.includes('north')) { land.group.visible = false; return }
+    if (indoors && !shown.some(z => OUTDOOR.has(z))) { land.group.visible = false; return }
     const inside = indoors && this.house.here === 'zashiki' && !shown.includes('west') && !shown.includes('chanoma')
     const view = aloft ? 'aerial' : inside ? 'room' : 'out'
     if (view !== this.landView) {
@@ -3999,7 +4021,7 @@ export class BonsaiGame {
     const p = cam.position
     const inside = !aloft && p.y < 6 && indoors(p.x, p.z)
     const here = this.house.here
-    const place = inside ? 'room' : aloft || p.y > 8 ? 'aerial' : here === 'south' || here === 'west' || here === 'north' ? here : 'room'
+    const place = inside ? 'room' : aloft || p.y > 8 ? 'aerial' : LIKE[here] ?? 'room'
     if (place !== this.envPlace) { this.envPlace = place; this.refreshEnv() }
     this.room.setEyeInside(inside)
     const mode = film ? 'film' : aloft ? 'aerial' : this.state.walk || this.viewSpot ? 'walk' : null

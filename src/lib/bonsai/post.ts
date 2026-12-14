@@ -242,13 +242,8 @@ export class Post {
     this.aoSize.set(aw, ah)
   }
 
-  /** Bytes held on the graphics card by the targets, for the record. */
-  memory () {
-    const { x: w, y: h } = this.size
-    const s = this.rt.samples || 1
-    // Multisampled colour (8) and depth (4) per sample, then the resolved colour and depth texture; two half-size targets of two halves.
-    return w * h * (12 * s + 12) + this.aoSize.x * this.aoSize.y * 4 * 2
-  }
+  /** The targets it holds on the card, for the measure (perf.ts). */
+  targets () { return [this.rt, this.aoA, this.aoB] }
 
   private draw (renderer: WebGLRenderer, mat: ShaderMaterial, target: WebGLRenderTarget | null) {
     this.quad.material = mat

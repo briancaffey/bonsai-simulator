@@ -14,7 +14,8 @@
     "test:e2e": "playwright test",
     "check": "npm run lint && npm run build && npm run test:e2e",
     "film": "node scripts/film/capture.mjs",
-    "film:cut": "node scripts/film/assemble.mjs"
+    "film:cut": "node scripts/film/assemble.mjs",
+    "measure": "node scripts/measure.mjs"
   },
   "dependencies": {
     "three": "0.187.0",

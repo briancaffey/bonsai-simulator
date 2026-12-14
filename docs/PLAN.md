@@ -109,12 +109,9 @@ Nothing is "fast enough" without a number.
 
 ## Branches
 
-In rough order. The first three make everything after them look better,
-so they go first.
-
-### 1. Measure
-
-As above. First, so every later piece has a before and after.
+In rough order. The measure has landed (`docs/MEASURE.md`, `npm run measure`,
+F2 or `?fps` for the counter). The next two make everything after them look
+better, so they go first.
 
 ### 2. Light and materials
 

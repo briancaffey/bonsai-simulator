@@ -295,6 +295,9 @@ export class SkyEnv {
     this.scene.add(dome)
   }
 
+  /** The photographs held, for the measure (perf.ts). */
+  targets () { return [...this.cache.values()] }
+
   /** The sky changed: every photograph is old. */
   stale () { for (const rt of this.cache.values()) { rt.dispose() } this.cache.clear() }
 

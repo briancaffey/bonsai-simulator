@@ -28,6 +28,7 @@ import { TreeAssets } from './assets'
 import { Specimen, type SpecimenData } from './specimen'
 import { disposePotSurfaces } from './pot'
 import { Thumbnailer } from './thumbs'
+import { Perf } from './perf'
 import type { Land } from './land'
 import { Weather, LOOKS, type WeatherChoice, type WeatherId, type SkyNow, type Look } from './sky'
 import { CameraPath, fovOf, trackAt, type Shot, type PlayOptions, type CamAt } from './film'
@@ -380,6 +381,10 @@ export class BonsaiGame {
   private viewSpot: Spot | null = null
   /** A film playing (film.ts): the shot, where in it, and everything to put back when it stops. Null in normal play. */
   private filming: Filming | null = null
+  /** The measure (perf.ts): the debug counter and `scripts/measure.mjs` read it. */
+  readonly perf: Perf
+  /** For the measure: resolution and shadows give no ground while it runs. */
+  private holdQuality = false
 
   /** Read what was saved, then build the room. */
   static async create (container: HTMLElement, onState: (s: GameState) => void): Promise<BonsaiGame> {
@@ -407,8 +412,6 @@ export class BonsaiGame {
     // AgX keeps greens green and wood warm, and lets bright water and paper ease into white (chosen by pictures over ACES and neutral).
     renderer.toneMapping = AgXToneMapping
     renderer.outputColorSpace = SRGBColorSpace
-    // The counts are for the whole frame (scene, shadow, shade and finish), reset when it starts.
-    renderer.info.autoReset = false
     container.appendChild(renderer.domElement)
     renderer.domElement.style.display = 'block'
     renderer.domElement.style.touchAction = 'none'
@@ -446,6 +449,7 @@ export class BonsaiGame {
     this.house = new House(this.room)
     this.can = new WateringCan(CAN_REST, dropTexture())
     this.thumbs = new Thumbnailer(renderer, this.assets)
+    this.perf = new Perf(renderer, this.scene, () => ({ shadowEvery: this.shadowEvery, targets: [this.env, ...this.post.targets(), ...(this.skyEnv?.targets() ?? [])] }))
     this.scene.add(this.room.group, this.kit.hand, this.kit.roll, this.kit.sawdust, this.marker, this.can.group, this.can.spray)
     // The rings: a thin line, a little lighter than what it lies on, never blinking.
     const ring = new RingGeometry(0.93, 1, 56)
@@ -1894,6 +1898,21 @@ export class BonsaiGame {
       this.stepAerial()
     },
     land: () => this.land,
+    /** The measure: what the frames since `perfReset` say (or only the last `seconds` of them). */
+    perf: (seconds?: number) => this.perf.snapshot(seconds),
+    /** Start measuring, or start again: the record so far is forgotten. */
+    perfReset: () => { this.perf.measure(); this.perf.reset() },
+    budget: () => this.perf.budget,
+    /** Hold resolution and shadows where they start, or let them give ground again. */
+    quality: (hold: boolean) => {
+      this.holdQuality = hold
+      if (hold) { this.slow = 0; this.shadowEvery = 1; this.pixelRatio = Math.min(window.devicePixelRatio || 1, 2); this.resize() }
+      return { pixelRatio: this.pixelRatio, shadowEvery: this.shadowEvery }
+    },
+    /** Put trees on spots, as a film does: spot id to species or tree number. */
+    place: (trees: Record<string, string | number>) => this.filmPlace(trees),
+    /** Whether the house and the land are built and no thumbnail is waiting. */
+    settled: () => this.house.built && !!this.land && !this.thumbs.busy,
     piece: () => {
       const p = this.pieces.find(x => x.state === 'free')
       return p ? this.toScreen(p.body.pos.clone()) : null
@@ -3487,7 +3506,9 @@ export class BonsaiGame {
     }
     this.clock += dt
     this.frameNo++
+    this.perf.begin(now)
     this.tick(dt, raw)
+    this.perf.end()
   }
 
   /** The exposure the eye is heading for, where it is and at this hour. */
@@ -3621,7 +3642,6 @@ export class BonsaiGame {
     if (!film) { this.thumbs.step() }
     this.light(dt, aloft)
     this.renderer.shadowMap.needsUpdate = film ? draw : this.frameNo % this.shadowEvery === 0
-    this.renderer.info.reset()
     if (film) {
       if (draw) { this.filmDraw(film) }
     } else {
@@ -3629,7 +3649,7 @@ export class BonsaiGame {
     }
 
     // If the machine cannot keep up, give ground: the contact shade first, then resolution, then shadows. Not while filming: a film takes the time it needs.
-    if (!film && raw < 0.2 && !this.thumbs.busy) {
+    if (!film && !this.holdQuality && raw < 0.2 && !this.thumbs.busy) {
       this.slow = this.slow * 0.97 + (raw > 0.024 ? 0.03 : 0)
       if (this.slow > 0.6 && this.clock > 4) {
         this.slow = 0

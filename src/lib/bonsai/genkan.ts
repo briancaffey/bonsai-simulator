@@ -33,6 +33,7 @@ import { FLOOR, CEIL, BEAM, type HouseKit } from './room'
 import { SlidingDoor, type DoorPlan } from './doors'
 import type { Floor, Solid, Wall } from './plan'
 import type { Season } from './species'
+import { OPENED } from './layout'
 import { NORTH, IN, DOMA, STEP_X, BOARD_Y, PART, maker, sandal, boardDoor, namePlateTexture, glowTexture, matte } from './hearth'
 
 export const GENKAN = { x0: NORTH.x0, x1: IN.line, z0: NORTH.z0, z1: NORTH.mid }
@@ -45,8 +46,15 @@ const KOSHI = { z0: -4.4, z1: -0.6, w: 1.9 }
 /** The shoe stone, the shelf where a tree is shown, the shoe shelf, the umbrella stand and the lamp. */
 const SHOE = { x: 15.02, z: -1.48, rx: 0.42, rz: 0.56, top: -1.06 }
 export const GENKAN_SHELF = { x0: HALL_X + 0.02, x1: HALL_X + 1.0, z0: -4.82, z1: -3.18, top: FLOOR + 0.42 }
-const GETA = { x0: 14.78, x1: 16.98, z0: IN.z0, z1: -4.12, h: 2.25 }
-const STAND = { x: 17.1, z: -0.4, r: 0.18 }
+/**
+ * The shoe cupboard, against the hollow wall to the kitchen since the east
+ * wall opened for the shikidai (layout.ts `OPENED`). It is made as if its
+ * back were at z0 and its doors faced +z, and then turned about its middle.
+ */
+const GETA = { ...OPENED.shoeCupboard, h: 2.25 }
+const STAND = { x: OPENED.umbrella.x, z: OPENED.umbrella.z, r: 0.18 }
+/** The opening for the shikidai in the east wall, and the board step on the earth floor before it. */
+const SHIKI = OPENED.shikidai
 const LAMP = { x: 14.12, z: -4.52 }
 
 export const GENKAN_DOORS: DoorPlan[] = [
@@ -61,11 +69,13 @@ export const GENKAN_DOORS: DoorPlan[] = [
 export const GENKAN_FLOORS: Floor[] = [
   { x0: NORTH.x0, x1: STEP_X, z0: NORTH.z0, z1: NORTH.mid, y: BOARD_Y, surface: 'boards', rank: 1 },
   { x0: STEP_X, x1: IN.line, z0: NORTH.z0, z1: NORTH.mid, y: DOMA, surface: 'earth', rank: 1 },
+  // The shikidai's board, a step up from the earth floor toward the landing.
+  { x0: SHIKI.step.x0, x1: SHIKI.step.x1, z0: SHIKI.line, z1: SHIKI.step.z1, y: SHIKI.step.y, surface: 'boards', rank: 2 },
   { x0: SHOE.x, x1: SHOE.x, z0: SHOE.z, z1: SHOE.z, r: SHOE.rx, y: SHOE.top, surface: 'stone', rank: 2 }
 ]
 
 export const GENKAN_WALLS: Wall[] = [
-  { a: [NORTH.x0, NORTH.z0], b: [IN.line, NORTH.z0] },
+  { a: [NORTH.x0, NORTH.z0], b: [SHIKI.span[0], NORTH.z0] }, { a: [SHIKI.span[1], NORTH.z0], b: [IN.line, NORTH.z0] },
   { a: [IN.line, NORTH.z0], b: [IN.line, KOSHI.z0] }, { a: [IN.line, KOSHI.z1], b: [IN.line, NORTH.mid] },
   { a: [NORTH.x0, NORTH.mid], b: [12.65, NORTH.mid] }, { a: [14.45, NORTH.mid], b: [IN.line, NORTH.mid] }
 ]
@@ -243,6 +253,13 @@ export function buildGenkan (kit: HouseKit): Genkan {
   const kamachi = part('agarikamachi')
   add(kamachi, woodBox(0.24, BOARD_Y - DOMA, -PART - IN.z0, { r: 0.012, seg: 2, grain: 'z', u: 1.4, off: r() }), keyaki, STEP_X - 0.06, (BOARD_Y + DOMA) / 2 - 0.001, (IN.z0 - PART) / 2, { cast: true })
   shade(STEP_X + 0.25, DOMA + 0.003, (IN.z0 - PART) / 2, 0.7, -PART - IN.z0, 0.5)
+  {
+    // The shikidai: one broad board on the earth floor before the opening, a step up toward the landing beyond.
+    const t = SHIKI.step
+    const sk = add(kamachi, woodBox(t.x1 - t.x0, t.y - DOMA, t.z1 - SHIKI.line, { r: 0.012, seg: 2, grain: 'x', u: 1.4, off: r() }), keyaki, (t.x0 + t.x1) / 2, (t.y + DOMA) / 2, (t.z1 + SHIKI.line) / 2, { cast: true })
+    sk.userData.info = 'agarikamachi'
+    shade((t.x0 + t.x1) / 2, DOMA + 0.003, t.z1 + 0.1, t.x1 - t.x0 + 0.3, 0.5, 0.45)
+  }
   // The step stone: a dressed block of granite between the earth and the board, its top worn a little hollow.
   const shoe = part('kutsunugi')
   {
@@ -269,8 +286,12 @@ export function buildGenkan (kit: HouseKit): Genkan {
   F.post(STEP_X, -PART + 0.03, DOMA, CEIL - DOMA, 0.2, 0.18)
   F.post(IN.x1, KOSHI.z0 - jamb / 2 - 0.02, DOMA, CEIL - DOMA, 0.18, jamb + 0.04)
   F.post(IN.x1, KOSHI.z1 + jamb / 2 + 0.02, DOMA, CEIL - DOMA, 0.18, jamb + 0.04)
-  // East: one face from the earth up.
-  F.wall('x', IN.z0, 1, NORTH.x0, IN.x1, DOMA, CEIL)
+  // East: one face from the earth up, but for the opening to the shikidai, a post at its south side.
+  const [s0, s1] = SHIKI.span
+  F.post(s0 - 0.09, IN.z0, DOMA, CEIL - DOMA, 0.18, 0.18)
+  F.wall('x', IN.z0, 1, NORTH.x0, s0 - 0.18, DOMA, CEIL)
+  F.wall('x', IN.z0, 1, s1, IN.x1, DOMA, CEIL)
+  F.wall('x', IN.z0, 1, s0 - 0.18, s1, BEAM + KH, CEIL)
   // North, round the lattice door.
   F.wall('z', IN.x1, -1, IN.z0, KOSHI.z0 - jamb, DOMA, CEIL)
   F.wall('z', IN.x1, -1, KOSHI.z1 + jamb, -PART, DOMA, CEIL)
@@ -300,7 +321,7 @@ export function buildGenkan (kit: HouseKit): Genkan {
   shade(HALL_X + 0.25, BOARD_Y + 0.003, (IN.z0 - PART) / 2, 0.9, 5.2, 0.3)
   // A dark board wainscot round the earth floor, where wet umbrellas and boots knock the wall.
   const skirt = batch()
-  skirt.box(IN.x1 - STEP_X, 0.46, 0.02, (STEP_X + IN.x1) / 2, DOMA + 0.23, IN.z0 + 0.01, { grain: 'x', u: 0.6 })
+  skirt.box(SHIKI.span[0] - 0.18 - STEP_X, 0.46, 0.02, (STEP_X + SHIKI.span[0] - 0.18) / 2, DOMA + 0.23, IN.z0 + 0.01, { grain: 'x', u: 0.6 })
   skirt.box(IN.x1 - STEP_X, 0.46, 0.02, (STEP_X + IN.x1) / 2, DOMA + 0.23, -PART - 0.01, { grain: 'x', u: 0.6 })
   skirt.box(0.02, 0.46, KOSHI.z0 - jamb - IN.z0, IN.x1 - 0.01, DOMA + 0.23, (IN.z0 + KOSHI.z0 - jamb) / 2, { grain: 'z', u: 0.6 })
   skirt.box(0.02, 0.46, -PART - KOSHI.z1 - jamb, IN.x1 - 0.01, DOMA + 0.23, (KOSHI.z1 + jamb - PART) / 2, { grain: 'z', u: 0.6 })
@@ -311,6 +332,9 @@ export function buildGenkan (kit: HouseKit): Genkan {
   // one slid back on the sandals of the house; a board on top.
   const geta = part('getabako')
   const G = GETA
+  // Turned about its middle: its back to the kitchen wall, its doors toward the lattice door's side of the earth floor.
+  geta.rotation.y = Math.PI
+  geta.position.set(G.x0 + G.x1, 0, G.z0 + G.z1)
   const gw = G.x1 - G.x0; const gd = G.z1 - G.z0; const gx = (G.x0 + G.x1) / 2; const gz = (G.z0 + G.z1) / 2
   const gb = batch()
   for (const s of [-1, 1]) { gb.box(0.05, G.h - 0.06, gd, gx + s * (gw / 2 - 0.025), DOMA + (G.h - 0.06) / 2, gz, { grain: 'y', r: 0.005 }) }
@@ -356,6 +380,7 @@ export function buildGenkan (kit: HouseKit): Genkan {
     ph.userData.info = 'denwa'
     // Slippers for guests, set out in a row on the boards at the step, toes toward the house.
     const sl: Part[] = []
+    // (Not in the turned cupboard: back in the house's own frame.)
     const cols: Array<[number, number, number]> = [[0.5, 0.2, 0.18], [0.3, 0.36, 0.48], [0.5, 0.2, 0.18], [0.3, 0.36, 0.48]]
     cols.forEach((c, i) => {
       for (const side of [-1, 1]) {
@@ -384,12 +409,13 @@ export function buildGenkan (kit: HouseKit): Genkan {
     { kind: 'geta', len: 0.42, x: G.x0 + 0.52, y: SHELVES[1] as number + 0.02, z: gz - 0.05, ry: 0 }
   ]
   // And on the earth by the step, one pair stepped out of and turned to face the door, as is done.
-  shoes.push({ kind: 'geta', len: 0.6, x: 15.72, y: DOMA, z: -0.92, ry: -Math.PI / 2 + 0.06 }, { kind: 'geta', len: 0.6, x: 15.74, y: DOMA, z: -0.62, ry: -Math.PI / 2 - 0.04 })
+  const inCupboard = shoes.length
+  shoes.push({ kind: 'geta', len: 0.6, x: 15.92, y: DOMA, z: -1.62, ry: -Math.PI / 2 + 0.06 }, { kind: 'geta', len: 0.6, x: 15.94, y: DOMA, z: -1.32, ry: -Math.PI / 2 - 0.04 })
   // On the shoe stone, the zori of whoever is at home.
   shoes.push({ kind: 'zori', len: 0.56, x: SHOE.x - 0.02, y: SHOE.top, z: SHOE.z - 0.17, ry: -Math.PI / 2 + 0.1 }, { kind: 'zori', len: 0.56, x: SHOE.x + 0.04, y: SHOE.top, z: SHOE.z + 0.14, ry: -Math.PI / 2 - 0.05 })
-  {
+  for (const [list, parent] of [[shoes.slice(0, inCupboard), geta], [shoes.slice(inCupboard), g]] as const) {
     const soles: Part[] = []; const thongs: Part[] = []; const rush: Part[] = []
-    for (const s of shoes) {
+    for (const s of list) {
       const one = sandal(s.kind, s.len, r)
       // Each shoe of the pair either side of its centre line.
       for (const side of [-1, 1]) {
@@ -399,13 +425,14 @@ export function buildGenkan (kit: HouseKit): Genkan {
       }
       one.sole.dispose(); one.thong.dispose()
     }
-    const sandals = part('geta')
+    const sandals = part('geta', parent)
     const all = [...soles.map(q => ({ geo: tint(q.geo, () => [0.78, 0.66, 0.52]), m: q.m })), ...rush.map(q => ({ geo: tint(q.geo, () => [0.78, 0.71, 0.54]), m: q.m })), ...thongs.map(q => ({ geo: tint(q.geo, () => [0.23, 0.13, 0.15]), m: q.m }))]
     add(sandals, merge(all), matte(kit, '#ffffff', { roughness: 0.9, vertexColors: true }))
-    shade(15.73, DOMA + 0.004, -0.77, 0.9, 0.9, 0.45, 'round')
   }
-  shade(gx, DOMA + 0.004, gz + 0.1, gw + 0.5, gd + 0.6, 0.6)
-  wallShade(gx, DOMA + G.h / 2, IN.z0 + 0.005, gw + 0.4, G.h + 0.3, 0.3)
+  shade(15.93, DOMA + 0.004, -1.47, 0.9, 0.9, 0.45, 'round')
+  // Its shade on the earth and on the kitchen wall, in the house's frame (it was made turned).
+  shade(gx, DOMA + 0.004, gz - 0.1, gw + 0.5, gd + 0.6, 0.6)
+  wallShade(gx, DOMA + G.h / 2, -PART - 0.005, gw + 0.4, G.h + 0.3, 0.3, Math.PI)
 
   // ------------------------------------------------------------ the shelf for one tree
   // A slab with its natural edge toward the door, on two low blocks: where one small tree is brought to greet a visitor.

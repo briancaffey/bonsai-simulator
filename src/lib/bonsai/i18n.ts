@@ -39,7 +39,7 @@ const en = {
     snap: 'Snap to base', snapOff: 'Off', snapSmall: 'Close', snapWide: 'Wide',
     wholeTree: 'Whole tree', branchPick: 'Click a branch to zoom in on it.', branchCut: 'Click to cut here.', atBase: 'at the base of the branch', thick: '{n} mm thick', falls: '{pct}% of the foliage', tooThick: 'too thick for this tool',
     walk: 'Walk', walkTip: 'Walk around the room and the garden', walkHelp: 'W A S D or the arrows to walk · I J K L or drag to look · C to kneel or stand · hold ? to ask · V to return', walkTouch: 'Hold the pad to walk · drag to look · press and hold to ask', ask: 'What is this?', askTip: 'Then click anything to read about it (or right-click it)', askOn: 'Click anything to read about it.', lookReset: 'Back to the first view', lookTip: 'Drag to turn it · right-drag, shift-drag or two fingers to move it · wheel or pinch to come closer', where: 'Where: {p}',
-    places: { zashiki: 'the bonsai room', chanoma: 'the living room', genkan: 'the entrance', daidokoro: 'the kitchen', north: 'the approach and the yard', south: 'the dry garden', west: 'the pond garden', roof: 'the roof', valley: 'the valley' }, tools: 'Tools', meters: 'Tree',
+    places: { zashiki: 'the bonsai room', chanoma: 'the living room', genkan: 'the entrance', daidokoro: 'the kitchen', north: 'the approach and the yard', south: 'the dry garden', west: 'the pond garden', roof: 'the roof', valley: 'the valley', higashi: 'the glazed veranda', toritsugi: 'the guests\' hall', tsuginoma: 'the second room', butsuma: 'the altar room', nando: 'the store room', sagyoba: 'the workroom', roka: 'the north corridor', furo: 'the bath', naka: 'the grower\'s court', yard: 'the yard' }, tools: 'Tools', meters: 'Tree',
     putDown: 'Put down', putDownTip: 'Put the tool back in the roll and leave the hand free (Esc). Click again to take it up.', bare: 'Bare', bareTip: 'Hide the leaves of this tree to see its branches (N; hold N to peek)', kneel: 'Kneel', kneelTip: 'Kneel at the table, or stand up (C)',
     // The view from above.
     aerial: 'Above', aerialTip: 'Rise over the house and its valley (G) · drag to turn · scroll to come closer',
@@ -271,7 +271,7 @@ const ja: Strings = {
     snap: '付け根に吸着', snapOff: 'なし', snapSmall: '近いとき', snapWide: '広め',
     wholeTree: '樹全体', branchPick: '枝をクリックすると拡大します。', branchCut: 'クリックでここを切ります。', atBase: '枝の付け根', thick: '太さ {n} mm', falls: '葉の {pct}%', tooThick: 'この道具には太すぎます',
     walk: '歩く', walkTip: '部屋と庭を歩いて回る', walkHelp: 'W A S D か矢印で歩く・I J K L かドラッグで見回す・C で座る/立つ・? を押したままで尋ねる・V で戻る', walkTouch: 'パッドを押して歩く・ドラッグで見回す・長押しで尋ねる', ask: 'これは何?', askTip: '続けて物をクリックすると説明が出ます(右クリックでも)', askOn: '知りたい物をクリックしてください。', lookReset: '最初の向きに戻す', lookTip: 'ドラッグで回す・右ドラッグ、Shift+ドラッグ、二本指で動かす・ホイールかピンチで寄る', where: '場所:{p}',
-    places: { zashiki: '盆栽の座敷', chanoma: '茶の間', genkan: '玄関', daidokoro: '台所', north: '門の前と裏庭', south: '枯山水の庭', west: '池の庭', roof: '屋根', valley: '谷' }, tools: '道具', meters: '樹',
+    places: { zashiki: '盆栽の座敷', chanoma: '茶の間', genkan: '玄関', daidokoro: '台所', north: '門の前と裏庭', south: '枯山水の庭', west: '池の庭', roof: '屋根', valley: '谷', higashi: '縁側', toritsugi: '取次', tsuginoma: '次の間', butsuma: '仏間', nando: '納戸', sagyoba: '作業場', roka: '北の廊下', furo: '風呂場', naka: '中庭', yard: '裏庭' }, tools: '道具', meters: '樹',
     putDown: '置く', putDownTip: '道具を道具巻きに戻して手を空けます(Esc)。もう一度押すと手に取ります。', bare: '葉を隠す', bareTip: 'この樹の葉を隠して枝ぶりを見ます(N、長押しの間だけ見ることも)', kneel: '座る', kneelTip: '卓の前に正座する/立ち上がる(C)',
     // The view from above.
     aerial: '空から', aerialTip: '家と谷の上へ昇る (G)・ドラッグで回す・スクロールで近づく',
@@ -500,7 +500,7 @@ const zh: Strings = {
     snap: '吸附到枝基', snapOff: '关', snapSmall: '靠近时', snapWide: '较宽',
     wholeTree: '整棵树', branchPick: '点击一根枝条放大查看。', branchCut: '点击在这里剪。', atBase: '枝条基部', thick: '粗 {n} 毫米', falls: '叶量的 {pct}%', tooThick: '这把工具剪不动',
     walk: '走动', walkTip: '在房间和庭院里走走', walkHelp: 'W A S D 或方向键行走 · I J K L 或拖动环顾 · 按 C 跪坐或站起 · 按住 ? 询问 · 按 V 返回', walkTouch: '按住方向键行走 · 拖动环顾 · 长按询问', ask: '这是什么?', askTip: '然后点击任何东西查看说明(也可以右键点击)', askOn: '点击想了解的东西。', lookReset: '回到最初的角度', lookTip: '拖动旋转 · 右键拖动、Shift 拖动或双指移动 · 滚轮或双指缩放', where: '位置:{p}',
-    places: { zashiki: '盆景客厅', chanoma: '起居室', genkan: '玄关', daidokoro: '厨房', north: '门前与后院', south: '枯山水庭院', west: '池泉庭院', roof: '屋顶', valley: '山谷' }, tools: '工具', meters: '树',
+    places: { zashiki: '盆景客厅', chanoma: '起居室', genkan: '玄关', daidokoro: '厨房', north: '门前与后院', south: '枯山水庭院', west: '池泉庭院', roof: '屋顶', valley: '山谷', higashi: '玻璃檐廊', toritsugi: '取次间', tsuginoma: '次间', butsuma: '佛间', nando: '储藏间', sagyoba: '作业间', roka: '北走廊', furo: '浴室', naka: '中庭', yard: '后院' }, tools: '工具', meters: '树',
     putDown: '放下', putDownTip: '把工具放回工具卷,空出手来(Esc)。再点一次就拿起。', bare: '看枝', bareTip: '隐藏这棵树的叶子,看清枝干(N;按住 N 只看一会儿)', kneel: '跪坐', kneelTip: '在桌前跪坐,或站起来(C)',
     // The view from above.
     aerial: '鸟瞰', aerialTip: '升到房子和山谷上空 (G) · 拖动旋转 · 滚动拉近',

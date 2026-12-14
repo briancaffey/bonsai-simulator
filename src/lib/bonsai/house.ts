@@ -9,13 +9,15 @@
 // The living room, the west veranda and the west garden with its pond, the
 // entrance, the kitchen and the approach from the gate are built a little
 // after the page opens, in idle time, or at once if they are needed sooner.
+// The east wing, its veranda and lean-tos, the court and the yard are built
+// after that, in a second idle pass (`buildWing`), or when the eye goes in.
 
 import { Box3, Group, Matrix4, Mesh, MeshBasicMaterial, PlaneGeometry, Vector3, Vector4, type Camera, type Object3D, type Raycaster } from 'three'
 import type { Season } from './species'
 import { FLOOR, BEAM, type Room } from './room'
 import { buildChanoma, type Chanoma } from './chanoma'
 import { buildEngawa, type Engawa } from './engawa'
-import { LINKS, DOORS, zoneAt, walled, type ZoneId } from './plan'
+import { LINKS, DOORS, OUTDOOR, zoneAt, walled, type ZoneId } from './plan'
 import { SlidingDoor } from './doors'
 import { buildBench, type Bench } from './bench'
 import { buildWestGarden, GATE, type WestGarden } from './pond'
@@ -24,13 +26,31 @@ import { buildDaidokoro, type Daidokoro } from './daidokoro'
 import { buildKado, type Kado } from './kado'
 import { DOMA } from './hearth'
 import { CLOCK } from './chanomaWarmth'
+import type { Built } from './wing'
+import { buildEngawaEast } from './engawaEast'
+import { buildToritsugi } from './toritsugi'
+import { buildTsuginoma } from './tsuginoma'
+import { buildButsuma } from './butsuma'
+import { buildNando } from './nando'
+import { buildSagyoba } from './sagyoba'
+import { buildRoka } from './roka'
+import { buildFuro } from './furo'
+import { buildNaka } from './naka'
+import { buildYard } from './yard'
+import type { HouseKit } from './room'
 
 const CLOCK_AT = new Vector3(CLOCK.x, CLOCK.y, CLOCK.z)
 /** The places under the roof; the small things under the eaves, and the tools left out on the benches, that no eye in the air can see. */
-const ROOFED = new Set<ZoneId>(['zashiki', 'chanoma', 'genkan', 'daidokoro'])
+const ROOFED = new Set<ZoneId>(['zashiki', 'chanoma', 'genkan', 'daidokoro', 'higashi', 'toritsugi', 'tsuginoma', 'butsuma', 'nando', 'sagyoba', 'roka', 'furo'])
+/** The places of the second pass, and who builds each. */
+const WING: Array<[ZoneId, (kit: HouseKit) => Built]> = [
+  ['higashi', buildEngawaEast], ['toritsugi', buildToritsugi], ['tsuginoma', buildTsuginoma], ['butsuma', buildButsuma], ['nando', buildNando],
+  ['sagyoba', buildSagyoba], ['roka', buildRoka], ['furo', buildFuro], ['naka', buildNaka], ['yard', buildYard]
+]
+const WING_IDS = new Set(WING.map(([id]) => id))
 const UNSEEN = new Set(['furin', 'geta', 'hyosatsu', 'tebukuro', 'hoki'])
-/** The doors in the north end's outer wall: the lattice door and the back door. */
-const OUTER = new Set(['genkan', 'katte'])
+/** The doors in the house's outer walls, drawn from outside when shut: the lattice door and the back door; the court's gates. */
+const OUTER = new Set(['genkan', 'katte', 'shiori2', 'nakaYard'])
 /** The layer the sun's shadow camera sees and the eye does not (room.ts): the stand-ins. */
 const SHADOW_ONLY = 1
 
@@ -77,17 +97,52 @@ export class House {
   private m = new Matrix4()
   private box = new Box3()
   /** From the air: the shadow camera's layers before, and what was hidden. */
-  private aloft: { mask: number, hid: Object3D[], built: boolean } | null = null
+  private aloft: { mask: number, hid: Object3D[], built: string } | null = null
 
   constructor (room: Room) {
     this.room = room
-    this.groups = { zashiki: room.zones.zashiki, south: room.zones.south, chanoma: null, west: null, genkan: null, daidokoro: null, north: null }
+    this.groups = {
+      zashiki: room.zones.zashiki, south: room.zones.south, chanoma: null, west: null, genkan: null, daidokoro: null, north: null,
+      higashi: null, toritsugi: null, tsuginoma: null, butsuma: null, nando: null, sagyoba: null, roka: null, furo: null, naka: null, yard: null
+    }
     this.doors = [...room.doors]
     this.bench = buildBench(room.kit)
     room.zones.south.add(this.bench.group)
   }
 
   get built () { return !!this.chanoma }
+  /** Whether the second pass (the wing and the court) is built. */
+  get wingBuilt () { return this.wing }
+  private wing = false
+
+  /** What the second pass built: the places' groups and their doors', for compiling their materials before they are seen. */
+  wingParts: Object3D[] = []
+
+  /** Build the east wing, its veranda and lean-tos, the court and the yard: empty rooms, their frames and doors. */
+  buildWing () {
+    while (!this.wing) { this.buildWingStep() }
+  }
+
+  /** Build the next place of the second pass, one at a time in idle time; what it made, to be compiled. Nothing once all are built. */
+  buildWingStep (): Object3D[] {
+    if (this.wing) { return [] }
+    this.build()
+    const kit = this.room.kit
+    const root = this.room.group
+    const next = WING.find(([id]) => !this.groups[id])
+    if (!next) { this.wing = true; return [] }
+    const [id, make] = next
+    const b = make(kit)
+    // Hidden until the next frame's culling says otherwise.
+    b.group.visible = false
+    this.groups[id] = b.group
+    root.add(b.group)
+    const made: Object3D[] = [b.group]
+    for (const d of b.doors) { d.group.visible = false; root.add(d.group); this.doors.push(d); made.push(d.group) }
+    this.wingParts.push(...made)
+    if (WING.every(([w]) => this.groups[w])) { this.wing = true }
+    return made
+  }
 
   /** Build the living room and the west veranda, if they are not built yet. */
   build () {
@@ -167,16 +222,17 @@ export class House {
     const p = camera.position
     this.here = zoneAt(p.x, p.z, this.here)
     if (!this.chanoma && this.here !== 'zashiki' && this.here !== 'south') { this.build() }
+    if (!this.wing && WING_IDS.has(this.here)) { this.buildWing() }
     const seen = this.visible(camera)
     for (const [id, grp] of Object.entries(this.groups) as Array<[ZoneId, Group | null]>) {
       if (grp) { grp.visible = seen.has(id) }
     }
     // A door shows from either side; the gate, out in the west garden's corner, only with the west garden.
     // From outside the north end, its outer doors are drawn even when neither side is: shut, each is part of the wall that shades the ground beyond.
-    const outside = this.here === 'north' || this.here === 'west'
+    const outside = OUTDOOR.has(this.here) && this.here !== 'south'
     for (const d of this.doors) {
       const [a, b] = d.plan.zones
-      d.group.visible = d.plan.kind === 'gate' ? seen.has('west') : seen.has(a) || seen.has(b) || (outside && OUTER.has(d.plan.id))
+      d.group.visible = d.plan.id === 'shiorido' ? seen.has('west') : seen.has(a) || seen.has(b) || (outside && OUTER.has(d.plan.id))
     }
     this.shown = [...seen]
     if (this.chanoma && seen.has('chanoma')) { this.chanoma.update(time, dt) }
@@ -195,10 +251,11 @@ export class House {
   /** From above: the verandas and gardens, the doors seen from outside; the rooms under the roof are not drawn. */
   showOutside (also = false) {
     // With `also`, the gardens are added to what is seen already: a camera filming over a wall or a roof.
-    for (const [id, grp] of Object.entries(this.groups) as Array<[ZoneId, Group | null]>) { if (grp) { grp.visible = (also && grp.visible) || id === 'south' || id === 'west' || id === 'north' } }
+    for (const [id, grp] of Object.entries(this.groups) as Array<[ZoneId, Group | null]>) { if (grp) { grp.visible = (also && grp.visible) || OUTDOOR.has(id) } }
     // Doors between two rooms under the roof are not seen from the air.
     for (const d of this.doors) { d.group.visible = also || !d.plan.zones.every(z => ROOFED.has(z)) }
-    const shown = also ? [...new Set<ZoneId>([...this.shown, 'south', 'west', 'north'])] : ['south', 'west', 'north'] as ZoneId[]
+    const out = [...OUTDOOR].filter(id => this.groups[id])
+    const shown = also ? [...new Set<ZoneId>([...this.shown, ...out])] : out
     for (const p of this.plugs) { p.mesh.visible = !also || !shown.includes(p.zone) }
     if (this.sill) { this.sill.visible = true }
     this.shown = shown
@@ -211,11 +268,11 @@ export class House {
    */
   setAerial (on: boolean) {
     // The rest of the house may be built while the eye is up.
-    if (on === !!this.aloft && (!on || this.aloft?.built === this.built)) { return }
+    if (on === !!this.aloft && (!on || this.aloft?.built === `${this.built}${this.wing}`)) { return }
     const layers = this.room.sun.shadow.camera.layers
     if (on) {
-      const a = this.aloft ?? { mask: layers.mask, hid: [], built: false }
-      a.built = this.built
+      const a = this.aloft ?? { mask: layers.mask, hid: [] as Object3D[], built: '' }
+      a.built = `${this.built}${this.wing}`
       const hid: Object3D[] = []
       this.room.group.traverse((o) => { if (o.visible && UNSEEN.has(o.userData.info)) { hid.push(o) } })
       for (const o of hid) { o.visible = false; a.hid.push(o) }

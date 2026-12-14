@@ -19,6 +19,7 @@ import type { BufferGeometry, Intersection, Material, Mesh, Object3D, Scene } fr
 import { Matrix4, Sphere, Vector3 } from 'three'
 import { zoneAt } from './plan'
 import { CEIL } from './room'
+import { PLACES } from './layout'
 
 /** A run of a merged geometry's index that belongs to one named piece. */
 export interface InfoRange { start: number, count: number, info: string }
@@ -120,17 +121,24 @@ export function answerOf (hit: Intersection): Answer | null {
 // ---------------------------------------------------------------- where
 
 /** The places a thing can be, for the card's second line. */
-export type Where = 'zashiki' | 'chanoma' | 'genkan' | 'daidokoro' | 'north' | 'south' | 'west' | 'roof' | 'valley'
+export type Where = 'zashiki' | 'chanoma' | 'genkan' | 'daidokoro' | 'north' | 'south' | 'west' | 'roof' | 'valley' |
+  'higashi' | 'toritsugi' | 'tsuginoma' | 'butsuma' | 'nando' | 'sagyoba' | 'roka' | 'furo' | 'naka' | 'yard'
 
 /** The rooms under the roof. */
-const ROOMS = new Set<Where>(['zashiki', 'chanoma', 'genkan', 'daidokoro'])
+const ROOMS = new Set<Where>(['zashiki', 'chanoma', 'genkan', 'daidokoro', ...PLACES.filter(p => p.roofed).map(p => p.id)])
+/** The ground under the roofs, the old house's and the new places': for finding the room a piece of the outside stands against. */
+const UNDER_ROOF = [{ x0: -4.99, x1: 17.5, z0: -4.99, z1: 4.99 }, ...PLACES.filter(p => p.roofed).flatMap(p => p.boxes.map(b => ({ x0: b.x0 + 0.01, x1: b.x1 - 0.01, z0: b.z0 + 0.01, z1: b.z1 - 0.01 })))]
+/** The wing and its lean-tos under their eaves, and how far their eaves' edges reach (the lean-tos' eaves out to x 21.2 and -1.2, the hipped end to z -35.6). */
+const inWing = (x: number, z: number, m: number) => x > -1.3 - m && x < 21.3 + m && z > -37.5 - m && z < -5
+/** The yard reaches farther from the house than the valley's line round it: it is still the yard. */
+const inYard = (x: number, z: number) => x > -14 && x < 23.9 && z > -50.5 && z < -9
 /**
  * The house's own fabric, and the verandas' (posts, rails, sills, boards,
  * ceilings, eaves, gutters, walls, foundation stones, the doors and windows in the
  * outer wall): out under the eaves it belongs to the room it stands against,
  * not to the garden or the approach it stands in.
  */
-const FABRIC = new Set(['engawa', 'tenjo', 'hashira', 'kamoi', 'shikii', 'nageshi', 'beams', 'hisashi', 'soseki', 'plaster', 'shitamiita', 'doban', 'toi', 'tatedoi', 'kusaritoi', 'shoji', 'fusuma', 'hikido', 'itado', 'koshido', 'mado', 'katteguchi', 'kutsunugi'])
+const FABRIC = new Set(['engawa', 'tenjo', 'hashira', 'kamoi', 'shikii', 'nageshi', 'beams', 'hisashi', 'soseki', 'plaster', 'shitamiita', 'doban', 'toi', 'tatedoi', 'kusaritoi', 'shoji', 'fusuma', 'hikido', 'itado', 'koshido', 'mado', 'katteguchi', 'kutsunugi', 'garasudo', 'taruki'])
 /** The house's roof tiles, wherever over the eaves they are hit. */
 const ROOFING = new Set(['kawara', 'munagawara', 'onigawara', 'kemuridashi'])
 
@@ -141,15 +149,21 @@ const ROOFING = new Set(['kawara', 'munagawara', 'onigawara', 'kemuridashi'])
  */
 export function whereIs (p: Vector3, key?: string): Where {
   const z = zoneAt(p.x, p.z, 'valley' as never) as unknown as Where
-  if (Math.hypot(p.x - 6, p.z) > 46) { return 'valley' }
+  if (Math.hypot(p.x - 6, p.z) > 46 && !inYard(p.x, p.z)) { return 'valley' }
   // Under the roofs' drip lines; the eaves' own edges and gutters reach a little past them
   // (the gutter round the bonsai room's lower roofs hangs out to 8.35 m, its outer lip past that).
-  const eaves = p.x > -7.4 && p.x < 19.9 && p.z > -7.4 && p.z < 7.4
-  const edge = p.x > -8.6 && p.x < 20.5 && p.z > -8.6 && p.z < 8.6
+  const eaves = (p.x > -7.4 && p.x < 19.9 && p.z > -7.4 && p.z < 7.4) || inWing(p.x, p.z, 0)
+  const edge = (p.x > -8.6 && p.x < 20.5 && p.z > -8.6 && p.z < 8.6) || inWing(p.x, p.z, 1.2)
   if (edge && key && ROOFING.has(key)) { return 'roof' }
   if (edge && key && FABRIC.has(key) && !ROOMS.has(z)) {
-    // The room it stands against: the nearest point inside the house's walls.
-    return zoneAt(Math.min(17.5, Math.max(-4.99, p.x)), Math.min(4.99, Math.max(-4.99, p.z)), 'zashiki') as Where
+    // The room it stands against: the nearest point under the roofs.
+    let best = Infinity; let bx = 0; let bz = 0
+    for (const b of UNDER_ROOF) {
+      const x = Math.min(b.x1, Math.max(b.x0, p.x)); const zz = Math.min(b.z1, Math.max(b.z0, p.z))
+      const d = Math.hypot(x - p.x, zz - p.z)
+      if (d < best) { best = d; bx = x; bz = zz }
+    }
+    return zoneAt(bx, bz, 'zashiki') as Where
   }
   if (z === 'valley') { return 'valley' }
   // Above the ceilings it is the roof.

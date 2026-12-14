@@ -87,7 +87,7 @@ try {
   await page.waitForTimeout(1500)
   // Stand once so the house is built and walking is on, then keep the pointer in the room.
   await page.evaluate(() => window.__bonsai.debug.stand(0.2, 2.9, 0, -0.1))
-  await page.waitForFunction(() => window.__bonsai.debug.house().built, null, { timeout: 60_000 }).catch(() => {})
+  await page.waitForFunction(() => window.__bonsai.debug.house().built && window.__bonsai.debug.house().wing, null, { timeout: 60_000 }).catch(() => {})
   await page.mouse.move(640, 400)
   await page.waitForTimeout(800)
 

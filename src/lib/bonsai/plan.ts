@@ -20,6 +20,18 @@ import { DAIDOKORO_DOORS, DAIDOKORO_FLOORS, DAIDOKORO_WALLS, DAIDOKORO_SOLIDS } 
 import { KADO_DOORS, KADO_FLOORS, KADO_WALLS, KADO_SOLIDS } from './kado'
 import { heightAt, woodAt, nearest, along, ROAD, ROAD_HALF, halfAt, BAYS, RAIL, YARD, PLOT, LAND } from './landform'
 import { roadPosts } from './road'
+import { PLACES, OUTDOOR_BOXES, LINK_BOXES, OPENED, OUTDOOR as OUTDOOR_LIST, OUTDOOR_LIKE, DOORS as WING_SPECS, PLOT_WALL } from './layout'
+import { WING_PLANS } from './wing'
+import { HIGASHI_FLOORS, HIGASHI_WALLS, HIGASHI_SOLIDS } from './engawaEast'
+import { TORITSUGI_FLOORS, TORITSUGI_WALLS, TORITSUGI_SOLIDS } from './toritsugi'
+import { TSUGINOMA_FLOORS, TSUGINOMA_WALLS, TSUGINOMA_SOLIDS } from './tsuginoma'
+import { BUTSUMA_FLOORS, BUTSUMA_WALLS, BUTSUMA_SOLIDS } from './butsuma'
+import { NANDO_FLOORS, NANDO_WALLS, NANDO_SOLIDS } from './nando'
+import { SAGYOBA_FLOORS, SAGYOBA_WALLS, SAGYOBA_SOLIDS } from './sagyoba'
+import { ROKA_FLOORS, ROKA_WALLS, ROKA_SOLIDS } from './roka'
+import { FURO_FLOORS, FURO_WALLS, FURO_SOLIDS } from './furo'
+import { NAKA_FLOORS, NAKA_WALLS, NAKA_SOLIDS } from './naka'
+import { YARD_FLOORS, YARD_WALLS, YARD_SOLIDS } from './yard'
 
 export type { ZoneId } from './doors'
 /** What is underfoot; water is never stood on (`clear` refuses it), only bridged. */
@@ -60,7 +72,13 @@ const BOARDS = FLOOR - 0.02
 const rect = (x0: number, x1: number, z0: number, z1: number, y: number, surface: Surface, rank = 0): Floor => ({ x0, x1, z0, z1, y, surface, rank })
 const g = GARDEN_BOUNDS
 
-export const DOORS: DoorPlan[] = [...ZASHIKI_DOORS, ...CHANOMA_DOORS, GATE, ...GENKAN_DOORS, ...DAIDOKORO_DOORS, ...KADO_DOORS]
+/** The places with open sky over them: the gardens, the approach, the court and the yard (layout.ts). */
+export const OUTDOOR: ReadonlySet<ZoneId> = new Set(OUTDOOR_LIST as ZoneId[])
+/** For weather and light by place: the outdoor place whose a new one borrows (the court the south's, the yard the north's). */
+export const LIKE: Partial<Record<ZoneId, 'south' | 'north' | 'west'>> = { south: 'south', north: 'north', west: 'west', ...OUTDOOR_LIKE }
+
+/** The doors of the old house and its gardens, then the new places' that open (wing.ts; those behind shutters are wall). */
+export const DOORS: DoorPlan[] = [...ZASHIKI_DOORS, ...CHANOMA_DOORS, GATE, ...GENKAN_DOORS, ...DAIDOKORO_DOORS, ...KADO_DOORS, ...WING_PLANS]
 
 export const FLOORS: Floor[] = [
   // Inside.
@@ -82,7 +100,10 @@ export const FLOORS: Floor[] = [
   // The north end of the house: the entrance and the kitchen, with their earth floors, and the approach from the gate.
   ...GENKAN_FLOORS,
   ...DAIDOKORO_FLOORS,
-  ...KADO_FLOORS
+  ...KADO_FLOORS,
+  // The places the house grows into: the wing, its veranda and lean-tos, the court.
+  ...HIGASHI_FLOORS, ...TORITSUGI_FLOORS, ...TSUGINOMA_FLOORS, ...BUTSUMA_FLOORS, ...NANDO_FLOORS,
+  ...SAGYOBA_FLOORS, ...ROKA_FLOORS, ...FURO_FLOORS, ...NAKA_FLOORS, ...YARD_FLOORS
 ]
 
 const W = (ax: number, az: number, bx: number, bz: number): Wall => ({ a: [ax, az], b: [bx, bz] })
@@ -103,14 +124,30 @@ export const WALLS: Wall[] = [
   W(g.wallX + SOLID_GAP + 0.9 - WALL_GAP, gz0, g.wallX + SOLID_GAP + 0.9 - WALL_GAP, gz1),
   W(g.wallX - 1, gz0, -5, gz0),
   W(g.wallX - 1, gz1, -5 + 0.1, gz1),
-  W(-5, gz0, -5, -5),
+  // The house's east end, beyond the bonsai room's corner: a post either side of the glazed door into corridor A, the wicket into the court.
+  ...OPENED.southEastWall.keep.map(([a, b]) => W(-5, a, -5, b)),
+  ...WING_SPECS.filter(d => d.shut && d.id === 'higashiS').map(d => W(-5, d.span[0], -5, d.span[1])),
   // The west garden's walls, and the far side of the dry garden's.
   ...ENGAWA.walls.map(([ax, az, bx, bz]) => W(ax, az, bx, bz)),
   // The entrance, the kitchen and the approach.
   ...GENKAN_WALLS,
   ...DAIDOKORO_WALLS,
-  ...KADO_WALLS
+  ...KADO_WALLS,
+  // The new places, each partition once.
+  ...unique([HIGASHI_WALLS, TORITSUGI_WALLS, TSUGINOMA_WALLS, BUTSUMA_WALLS, NANDO_WALLS, SAGYOBA_WALLS, ROKA_WALLS, FURO_WALLS, NAKA_WALLS, YARD_WALLS].flat())
 ]
+
+/** Walls less those drawn twice (a partition is each room's edge). */
+function unique (list: Wall[]): Wall[] {
+  const key = (w: Wall) => [w.a[0], w.a[1], w.b[0], w.b[1]].map(v => Math.round(v * 100)).join(':')
+  const seen = new Set<string>()
+  return list.filter(w => {
+    const k = key(w); const k2 = key({ a: w.b, b: w.a })
+    if (seen.has(k) || seen.has(k2)) { return false }
+    seen.add(k)
+    return true
+  })
+}
 
 /** The nursery row outside the plot's east wall, with a hand's room round it: a walker and a car keep off it. */
 export const NURSERY = { x0: -6.6, x1: 1.8, z0: -13.4, z1: -10.4 }
@@ -135,23 +172,32 @@ export const SOLIDS: Solid[] = [
   ...GENKAN_SOLIDS,
   ...DAIDOKORO_SOLIDS,
   ...KADO_SOLIDS,
+  ...HIGASHI_SOLIDS, ...TORITSUGI_SOLIDS, ...TSUGINOMA_SOLIDS, ...BUTSUMA_SOLIDS, ...NANDO_SOLIDS,
+  ...SAGYOBA_SOLIDS, ...ROKA_SOLIDS, ...FURO_SOLIDS, ...NAKA_SOLIDS, ...YARD_SOLIDS,
   // Out on the road: the utility poles and the curve mirror's pole.
   ...roadPosts(),
   // In the yard, the nursery's benches and boxes along the plot's east wall (collection.ts: RUN_A, RUN_B, BOX).
   NURSERY
 ]
 
+/**
+ * Looked up in this order (layout.ts `ZONE_ORDER`): the rooms, old and new,
+ * the court, the gardens, the yard last (its box takes in all that is left
+ * east of the house).
+ */
 export const ZONES: Zone[] = [
   { id: 'zashiki', box: { x0: -5, x1: 5, z0: -5, z1: 5 } },
   { id: 'chanoma', box: { x0: CHANOMA.x0, x1: CHANOMA.x1, z0: CHANOMA.z0, z1: CHANOMA.z1 } },
   { id: 'genkan', box: { x0: CHANOMA.x1, x1: 17.53, z0: -5, z1: 0 } },
   { id: 'daidokoro', box: { x0: CHANOMA.x1, x1: 17.53, z0: 0, z1: 5 } },
-  { id: 'north', box: { x0: 17.53, x1: 60, z0: -60, z1: 4.6 } },
-  // Outside the walls, the road and the yard count as the approach: what is seen from there is seen from the gate.
+  ...(['higashi', 'toritsugi', 'tsuginoma', 'butsuma', 'nando', 'sagyoba', 'roka', 'furo', 'naka'] as const).flatMap(id =>
+    (PLACES.find(p => p.id === id)?.boxes ?? []).map(box => ({ id, box }))),
+  { id: 'north', box: OUTDOOR_BOXES.north },
+  // Out along the road beyond the plot wall, the approach: what is seen from there is seen from the gate.
   { id: 'north', box: { x0: PLOT.x1 + 0.3, x1: LAND.x1 + 20, z0: LAND.z0 - 20, z1: LAND.z1 + 20 } },
-  { id: 'north', box: { x0: LAND.x0 - 20, x1: 17.53, z0: LAND.z0 - 20, z1: PLOT.z0 - 0.3 } },
-  { id: 'south', box: { x0: -40, x1: -5, z0: -40, z1: g.z1 + 0.14 } },
-  { id: 'west', box: { x0: -40, x1: 40, z0: ENGAWA.z0, z1: 40 } }
+  { id: 'south', box: OUTDOOR_BOXES.south },
+  { id: 'west', box: OUTDOOR_BOXES.west },
+  { id: 'yard', box: (PLACES.find(p => p.id === 'yard')?.boxes ?? [])[0] as Zone['box'] }
 ]
 
 export const LINKS: Link[] = [
@@ -160,7 +206,11 @@ export const LINKS: Link[] = [
   { a: 'daidokoro', b: 'north', box: [17.43, 17.62, 1.25, 2.55, 2.6, 4.0] },
   { a: 'north', b: 'west', box: [17.56, 23.6, 1.3, 12, 4.3, 4.9] },
   // Round the corner of the veranda, in the open air, between the house and the dry garden's wall.
-  { a: 'south', b: 'west', box: [-5.05, -4.95, GROUND, 4.6, ENGAWA.z0, g.z1 + 0.2] }
+  { a: 'south', b: 'west', box: [-5.05, -4.95, GROUND, 4.6, ENGAWA.z0, g.z1 + 0.2] },
+  // Through the veranda's glass, over the court's fence, along the north strip (layout.ts).
+  ...LINK_BOXES.map(l => ({ a: l.a as ZoneId, b: l.b as ZoneId, box: l.box })),
+  // From the road over the plot wall's run east, and in at the drive-in.
+  { a: 'north', b: 'yard', box: [PLOT_WALL.extend.line - 0.1, PLOT_WALL.extend.line + 0.1, GROUND, 6, PLOT_WALL.driveIn.span[0], PLOT_WALL.extend.to] }
 ]
 
 // ---------------------------------------------------------------- outside the walls
@@ -234,6 +284,12 @@ export function steepness (x: number, z: number): number {
 export type Outdoor = 'road' | 'verge' | 'yard'
 /** Whether a point is in the walled plot, or within `m` of its wall. */
 export const inPlot = (x: number, z: number, m: number) => x > PLOT.x0 - m && x < PLOT.x1 + m && z > PLOT.z0 - m && z < PLOT.z1 + m
+/**
+ * Whether a point is on the house's new ground, or within `m` of it: the
+ * wing, the lean-tos, the glazed veranda and the court. None of it is open
+ * ground: not for wheels, and on foot only by its own floors.
+ */
+export const built = (x: number, z: number, m: number) => PLACES.some(p => p.id !== 'yard' && p.boxes.some(b => x > b.x0 - m && x < b.x1 + m && z > b.z0 - m && z < b.z1 + m))
 /** Along the stretch where the guard rail runs, the valley side ends at the rail. */
 const railed = (s: number) => s > RAIL[0] - 0.5 && s < RAIL[1] + 1
 
@@ -244,7 +300,7 @@ const railed = (s: number) => s > RAIL[0] - 0.5 && s < RAIL[1] + 1
  */
 function outdoorOf (x: number, z: number): Outdoor | null {
   if (x < LAND.x0 + EDGE || x > LAND.x1 - EDGE || z < LAND.z0 + EDGE || z > LAND.z1 - EDGE) { return null }
-  if (inPlot(x, z, 0.6)) { return null }
+  if (inPlot(x, z, 0.6) || built(x, z, 0)) { return null }
   const rd = nearest(ROAD, x, z)
   if (rd.s < ROAD_OPEN[0] || rd.s > ROAD_OPEN[1]) { return null }
   const d = rd.d - halfAt(rd)

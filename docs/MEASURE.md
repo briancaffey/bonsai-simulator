@@ -189,6 +189,13 @@ Times are milliseconds from navigation, seen from a loop on
 `requestAnimationFrame`: a time is when the main thread was next free to
 notice, which is also when a visitor could.
 
+Two things to know when reading it. The page is served from this machine,
+so the network costs nothing and warm reads like cold: warm says what a
+return visit costs once the scripts are cached, not what a slow connection
+costs. And its `gpu ms` is taken capped at 60, where the card idles at low
+clocks between frames, so it reads two to three times the frame measure's
+uncapped figure for the same view; compare it only with itself.
+
 `tests/e2e/perf.spec.ts` keeps a loose version of this as a test (the same
 probe): it fails if the opening view takes outrageously long or a task after
 the first frame freezes the page for seconds.

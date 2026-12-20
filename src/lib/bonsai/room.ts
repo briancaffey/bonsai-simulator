@@ -1456,6 +1456,8 @@ export function buildRoom (seed: number, wind: Wind): Room {
       gl.deleteFramebuffer(fb)
       renderer.properties.remove(shadowMap)
     }
+    // The new map holds nothing yet: drawn again before the next frame reads it.
+    renderer.shadowMap.needsUpdate = true
     fitShadow()
   }
 

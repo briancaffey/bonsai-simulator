@@ -11,7 +11,7 @@ import {
   Group, Mesh, InstancedMesh, BoxGeometry, PlaneGeometry, CircleGeometry, CylinderGeometry, TorusGeometry, SphereGeometry, ShapeGeometry,
   Shape, Path, ExtrudeGeometry, MeshStandardMaterial, MeshPhysicalMaterial, MeshBasicMaterial, PointsMaterial, Points, BufferGeometry, Float32BufferAttribute,
   DirectionalLight, HemisphereLight, PointLight, WebGLRenderTarget, DepthTexture, RedFormat, UnsignedShortType, DepthFormat, LessEqualCompare, LinearFilter, Color, Vector2, Vector3, Matrix4, Quaternion, Euler, DoubleSide, AdditiveBlending,
-  type Material, type Texture, type Object3D, type Box3
+  type Material, type Texture, type Object3D, type Box3, type WebGLRenderer
 } from 'three'
 import { makeRng, rand, lerp, smooth, noise3, type Rng } from './rng'
 import {
@@ -50,7 +50,7 @@ export const TOOL_ROLL = new Vector3(0, 0, 0.7)
 export const BOOK = new Vector3(-1.25, 0, 0.9)
 const HALF = 5
 export const CEIL = 5.2
-/** The sun's one shadow map, texels a side. */
+/** The sun's one shadow map, texels a side, at the top quality level (quality.ts gives the others theirs). */
 const SHADOW_MAP = 4096
 export const BEAM = 3.6
 /** Width of a shoji or fusuma panel. */
@@ -140,6 +140,12 @@ export interface Room {
    * null, round the room, its veranda and the garden bench, as at the table.
    */
   setShadowFocus (at: Vector3 | null, reach?: number): void
+  /**
+   * The sun's shadow map: depth alone (no colour attachment the shadow
+   * never reads), at `size` texels a side. Without this call three makes it
+   * on first use at the full size, with a byte of colour beside it.
+   */
+  setShadowMap (renderer: WebGLRenderer, size: number): void
   /** Whether the eye is under the roof: paper screens glow with the light on their far side. */
   setEyeInside (inside: boolean): void
   sun: DirectionalLight
@@ -1257,7 +1263,10 @@ export function buildRoom (seed: number, wind: Wind): Room {
   // One map, fitted round what the eye can see from where it is (see `fitShadow`).
   // Made here rather than by three, which would give it a 32-bit depth and an
   // unused four-byte colour: 16 bits of depth over the shadow camera's 60-odd
-  // units is a step of a millimetre, and the colour a byte. 48 MB, not 128.
+  // units is a step of a millimetre. Three's render target must have a colour
+  // texture; `setShadowMap` gives it a framebuffer of depth alone instead
+  // (32 MB at 4096, 8 at 2048; with three's byte of colour it was 48).
+  let mapSize = SHADOW_MAP
   sun.shadow.mapSize.set(SHADOW_MAP, SHADOW_MAP)
   const shadowMap = new WebGLRenderTarget(SHADOW_MAP, SHADOW_MAP, { format: RedFormat, generateMipmaps: false })
   const shadowDepth = new DepthTexture(SHADOW_MAP, SHADOW_MAP, UnsignedShortType)
@@ -1353,7 +1362,7 @@ export function buildRoom (seed: number, wind: Wind): Room {
     if (focus.on) {
       // The sun's own frame, without position: the point is snapped to whole texels across the beam.
       lightRot.lookAt(ORIGIN, sunDir, UPY)
-      const r = focus.reach; const texel = 2 * r / SHADOW_MAP
+      const r = focus.reach; const texel = 2 * r / mapSize
       corner.copy(focus.at).applyMatrix4(lightView.copy(lightRot).transpose())
       corner.x = Math.round(corner.x / texel) * texel; corner.y = Math.round(corner.y / texel) * texel
       corner.applyMatrix4(lightRot)
@@ -1376,7 +1385,7 @@ export function buildRoom (seed: number, wind: Wind): Room {
         x0 = Math.min(x0, corner.x); x1 = Math.max(x1, corner.x); y0 = Math.min(y0, corner.y); y1 = Math.max(y1, corner.y); z0 = Math.min(z0, corner.z); z1 = Math.max(z1, corner.z)
       }
       sc.left = x0; sc.right = x1; sc.top = y1; sc.bottom = y0; sc.near = Math.max(0.1, -z1 - 1); sc.far = -z0 + 1
-      setBias(Math.max(x1 - x0, y1 - y0) / SHADOW_MAP, sc.far - sc.near, 4)
+      setBias(Math.max(x1 - x0, y1 - y0) / mapSize, sc.far - sc.near, 4)
     }
     sc.updateProjectionMatrix()
   }
@@ -1410,6 +1419,49 @@ export function buildRoom (seed: number, wind: Wind): Room {
     dustGeo.getAttribute('position').needsUpdate = true
   }
   aim(sunDir.clone().negate())
+
+  // The shadow map as depth alone: a framebuffer of our own with only the
+  // depth texture three samples (it reads `depthTexture` for PCF, never the
+  // colour), handed to three as the target's framebuffer so it never sets up
+  // its own. Remade when the size changes.
+  let depthOnly: { gl: WebGL2RenderingContext, fb: WebGLFramebuffer } | null = null
+  const setShadowMap = (renderer: WebGLRenderer, size: number) => {
+    if (depthOnly && size === mapSize) { return }
+    const gl = renderer.getContext() as WebGL2RenderingContext
+    const prev = renderer.getRenderTarget(); const face = renderer.getActiveCubeFace(); const level = renderer.getActiveMipmapLevel()
+    // Whatever three or an earlier call made goes.
+    shadowMap.dispose()
+    shadowDepth.dispose()
+    if (depthOnly) { depthOnly.gl.deleteFramebuffer(depthOnly.fb); depthOnly = null }
+    mapSize = size
+    sun.shadow.mapSize.set(size, size)
+    shadowMap.setSize(size, size)
+    shadowDepth.image.width = size; shadowDepth.image.height = size
+    shadowDepth.needsUpdate = true
+    renderer.initTexture(shadowDepth)
+    const tex = (renderer.properties.get(shadowDepth) as { __webglTexture?: WebGLTexture }).__webglTexture
+    const fb = gl.createFramebuffer()
+    let ok = false
+    if (tex && fb) {
+      renderer.state.bindFramebuffer(gl.FRAMEBUFFER, fb)
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, tex, 0)
+      gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE)
+      ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE
+    }
+    renderer.setRenderTarget(prev, face, level)
+    if (ok && fb) {
+      // In three since r17x for XR; not yet in its types.
+      ;(renderer as WebGLRenderer & { setRenderTargetFramebuffer (rt: WebGLRenderTarget, fb: WebGLFramebuffer): void }).setRenderTargetFramebuffer(shadowMap, fb)
+      depthOnly = { gl, fb }
+    } else if (fb) {
+      // Not complete on this card: three makes the map its own way, colour and all.
+      gl.deleteFramebuffer(fb)
+      renderer.properties.remove(shadowMap)
+    }
+    // The new map holds nothing yet: drawn again before the next frame reads it.
+    renderer.shadowMap.needsUpdate = true
+    fitShadow()
+  }
 
   const warm = new Color('#ff9a52'); const day = new Color('#fff0d8'); const dusk = new Color('#8fa2c8'); const white = new Color('#ffffff')
 
@@ -1511,13 +1563,14 @@ export function buildRoom (seed: number, wind: Wind): Room {
     doors: doorList,
     kit,
     westWall: garden.westWall,
+    setShadowMap,
     setShadowFocus (at: Vector3 | null, r = 0) {
       if (!at) {
         if (focus.on) { focus.on = false; fitShadow() }
         return
       }
       // Refitted only when the point has moved a texel or the reach has changed.
-      if (focus.on && r === focus.reach && at.distanceToSquared(focus.at) < (2 * r / SHADOW_MAP) ** 2) { return }
+      if (focus.on && r === focus.reach && at.distanceToSquared(focus.at) < (2 * r / mapSize) ** 2) { return }
       focus.on = true; focus.at.copy(at); focus.reach = r
       fitShadow()
     },
@@ -1574,7 +1627,7 @@ export function buildRoom (seed: number, wind: Wind): Room {
       return garden.update(time, dt)
     },
     westReady: () => garden.westReady(),
-    dispose () { garden.dispose(); for (const d of disposables) { d.dispose() } }
+    dispose () { garden.dispose(); for (const d of disposables) { d.dispose() } if (depthOnly) { depthOnly.gl.deleteFramebuffer(depthOnly.fb); depthOnly = null } shadowMap.dispose(); shadowDepth.dispose() }
   }
 }
 

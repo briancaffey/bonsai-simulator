@@ -13,7 +13,8 @@
 // scene moving), --no-seed (leave Math.random unseeded and the date real), --floor <diff.json> (the pictures' noise floor, for
 // --compare), --url <running app> (otherwise dist/ is served here, built
 // first if missing or with --build), --port n (4291; refused if anything
-// already answers there), --out dir (measure-out).
+// already answers there), --out dir (measure-out), --level n (the adaptive
+// quality level to hold, 0; a weak laptop starts at 2 or 3, a phone at 3).
 //
 // How long the page takes to stand up is the other measure: scripts/measure-load.mjs.
 //
@@ -97,6 +98,7 @@ const port = Number(opt('port', 4291))
 const capped = flag('capped')
 const compare = opt('compare', '')
 const ratio = Number(opt('ratio', 1))
+const level = Number(opt('level', 0))
 const freeze = !flag('no-freeze')
 const seed = !flag('no-seed')
 const gpuWait = Number(opt('gpu-wait', 600)) * 1000
@@ -124,7 +126,7 @@ function place (vp) {
   const d = g.debug
   const w = vp.world
   g.setSpeed(0)
-  d.quality(true)
+  d.quality(true, vp.level ?? 0)
   d.sky({ day: w.day, hour: w.hour, weather: w.weather, snow: w.snow, wet: w.wet })
   for (const [id, open] of Object.entries(w.doors ?? {})) { d.door(id, open) }
   if (w.trees) {
@@ -244,7 +246,7 @@ try {
     }
     // The land, and the vehicles' driving (built just after it).
     await page.waitForFunction(() => !!window.__bonsai?.debug.land() && !!window.__bonsai.debug.drive?.(), null, { timeout: 120_000 })
-    await page.evaluate(place, vp)
+    await page.evaluate(place, { ...vp, level })
     await page.waitForTimeout(settle * 1000)
     await page.waitForFunction(() => window.__bonsai.debug.settled(), null, { timeout: 60_000, polling: 200 })
     await page.evaluate(() => window.__bonsai.debug.perfReset())

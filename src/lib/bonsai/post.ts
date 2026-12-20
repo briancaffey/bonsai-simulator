@@ -237,6 +237,7 @@ export class Post {
   private mat: ShaderMaterial
   private size = new Vector2(1, 1)
   private aoSize = new Vector2(1, 1)
+  private css = new Vector2(1, 1)
   private projInv = new Matrix4()
 
   constructor () {
@@ -277,7 +278,15 @@ export class Post {
     if (samples !== this.rt.samples) { this.rt.dispose(); this.rt.samples = samples }
     this.rt.setSize(w, h)
     this.size.set(w, h)
-    const aw = Math.max(1, Math.round(cssW / 2)); const ah = Math.max(1, Math.round(cssH / 2))
+    this.css.set(cssW, cssH)
+    this.sizeShade()
+  }
+
+  /** The shade's targets at half the window; without the shade (the lowest levels) a texel each. */
+  private sizeShade () {
+    const on = this.aoScales > 0
+    const aw = on ? Math.max(1, Math.round(this.css.x / 2)) : 1; const ah = on ? Math.max(1, Math.round(this.css.y / 2)) : 1
+    if (aw === this.aoSize.x && ah === this.aoSize.y) { return }
     this.aoA.setSize(aw, ah); this.aoB.setSize(aw, ah)
     this.aoSize.set(aw, ah)
   }
@@ -317,6 +326,7 @@ export class Post {
     renderer.render(scene, camera)
     const u = this.mat.uniforms as unknown as Record<'uAO' | 'uNear' | 'uFar' | 'uA' | 'uMax' | 'uStep' | 'uFocus' | 'uGrain' | 'uVignette' | 'uRoll' | 'uSeed', { value: number }>
     const ao = this.aoScales > 0
+    this.sizeShade()
     u.uAO.value = ao ? 0.85 : 0
     ;(this.mat.uniforms.uSharp as IUniform<number>).value = fl ? 0 : this.sharp
     if (ao) {

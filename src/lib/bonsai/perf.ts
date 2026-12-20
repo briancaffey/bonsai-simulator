@@ -348,6 +348,8 @@ export class GLMemory {
     }
     wrap('texStorage2D', (target: number, levels: number, internal: number, w: number, h: number) => {
       const t = bound(target); if (!t) { return }
+      // GL truncates a fractional count (three passes log2 + 1 for a size not a power of two).
+      levels = Math.floor(levels)
       let px = 0
       for (let l = 0; l < levels; l++) { px += Math.max(1, w >> l) * Math.max(1, h >> l) }
       const layers = target === gl.TEXTURE_CUBE_MAP ? 6 : 1
@@ -356,6 +358,7 @@ export class GLMemory {
     })
     wrap('texStorage3D', (target: number, levels: number, internal: number, w: number, h: number, d: number) => {
       const t = bound(target); if (!t) { return }
+      levels = Math.floor(levels)
       let px = 0
       for (let l = 0; l < levels; l++) { px += Math.max(1, w >> l) * Math.max(1, h >> l) * (target === gl.TEXTURE_3D ? Math.max(1, d >> l) : d) }
       this.levels.delete(t)

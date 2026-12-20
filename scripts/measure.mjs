@@ -146,6 +146,9 @@ function place (vp) {
   }
 }
 
+/** Compute processes on the card during the hold that were not there when it was quiet: something started meanwhile. */
+const newApps = (before, during) => (during ?? []).filter(a => !(before ?? []).some(b => b.name === a.name)).map(a => a.name)
+
 /**
  * In the page: what the quality code says of itself, read defensively (the
  * pixel budget and the adaptive level are newer than this script; '-' where
@@ -192,10 +195,19 @@ async function freezeFrame () {
 /**
  * Before the page's own script: Math.random from a fixed seed, so what is
  * chosen at random (a tree's growth, where a koi starts) is chosen the same
- * way every run and the pictures of two runs can be compared. Costs nothing
+ * way every run, and the date fixed, and the pictures of two runs can be compared. Costs nothing
  * measurable; what is drawn is the same kind and amount either way.
  */
 function seedRandom () {
+  // The date (the clocks and calendars on the walls) one fixed moment. Not Playwright's page.clock: it
+  // takes over requestAnimationFrame too, and holds every frame to 60 a second.
+  const RealDate = Date
+  const fixed = new RealDate('2026-04-10T10:00:00').getTime()
+  class FixedDate extends RealDate {
+    constructor (...a) { if (a.length) { super(...a) } else { super(fixed) } }
+    static now () { return fixed }
+  }
+  window.Date = FixedDate
   let a = 0x9e3779b9
   Math.random = () => {
     a = (a + 0x6d2b79f5) | 0
@@ -218,8 +230,6 @@ try {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: ratio })
     if (seed) { await context.addInitScript(seedRandom) }
     const page = await context.newPage()
-    // The clocks and calendars on the walls read the real date: one fixed moment instead (timers and frames run as ever).
-    if (seed) { await page.clock.setFixedTime(new Date('2026-04-10T10:00:00')) }
     const errors = []
     page.on('pageerror', e => errors.push(e.message))
     await page.goto(`${url}${url.includes('?') ? '&' : '?'}notour`)
@@ -252,7 +262,7 @@ try {
       // The gpu budget is for device scale 2 (a retina laptop); at scale 1 it is not judged.
       gpuMs: ratio >= 2 && budget.gpuMsRatio2 !== undefined && snap.gpuMs !== null && snap.gpuMs > budget.gpuMsRatio2
     }
-    results.push({ name: vp.name, ...snap, drawn, megapixels, quality, frozen, over, budget, errors, card: card && { quietBefore: card.quiet, waitedMs: card.waitedMs, before: card.utilization, apps: (during ?? card).apps } })
+    results.push({ name: vp.name, ...snap, drawn, megapixels, quality, frozen, over, budget, errors, card: card && { quietBefore: card.quiet, waitedMs: card.waitedMs, before: card.utilization, apps: (during ?? card).apps, joined: newApps(card.apps, during?.apps) } })
     process.stderr.write(`${vp.name}: ${snap.fps.toFixed(0)} fps, ${snap.calls} calls${errors.length ? `; page errors: ${errors.join(' | ')}` : ''}\n`)
   }
 } finally {
@@ -279,8 +289,8 @@ const lines = [
 ]
 console.log(`\n${label}: ${renderer}, 1440×900 at device scale ${ratio}, pixel ratio ${results[0].pixelRatio}, ${capped ? 'capped at 60' : 'uncapped'}, hold ${hold} s${freeze ? '' : ', pictures not frozen'}`)
 console.log(lines.join('\n'))
-const loud = results.filter(r => r.card && !r.card.quietBefore)
-if (loud.length) { console.log(`\nWARNING: the graphics card was busy with something else before ${loud.map(r => r.name).join(', ')}: their times are not to be trusted (counts are).`) }
+const loud = results.filter(r => r.card && (!r.card.quietBefore || r.card.joined.length))
+if (loud.length) { console.log(`\nWARNING: the graphics card was busy with something else before or during ${loud.map(r => `${r.name}${r.card.joined.length ? ` (${r.card.joined.join(', ')} started)` : ''}`).join(', ')}: their times are not to be trusted (counts are).`) }
 console.log(`\n! over budget (${budget.calls} draw calls, ${(budget.triangles / 1e6).toFixed(1)} million triangles, ${budget.textureMB} MB of textures${ratio >= 2 ? `, ${budget.gpuMsRatio2} ms of the card at device scale 2 (a rough proxy for a laptop: docs/MEASURE.md)` : ''})`)
 console.log('drawn: the size of the drawing buffer; MP: millions of pixels drawn a frame; quality, px budget: the adaptive level and the pixel budget where the game reports them')
 

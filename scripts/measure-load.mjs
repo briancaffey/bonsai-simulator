@@ -33,7 +33,7 @@ import { launchOptions, uncappedArgs, rendererOf, isSoftware } from './chrome.mj
 import { serveDist } from './lib/serve.mjs'
 import { readBudget } from './lib/budget.mjs'
 import { probe } from './lib/probe.mjs'
-import { waitForQuietGpu } from './lib/gpu.mjs'
+import { waitForQuietGpu, gpuNow } from './lib/gpu.mjs'
 
 const PASSES = [
   { name: 'dpr1', ratio: 1, cpu: 1, what: 'pixel ratio 1' },
@@ -207,6 +207,9 @@ try {
           process.stderr.write(`${pass.name} run ${i + 1} warm: first frame ${ms(w.firstFrame)}, settled ${ms(w.settled)}\n`)
         }
         await context.close()
+        // A compute process that started on the card during the run (one that was not there when it was quiet).
+        const joined = (gpuNow()?.apps ?? []).filter(a => card && !card.apps.some(b => b.name === a.name))
+        if (joined.length) { loud.push(`${pass.name} run ${i + 1} (${joined.map(a => a.name).join(', ')} started)`) }
       } finally {
         await browser.close()
       }
@@ -286,7 +289,7 @@ console.log(`\n${label} (load): ${renderer}, 1440×900, ${capped ? 'capped at 60
 for (const p of record.passes) { console.log(`- ${p.name}: ${p.what}`) }
 console.log('')
 console.log(lines.join('\n'))
-if (loud.length) { console.log(`\nWARNING: the graphics card was busy with something else before ${loud.join(', ')}: those times are not to be trusted.`) }
+if (loud.length) { console.log(`\nWARNING: the graphics card was busy with something else before or during ${loud.join(', ')}: those times are not to be trusted.`) }
 console.log(`\nJS built: ${record.js.chunks} chunks, ${kb(jsTotal.raw)} raw, ${kb(jsTotal.gzip)} gzipped.`)
 console.log(`! over budget: at ${JUDGED} cold, first frame over ${budget.firstFrameMs / 1000} s, settled over ${budget.settledMs / 1000} s, a long task after the first frame over ${budget.longTaskAfterFirstMs} ms; anywhere, textures over ${budget.textureMB} MB.`)
 console.log('\nThe worst long tasks of the median run (start and length, ms from navigation):')

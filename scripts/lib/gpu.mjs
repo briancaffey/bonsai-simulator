@@ -30,7 +30,7 @@ export async function waitForQuietGpu ({ quiet = 15, run = 5, max = 600_000, say
     last = gpuNow()
     ok = last.utilization < quiet ? ok + 1 : 0
     if (ok >= run) { return { quiet: true, waitedMs: Date.now() - start, ...last } }
-    if (!told && Date.now() - start > 5000) { told = true; say(`the card is ${last.utilization} % busy with something else (${last.apps.map(a => a.name).join(', ')}); waiting up to ${Math.round(max / 1000)} s for it to be quiet`) }
+    if (!told && last.utilization >= quiet && Date.now() - start > 5000) { told = true; say(`the card is ${last.utilization} % busy with something else (${last.apps.map(a => a.name).join(', ')}); waiting up to ${Math.round(max / 1000)} s for it to be quiet`) }
     await new Promise(r => setTimeout(r, 1000))
   }
   say(`the card did not become quiet in ${Math.round(max / 1000)} s; measuring anyway, and the record says so`)

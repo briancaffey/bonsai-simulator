@@ -213,7 +213,7 @@ share is over `--max-changed` (25 %). PNGs are read and written with Node's
 `zlib` alone (`scripts/lib/png.mjs`).
 
 So that two runs' pictures can be compared, the frame measure, for every
-page, seeds `Math.random` (random growth, the koi's start) and fixes the date
+page, seeds `Math.random` (random growth, the koi's start) and fixes the date (its own `Date`, not Playwright's `page.clock`, which also takes over `requestAnimationFrame` and caps the frames at 60)
 (the clocks and calendars on the walls); and for the picture, after the hold,
 it holds the frame's time step at nought and sets the day's clock to one
 moment (the water, the clouds, rain and snow). `--no-seed` and `--no-freeze`

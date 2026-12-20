@@ -4,7 +4,7 @@
 
 import type { CanvasTexture } from 'three'
 import { makeRng, rand, clamp, smooth, pfbm2, pnoise2, pworley2, type Rng } from './rng'
-import { canvas, tex, paint, normalFromHeight, type Surface } from './textures'
+import { canvas, tex, paint, normalFromHeight, texturesPending, texturesPainted, type Surface } from './textures'
 
 const MINCHO = '"Hiragino Mincho ProN", "Yu Mincho", "Noto Serif CJK JP", "Songti SC", serif'
 
@@ -54,28 +54,36 @@ export function lanternPaperTexture (seed: number): CanvasTexture {
  */
 export function boardsSurface (src: Surface, n: number, seed: number, joint = 0.8): Surface {
   const W = 512
-  const r = makeRng(seed)
   const col = src.map.image as HTMLCanvasElement
   const nor = src.normalMap.image as HTMLCanvasElement
   const a = canvas(W, W); const b = canvas(W, W)
   const bw = W / n
-  for (let i = 0; i < n; i++) {
-    const sx = Math.floor(rand(r, 0, W - bw)); const sy = Math.floor(rand(r, 0, W))
-    for (const [dst, img] of [[a.ctx, col], [b.ctx, nor]] as const) {
-      dst.drawImage(img, sx, 0, bw, W, i * bw, -sy, bw, W)
-      dst.drawImage(img, sx, 0, bw, W, i * bw, W - sy, bw, W)
+  const draw = () => {
+    const r = makeRng(seed)
+    for (let i = 0; i < n; i++) {
+      const sx = Math.floor(rand(r, 0, W - bw)); const sy = Math.floor(rand(r, 0, W))
+      for (const [dst, img] of [[a.ctx, col], [b.ctx, nor]] as const) {
+        dst.drawImage(img, sx, 0, bw, W, i * bw, -sy, bw, W)
+        dst.drawImage(img, sx, 0, bw, W, i * bw, W - sy, bw, W)
+      }
+      a.ctx.fillStyle = r() < 0.5 ? `rgba(20,10,4,${rand(r, 0, 0.22)})` : `rgba(255,224,170,${rand(r, 0, 0.1)})`
+      a.ctx.fillRect(i * bw, 0, bw, W)
+      a.ctx.fillStyle = `rgba(8,5,3,${joint})`; a.ctx.fillRect(i * bw - 1, 0, 2.5, W)
+      a.ctx.fillStyle = 'rgba(255,230,190,0.1)'; a.ctx.fillRect(i * bw + 2, 0, 1.5, W)
+      // The joint is a small groove: the normals lean into it from both sides.
+      b.ctx.fillStyle = 'rgb(205,128,215)'; b.ctx.fillRect(i * bw - 2.5, 0, 2, W)
+      b.ctx.fillStyle = 'rgb(50,128,215)'; b.ctx.fillRect(i * bw + 0.5, 0, 2, W)
     }
-    a.ctx.fillStyle = r() < 0.5 ? `rgba(20,10,4,${rand(r, 0, 0.22)})` : `rgba(255,224,170,${rand(r, 0, 0.1)})`
-    a.ctx.fillRect(i * bw, 0, bw, W)
-    a.ctx.fillStyle = `rgba(8,5,3,${joint})`; a.ctx.fillRect(i * bw - 1, 0, 2.5, W)
-    a.ctx.fillStyle = 'rgba(255,230,190,0.1)'; a.ctx.fillRect(i * bw + 2, 0, 1.5, W)
-    // The joint is a small groove: the normals lean into it from both sides.
-    b.ctx.fillStyle = 'rgb(205,128,215)'; b.ctx.fillRect(i * bw - 2.5, 0, 2, W)
-    b.ctx.fillStyle = 'rgb(50,128,215)'; b.ctx.fillRect(i * bw + 0.5, 0, 2, W)
+    // The first joint straddles the edge of the tile.
+    a.ctx.fillStyle = `rgba(8,5,3,${joint})`; a.ctx.fillRect(W - 1, 0, 1, W)
   }
-  // The first joint straddles the edge of the tile.
-  a.ctx.fillStyle = `rgba(8,5,3,${joint})`; a.ctx.fillRect(W - 1, 0, 1, W)
-  return { map: tex(a.c, { aniso: 16 }), normalMap: tex(b.c, { srgb: false, aniso: 16 }), roughness: src.roughness }
+  draw()
+  const out = { map: tex(a.c, { aniso: 16 }), normalMap: tex(b.c, { srgb: false, aniso: 16 }), roughness: src.roughness }
+  // The wood may still be on its way (textures.ts paints it off the thread): lay the boards again when it comes.
+  if (texturesPending()) {
+    void texturesPainted(src.map).then(() => { draw(); out.map.needsUpdate = true; out.normalMap.needsUpdate = true })
+  }
+  return out
 }
 
 /** Plain-woven cotton, pale, to be dyed by drawing over it. Returns the shading and the relief. */

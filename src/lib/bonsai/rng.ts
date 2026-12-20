@@ -27,26 +27,49 @@ export const smooth = (a: number, b: number, x: number) => {
   return t * t * (3 - 2 * t)
 }
 
-/** Integer hash to [0, 1). */
-export function hash3 (x: number, y: number, z: number, seed = 0): number {
-  let h = Math.imul(x | 0, 374761393) ^ Math.imul(y | 0, 668265263) ^ Math.imul(z | 0, 2147483647) ^ Math.imul(seed | 0, 1274126177)
-  h = Math.imul(h ^ (h >>> 13), 1274126177)
+// The noise below is called per pixel and per vertex, millions of times at
+// load, so it is written out by hand: no closures, no allocation, the hash's
+// multiplies hoisted out of the loops. Every function returns exactly what the
+// plain version (hash3 per corner, lerp, fade) returns, bit for bit, so a seed
+// still draws the same texture and the same tree.
+
+const HX = 374761393; const HY = 668265263; const HZ = 2147483647; const HS = 1274126177
+const INV32 = 1 / 4294967296
+/** The hash's last steps, from the mixed lattice key to [0, 1). */
+const fin = (h: number) => {
+  h = Math.imul(h ^ (h >>> 13), HS)
   h ^= h >>> 16
-  return (h >>> 0) / 4294967296
+  return (h >>> 0) * INV32
 }
 
-const fade = (t: number) => t * t * t * (t * (t * 6 - 15) + 10)
+/** Integer hash to [0, 1). */
+export function hash3 (x: number, y: number, z: number, seed = 0): number {
+  return fin(Math.imul(x | 0, HX) ^ Math.imul(y | 0, HY) ^ Math.imul(z | 0, HZ) ^ Math.imul(seed | 0, HS))
+}
+
 
 /** 3D value noise in [-1, 1]. */
 export function noise3 (x: number, y: number, z: number, seed = 0): number {
   const xi = Math.floor(x); const yi = Math.floor(y); const zi = Math.floor(z)
-  const u = fade(x - xi); const v = fade(y - yi); const w = fade(z - zi)
-  const c = (i: number, j: number, k: number) => hash3(xi + i, yi + j, zi + k, seed)
-  const x00 = lerp(c(0, 0, 0), c(1, 0, 0), u)
-  const x10 = lerp(c(0, 1, 0), c(1, 1, 0), u)
-  const x01 = lerp(c(0, 0, 1), c(1, 0, 1), u)
-  const x11 = lerp(c(0, 1, 1), c(1, 1, 1), u)
-  return lerp(lerp(x00, x10, v), lerp(x01, x11, v), w) * 2 - 1
+  const fx = x - xi; const fy = y - yi; const fz = z - zi
+  const u = fx * fx * fx * (fx * (fx * 6 - 15) + 10)
+  const v = fy * fy * fy * (fy * (fy * 6 - 15) + 10)
+  const w = fz * fz * fz * (fz * (fz * 6 - 15) + 10)
+  const ax = Math.imul(xi | 0, HX); const bx = Math.imul((xi + 1) | 0, HX)
+  const ay = Math.imul(yi | 0, HY); const by = Math.imul((yi + 1) | 0, HY)
+  const s = Math.imul(seed | 0, HS)
+  const az = Math.imul(zi | 0, HZ) ^ s; const bz = Math.imul((zi + 1) | 0, HZ) ^ s
+  const c000 = fin(ax ^ ay ^ az); const c100 = fin(bx ^ ay ^ az)
+  const c010 = fin(ax ^ by ^ az); const c110 = fin(bx ^ by ^ az)
+  const c001 = fin(ax ^ ay ^ bz); const c101 = fin(bx ^ ay ^ bz)
+  const c011 = fin(ax ^ by ^ bz); const c111 = fin(bx ^ by ^ bz)
+  const x00 = c000 + (c100 - c000) * u
+  const x10 = c010 + (c110 - c010) * u
+  const x01 = c001 + (c101 - c001) * u
+  const x11 = c011 + (c111 - c011) * u
+  const y0 = x00 + (x10 - x00) * v
+  const y1 = x01 + (x11 - x01) * v
+  return (y0 + (y1 - y0) * w) * 2 - 1
 }
 
 export function fbm3 (x: number, y: number, z: number, octaves = 4, seed = 0): number {
@@ -66,10 +89,19 @@ export function fbm3 (x: number, y: number, z: number, octaves = 4, seed = 0): n
  */
 export function pnoise2 (x: number, y: number, px: number, py: number, seed = 0): number {
   const xi = Math.floor(x); const yi = Math.floor(y)
-  const u = fade(x - xi); const v = fade(y - yi)
-  const m = (a: number, p: number) => ((a % p) + p) % p
-  const c = (i: number, j: number) => hash3(m(xi + i, px), m(yi + j, py), 0, seed)
-  return lerp(lerp(c(0, 0), c(1, 0), u), lerp(c(0, 1), c(1, 1), u), v)
+  const fx = x - xi; const fy = y - yi
+  const u = fx * fx * fx * (fx * (fx * 6 - 15) + 10)
+  const v = fy * fy * fy * (fy * (fy * 6 - 15) + 10)
+  // The corners wrapped into the period, as ((a % p) + p) % p.
+  const x0 = (((xi % px) + px) % px) | 0; const x1 = ((((xi + 1) % px) + px) % px) | 0
+  const y0 = (((yi % py) + py) % py) | 0; const y1 = ((((yi + 1) % py) + py) % py) | 0
+  const s = Math.imul(seed | 0, HS)
+  const ax = Math.imul(x0, HX); const bx = Math.imul(x1, HX)
+  const ay = Math.imul(y0, HY) ^ s; const by = Math.imul(y1, HY) ^ s
+  const c00 = fin(ax ^ ay); const c10 = fin(bx ^ ay); const c01 = fin(ax ^ by); const c11 = fin(bx ^ by)
+  const a = c00 + (c10 - c00) * u
+  const b = c01 + (c11 - c01) * u
+  return a + (b - a) * v
 }
 
 export function pfbm2 (x: number, y: number, px: number, py: number, octaves = 4, seed = 0): number {
@@ -83,25 +115,33 @@ export function pfbm2 (x: number, y: number, px: number, py: number, octaves = 4
   return sum / norm
 }
 
+export interface Worley { f1: number, f2: number, id: number }
+
 /**
  * Tileable Worley (cellular) noise. Returns the distances to the nearest and
  * second-nearest feature points and a hash of the nearest cell; `f2 - f1` is
  * small along cell borders, which is what makes bark fissures.
+ * With `out`, writes into it and returns it instead of making a new object.
  */
-export function pworley2 (x: number, y: number, px: number, py: number, seed = 0): { f1: number, f2: number, id: number } {
+export function pworley2 (x: number, y: number, px: number, py: number, seed = 0, out?: Worley): Worley {
   const xi = Math.floor(x); const yi = Math.floor(y)
-  let f1 = 81; let f2 = 81; let id = 0
-  const m = (a: number, p: number) => ((a % p) + p) % p
+  let f1 = 81; let f2 = 81; let idk = 0
+  const s = Math.imul(seed | 0, HS)
+  const z1 = HZ ^ s; const z2 = Math.imul(2, HZ) ^ s
   for (let j = -1; j <= 1; j++) {
+    const cy = yi + j
+    const ky = Math.imul((((cy % py) + py) % py) | 0, HY)
     for (let i = -1; i <= 1; i++) {
-      const cx = xi + i; const cy = yi + j
-      const wx = m(cx, px); const wy = m(cy, py)
-      const fx = cx + hash3(wx, wy, 1, seed)
-      const fy = cy + hash3(wx, wy, 2, seed)
-      // Squared distances, rooted once at the end: this is called per pixel and per vertex.
+      const cx = xi + i
+      const k = Math.imul((((cx % px) + px) % px) | 0, HX) ^ ky
+      const fx = cx + fin(k ^ z1)
+      const fy = cy + fin(k ^ z2)
+      // Squared distances, rooted once at the end.
       const d = (fx - x) * (fx - x) + (fy - y) * (fy - y)
-      if (d < f1) { f2 = f1; f1 = d; id = hash3(wx, wy, 3, seed) } else if (d < f2) { f2 = d }
+      if (d < f1) { f2 = f1; f1 = d; idk = k } else if (d < f2) { f2 = d }
     }
   }
+  const id = fin(idk ^ Math.imul(3, HZ) ^ s)
+  if (out) { out.f1 = Math.sqrt(f1); out.f2 = Math.sqrt(f2); out.id = id; return out }
   return { f1: Math.sqrt(f1), f2: Math.sqrt(f2), id }
 }

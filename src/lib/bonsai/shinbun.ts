@@ -883,6 +883,30 @@ export interface PaperCanvases {
   greek: boolean
 }
 
+/**
+ * The top of the newest of the rack's front pages alone (the first of
+ * `BEFORE`), drawn as `paintNewspaper` draws it into its atlas at S: for a
+ * paper seen elsewhere (engawaEast.ts), at a ninth of the whole sheet's cost.
+ */
+export function paintRackFront (seed: number, day = PAPER_DAY, o: { greek?: boolean } = {}): HTMLCanvasElement {
+  const r = makeRng(seed)
+  greek = o.greek ?? !hasJapaneseFont()
+  const W = S.w / 2; const H = S.h / 2; const ss = W / PW
+  const { c, ctx } = canvas(W, H)
+  ctx.fillStyle = PAPERC; ctx.fillRect(0, 0, W, H)
+  newsprint(ctx, 0, 0, W, H, r, null)
+  const b = BEFORE[0] as (typeof BEFORE)[number]
+  ctx.save(); ctx.scale(ss, ss)
+  ctx.beginPath(); ctx.rect(0, 0, PW, H / ss); ctx.clip()
+  frontPage({ ctx, lod: true, yMax: H / ss, r, keepOut: [], heads: [], body: [], starts: [] }, new Date(day.getTime() - 864e5), b.lead, b.second, false)
+  ctx.restore()
+  greek = false
+  // Ink spreads a little into newsprint, as on the whole sheet.
+  const { c: soft, ctx: sx } = canvas(W, H)
+  sx.filter = 'blur(0.45px)'; sx.drawImage(c, 0, 0)
+  return soft
+}
+
 /** Draw the whole paper: the open spread, what is behind it, the four earlier front pages, the folded edges; and the creases. */
 export function paintNewspaper (seed: number, day = PAPER_DAY, o: { greek?: boolean } = {}): PaperCanvases {
   const r = makeRng(seed)

@@ -23,6 +23,7 @@
 
 import { DataTexture, RGBAFormat, UnsignedByteType, LinearMipmapLinearFilter, LinearFilter, ClampToEdgeWrapping, NoColorSpace, BufferGeometry, Float32BufferAttribute } from 'three'
 import { makeRng, rand, clamp, smooth, type Rng } from './rng'
+import { paintAway } from './textures'
 
 export type SprayKind = 'maple' | 'pine' | 'plumLeaf' | 'plumBloom' | 'kaki' | 'zelkova' | 'cherryLeaf' | 'cherryBloom' | 'oak' | 'cedar' | 'cypress' | 'twigs' | 'plumTwigs' | 'bamboo'
 
@@ -493,10 +494,8 @@ function paintKind (kind: SprayKind, cv: Canvas, r: Rng, aspect: number) {
 
 const cache = new Map<SprayKind, Spray>()
 
-/** The spray for a kind, painted once and shared by every tree that wears it. */
-export function sprayTexture (kind: SprayKind): Spray {
-  const hit = cache.get(kind)
-  if (hit) { return hit }
+/** Paint a kind's spray: the map (S by S) and the detail (S / 2), RGBA, top row first. No canvas, so a worker can do it (textures.ts). */
+export function paintSpray (kind: SprayKind): { grey: Uint8Array<ArrayBuffer>, det: Uint8Array<ArrayBuffer>, size: number } {
   S = FINE.has(kind) ? 512 : 256
   const cv = new Canvas()
   const aspect = ASPECT[kind]
@@ -512,8 +511,9 @@ export function sprayTexture (kind: SprayKind): Spray {
       for (let x = 0; x < S; x++) {
         const i = (y * S + x) * 4
         if ((p[i + 3] as number) > 0.01 || (p[i] as number) > 0) { continue }
-        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-          const xx = x + dx; const yy = y + dy
+        // The first of the four neighbours (right, left, below, above) that holds colour.
+        for (let e = 0; e < 4; e++) {
+          const xx = e === 0 ? x + 1 : e === 1 ? x - 1 : x; const yy = e === 2 ? y + 1 : e === 3 ? y - 1 : y
           if (xx < 0 || yy < 0 || xx >= S || yy >= S) { continue }
           const j = (yy * S + xx) * 4
           if ((p[j] as number) > 0) { p[i] = p[j] as number; p[i + 1] = p[j + 1] as number; p[i + 2] = p[j + 2] as number; break }
@@ -553,6 +553,17 @@ export function sprayTexture (kind: SprayKind): Spray {
       det[o + 3] = 255
     }
   }
+  return { grey, det, size: S }
+}
+
+/**
+ * The spray for a kind, painted once and shared by every tree that wears it:
+ * in a worker where one can be had (textures.ts), the card bare until it is.
+ */
+export function sprayTexture (kind: SprayKind): Spray {
+  const hit = cache.get(kind)
+  if (hit) { return hit }
+  const aspect = ASPECT[kind]
   const make = (d: Uint8Array, size: number) => {
     const t = new DataTexture(d, size, size, RGBAFormat, UnsignedByteType)
     t.colorSpace = NoColorSpace
@@ -566,7 +577,27 @@ export function sprayTexture (kind: SprayKind): Spray {
     t.needsUpdate = true
     return t
   }
-  const out = { map: make(grey, S), normalMap: make(det, H), aspect }
+  const size = FINE.has(kind) ? 512 : 256
+  const away = paintAway<{ grey: Uint8Array<ArrayBuffer>, det: Uint8Array<ArrayBuffer> }>({ kind: 'spray', args: [kind] })
+  let out: Spray
+  if (!away) {
+    const p = paintSpray(kind)
+    out = { map: make(p.grey, size), normalMap: make(p.det, size / 2), aspect }
+  } else {
+    // Until the worker has painted it the card is bare (coverage 0) and its detail flat.
+    const det = new Uint8Array((size / 2) * (size / 2) * 4)
+    for (let i = 0; i < det.length; i += 4) { det[i] = 128; det[i + 1] = 128; det[i + 3] = 255 }
+    out = { map: make(new Uint8Array(size * size * 4), size), normalMap: make(det, size / 2), aspect }
+    void away.then((p) => {
+      if (cache.get(kind) !== out) { return }
+      out.map.image.data = p.grey; out.map.needsUpdate = true
+      out.normalMap.image.data = p.det; out.normalMap.needsUpdate = true
+    }, () => {
+      const p = paintSpray(kind)
+      out.map.image.data = p.grey; out.map.needsUpdate = true
+      out.normalMap.image.data = p.det; out.normalMap.needsUpdate = true
+    })
+  }
   cache.set(kind, out)
   return out
 }

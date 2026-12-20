@@ -88,7 +88,9 @@ let mode: 'worker' | 'here' = 'worker'
 /** Paint the pixel-by-pixel surfaces here and at once ('here'), or in workers ('worker', where the page can have them). */
 export function paintSurfacesIn (m: 'worker' | 'here') { mode = m }
 
-interface Job { resolve: (r: PaintResult) => void, reject: (e: unknown) => void, worker: number }
+interface Job { resolve: (r: never) => void, reject: (e: unknown) => void, worker: number }
+/** What a worker can paint: a surface of paintCore.ts, or a spray of leaves (gardenLeaves.ts). */
+export type WorkerJob = PaintJob | { kind: 'spray', args: [string] }
 let pool: Worker[] | null | undefined
 const busy: number[] = []
 const jobs = new Map<number, Job>()
@@ -105,11 +107,11 @@ function workers (): Worker[] | null {
     pool = []
     for (let i = 0; i < n; i++) {
       const w = new Worker(new URL('./textureWorker.ts', import.meta.url), { type: 'module' })
-      w.onmessage = (e: MessageEvent<PaintResult & { id: number, error?: string }>) => {
+      w.onmessage = (e: MessageEvent<{ id: number, error?: string }>) => {
         const j = jobs.get(e.data.id)
         if (!j) { return }
         jobs.delete(e.data.id); busy[j.worker]!--
-        if (e.data.error) { j.reject(new Error(e.data.error)) } else { j.resolve(e.data) }
+        if (e.data.error) { j.reject(new Error(e.data.error)) } else { j.resolve(e.data as never) }
         rest()
       }
       // A worker that cannot start (or dies) hands its jobs back to be painted here.
@@ -134,7 +136,7 @@ function rest () {
   }, 5000)
 }
 
-function send (job: PaintJob): Promise<PaintResult> | null {
+function send<T> (job: WorkerJob): Promise<T> | null {
   const ws = workers()
   if (!ws) { return null }
   let k = 0
@@ -161,7 +163,7 @@ function painted (job: PaintJob): Surface {
     nor.ctx.putImageData(new ImageData(r.normal, w, h), 0, 0)
     map.needsUpdate = true; normalMap.needsUpdate = true
   }
-  const away = mode === 'worker' ? send(job) : null
+  const away = mode === 'worker' ? send<PaintResult>(job) : null
   if (!away) { fill(paintJob(job)) } else {
     const m = jobMean(job)
     col.ctx.fillStyle = `rgb(${Math.round(m[0])},${Math.round(m[1])},${Math.round(m[2])})`; col.ctx.fillRect(0, 0, w, h)
@@ -175,6 +177,21 @@ function painted (job: PaintJob): Surface {
     whenDone.set(map, done); whenDone.set(normalMap, done)
   }
   return { map, normalMap, roughness }
+}
+
+/**
+ * Paint something in a worker, for a caller that makes its own textures
+ * (gardenLeaves.ts): the result, or null where painting here is the rule or
+ * no worker can be had. Counted in `texturesPending` until it arrives.
+ */
+export function paintAway<T> (job: WorkerJob): Promise<T> | null {
+  const away = mode === 'worker' ? send<T>(job) : null
+  if (away) {
+    const done = away.then(() => undefined, () => undefined)
+    inFlight.add(done)
+    void done.finally(() => inFlight.delete(done))
+  }
+  return away
 }
 
 /** How many painted surfaces are still on their way. */

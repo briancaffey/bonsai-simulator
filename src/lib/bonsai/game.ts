@@ -4374,9 +4374,10 @@ export class BonsaiGame {
     }
     if (built && this.castDone.house && this.castDone.land && this.castDone.west) {
       // The heavy still things (the garden wall's tiled cap, the big stones, the eaves' gutters) cast through coarse copies
-      // (light.ts, standIn); not the bonsai room nor any bonsai (the collection settles its own), whose trees change under the hand.
-      // Taken with every caster on, whatever the eye is looking at as they are made: one the view had turned off
-      // (Casters, below) would otherwise keep casting in full ever after, and a tree it had left on would be frozen.
+      // (light.ts, standIn); not the bonsai room nor any bonsai (the collection settles its own): their trees change under
+      // the hand, and a coarse copy taken now would cast the tree as it was. Taken with every caster on, whatever the eye
+      // is looking at as they are made: one the view had turned off (Casters, below) would otherwise keep casting in full
+      // ever after, and which did would hang on where the eye happened to be.
       this.casters.set(this.scene, 'all', true, cam, this.room.sun.position, this.shadowCover)
       const living = [this.room.zones.zashiki, ...this.trees.map(t => t.group)].map(o => ({ o, was: o.userData.ownShadow as unknown }))
       for (const { o } of living) { o.userData.ownShadow = true }

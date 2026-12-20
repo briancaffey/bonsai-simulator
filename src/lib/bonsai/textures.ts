@@ -61,12 +61,13 @@ export function tex (c: HTMLCanvasElement, opts: { repeat?: boolean, srgb?: bool
 export function paint (w: number, h: number, fn: (u: number, v: number) => { c: RGB, h?: number }) {
   const { c, ctx } = canvas(w, h)
   const img = ctx.createImageData(w, h)
+  const d = img.data
   const height = new Float32Array(w * h)
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       const o = fn(x / w, y / h)
       const i = (y * w + x) * 4
-      img.data[i] = o.c[0]; img.data[i + 1] = o.c[1]; img.data[i + 2] = o.c[2]; img.data[i + 3] = 255
+      d[i] = o.c[0]; d[i + 1] = o.c[1]; d[i + 2] = o.c[2]; d[i + 3] = 255
       height[y * w + x] = o.h ?? 0
     }
   }
@@ -78,17 +79,19 @@ export function paint (w: number, h: number, fn: (u: number, v: number) => { c: 
 export function normalFromHeight (height: Float32Array, w: number, h: number, strength: number): HTMLCanvasElement {
   const { c, ctx } = canvas(w, h)
   const img = ctx.createImageData(w, h)
-  const at = (x: number, y: number) => height[((y + h) % h) * w + ((x + w) % w)] as number
+  const d = img.data
   for (let y = 0; y < h; y++) {
+    const up = (y === 0 ? h - 1 : y - 1) * w; const row = y * w; const dn = (y === h - 1 ? 0 : y + 1) * w
     for (let x = 0; x < w; x++) {
-      const dx = (at(x + 1, y) - at(x - 1, y)) * strength
-      const dy = (at(x, y + 1) - at(x, y - 1)) * strength
-      const inv = 1 / Math.hypot(dx, dy, 1)
-      const i = (y * w + x) * 4
-      img.data[i] = (-dx * inv * 0.5 + 0.5) * 255
-      img.data[i + 1] = (dy * inv * 0.5 + 0.5) * 255
-      img.data[i + 2] = (inv * 0.5 + 0.5) * 255
-      img.data[i + 3] = 255
+      const l = x === 0 ? w - 1 : x - 1; const r = x === w - 1 ? 0 : x + 1
+      const dx = ((height[row + r] as number) - (height[row + l] as number)) * strength
+      const dy = ((height[dn + x] as number) - (height[up + x] as number)) * strength
+      const inv = 1 / Math.sqrt(dx * dx + dy * dy + 1)
+      const i = (row + x) * 4
+      d[i] = (-dx * inv * 0.5 + 0.5) * 255
+      d[i + 1] = (dy * inv * 0.5 + 0.5) * 255
+      d[i + 2] = (inv * 0.5 + 0.5) * 255
+      d[i + 3] = 255
     }
   }
   ctx.putImageData(img, 0, 0)

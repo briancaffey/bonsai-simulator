@@ -15,6 +15,7 @@
 
 import { DataTexture, RedFormat, UnsignedByteType, LinearFilter, LinearMipmapLinearFilter, ClampToEdgeWrapping } from 'three'
 import { makeRng, clamp, type Rng } from './rng'
+import { drawn } from './textures'
 
 const CELL = 64
 const N = 4
@@ -114,6 +115,22 @@ export function flakeAtlas (): DataTexture {
   users++
   if (atlas) { return atlas }
   const W = CELL * N
+  // Painted off the page's thread: until it comes, no flake shows.
+  const data = new Uint8Array(W * W)
+  const t = new DataTexture(data, W, W, RedFormat, UnsignedByteType)
+  t.wrapS = t.wrapT = ClampToEdgeWrapping
+  t.minFilter = LinearMipmapLinearFilter
+  t.magFilter = LinearFilter
+  t.generateMipmaps = true
+  t.needsUpdate = true
+  atlas = t
+  void drawn('flakes', [], {}, flakePixels).ready.then((r) => { data.set(r.data as Uint8Array); t.needsUpdate = true })
+  return t
+}
+
+/** The atlas's cells, one byte a texel (`flakeAtlas`). */
+export function flakePixels (): { data: Uint8Array } {
+  const W = CELL * N
   const data = new Uint8Array(W * W)
   const r = makeRng(7177)
   const shapes: Shape[] = []
@@ -161,14 +178,7 @@ export function flakeAtlas (): DataTexture {
       for (let i = 0; i < CELL; i++) { data[(oy + j) * W + ox + i] = Math.round(clamp((cell[j * CELL + i] as number) * k) * 255) }
     }
   }
-  const t = new DataTexture(data, W, W, RedFormat, UnsignedByteType)
-  t.wrapS = t.wrapT = ClampToEdgeWrapping
-  t.minFilter = LinearMipmapLinearFilter
-  t.magFilter = LinearFilter
-  t.generateMipmaps = true
-  t.needsUpdate = true
-  atlas = t
-  return t
+  return { data }
 }
 
 export function releaseFlakeAtlas () {

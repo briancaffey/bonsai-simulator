@@ -47,6 +47,7 @@ import { furnitureWood } from './chanoma'
 import { OUTSIDE } from './precip'
 import { makeRng, rand, lerp, clamp, smooth, fbm3 } from './rng'
 import { ranmaTextures, beyondTexture, sansuiTexture, karakamiTextures, shojoTexture, quiltTextures, RANMA, SANSUI_PLAIN } from './tsuginomaArt'
+import { finish, type Steps } from './steps'
 
 export const TSUGINOMA: Rect = (PLACES.find(p => p.id === 'tsuginoma') as { boxes: Rect[] }).boxes[0] as Rect
 const CEIL = 5.2
@@ -266,7 +267,7 @@ function yukimiLeaf (kit: HouseKit, pg: Group, w: number, H0: number, H1: number
 
 // ---------------------------------------------------------------- the room
 
-export function buildTsuginoma (kit: HouseKit): Built {
+export function * buildTsuginomaSteps (kit: HouseKit): Steps<Built> {
   const R = TSUGINOMA
   const cx = (R.x1 - R.x0) / 4; const cz = (R.z1 - R.z0) / 4
   const built = buildPlace(kit, {
@@ -321,6 +322,7 @@ export function buildTsuginoma (kit: HouseKit): Built {
   }
   ranmaLeaves.sort((a, b) => a.x - b.x).forEach((l, q) => fusumaLeaf(kit, papers, l.leaf, l.w, l.H0, l.H1, l.side, { q }, kit.seed + 2340 + Math.round(l.x * 10)))
 
+  yield
   // ------------------------------------------------------------ the transom
   {
     const art = ranmaTextures(kit.seed + 2215)
@@ -372,6 +374,7 @@ export function buildTsuginoma (kit: HouseKit): Built {
     if (moved) { p.needsUpdate = true; m.geometry.computeBoundingSphere(); m.geometry.computeBoundingBox() }
   }
 
+  yield
   // ------------------------------------------------------------ the mats: straw, faded by the sun, worn on the way through
   {
     const sunAt = (x: number) => Math.exp(-(x - R.x0) / 2.4)
@@ -418,6 +421,7 @@ export function buildTsuginoma (kit: HouseKit): Built {
     }
   }
 
+  yield
   // ------------------------------------------------------------ the folded table, and the socket
   {
     const t = part(g, 'oritatami')
@@ -457,6 +461,7 @@ export function buildTsuginoma (kit: HouseKit): Built {
     shades.upright((ZATAKU.x0 + ZATAKU.x1) / 2, FLOOR + 0.9, ZATAKU.wall - 0.003, L + 0.2, 1.8, 0.35, Math.PI)
   }
 
+  yield
   // ------------------------------------------------------------ the cushions: five under a cloth, one by the glass
   {
     const cushions = part(g, 'kyakuZabuton')
@@ -536,6 +541,7 @@ export function buildTsuginoma (kit: HouseKit): Built {
     cushions.add(sm)
   }
 
+  yield
   // ------------------------------------------------------------ the lamp
   const lampPaper = keep(new MeshStandardMaterial({ color: '#f1e6cf', map: keep(lanternPaperTexture(kit.seed + 2240)), emissive: new Color('#ffe0ae'), emissiveIntensity: 0.05, roughness: 0.9, side: DoubleSide }))
   const pool = keep(new MeshBasicMaterial({ map: keep(glowTexture()), color: '#ffcf96', transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false }))
@@ -591,6 +597,7 @@ export function buildTsuginoma (kit: HouseKit): Built {
     lamp.add(pmesh)
   }
 
+  yield
   // ------------------------------------------------------------ the certificate over the corridor door
   {
     const cert = part(g, 'bonsaiShojo')
@@ -614,6 +621,7 @@ export function buildTsuginoma (kit: HouseKit): Built {
     shades.upright(14.985, fy + ph / 2, -15, pw + 0.15, ph + 0.15, 0.25, -Math.PI / 2)
   }
 
+  yield
   // ------------------------------------------------------------ the kotatsu (winter)
   const kotatsu = part(g, 'kotatsu')
   kotatsu.visible = false
@@ -701,6 +709,7 @@ export function buildTsuginoma (kit: HouseKit): Built {
 
   shades.build(g, kit)
 
+  yield
   // ------------------------------------------------------------ live: the season, the light
   let winter: boolean | null = null
   g.userData.live = (season: Season, sun: number) => {
@@ -721,3 +730,6 @@ export function buildTsuginoma (kit: HouseKit): Built {
   }
   return built
 }
+
+/** All at once (`buildTsuginomaSteps`, a part at a time). */
+export function buildTsuginoma (kit: HouseKit): Built { return finish(buildTsuginomaSteps(kit)) }

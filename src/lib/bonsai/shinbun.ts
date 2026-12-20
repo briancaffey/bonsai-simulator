@@ -55,7 +55,7 @@ import {
   ClampToEdgeWrapping, CanvasTexture, type Intersection, type Object3D, type Raycaster
 } from 'three'
 import { makeRng, rand, smooth } from './rng'
-import { canvas, hasJapaneseFont } from './textures'
+import { canvas, hasJapaneseFont, drawn } from './textures'
 import { merge } from './roomParts'
 import type { HouseKit } from './room'
 import type { Shades } from './roomsFrame'
@@ -973,7 +973,6 @@ export function paintNewspaper (seed: number, day = PAPER_DAY, o: { greek?: bool
   fray(F.x, F.y, F.w, F.h, 10); fray(B.x, B.y, B.w, B.h, 4)
 
   // The creases: the spine down the middle of the spread and the fold across the middle of the pages, both standing up.
-  const NW = 512; const NH = Math.round(NW * AH / AW)
   const { c: nc, ctx: nx } = canvas(NW, NH)
   nx.fillStyle = 'rgb(128,128,255)'; nx.fillRect(0, 0, NW, NH)
   const sx2 = NW / AW; const sy2 = NH / AH
@@ -999,6 +998,26 @@ export function paintNewspaper (seed: number, day = PAPER_DAY, o: { greek?: bool
   return { atlas: soft, normal: nc, check, greek: o.greek ?? !hasJapaneseFont() }
 }
 
+/** The size of the creases' normal map. */
+const NW = 512; const NH = Math.round(NW * AH / AW)
+/** The sheet's mean grey (red of the atlas), shown until it is drawn. */
+const GREY = 214
+
+/**
+ * The paper as the mesh takes it: the atlas's grey (its red, one byte a
+ * texel), the creases' normals, the layout's check. Drawn in a worker
+ * (drawers.ts) where one can draw, otherwise here.
+ */
+export function newspaperPixels (seed: number) {
+  const paint = paintNewspaper(seed)
+  // One channel of grey: read back the canvas and keep its red.
+  const px = paint.atlas.getContext('2d')?.getImageData(0, 0, AW, AH).data
+  const grey = new Uint8Array(AW * AH)
+  if (px) { for (let i = 0; i < grey.length; i++) { grey[i] = px[i * 4] as number } }
+  paint.atlas.width = paint.atlas.height = 1
+  return { grey, normal: paint.normal, check: paint.check, greek: paint.greek }
+}
+
 // ---------------------------------------------------------------- the paper
 export interface RackPaper { x: number, y: number, z: number, lean: number }
 
@@ -1015,18 +1034,17 @@ const EAR = 0.14
 export function buildShinbun (kit: HouseKit, shades: Shades, o: { table: { x: number, z: number, top: number, r: number }, rack: RackPaper[], rackMesh: Object3D | null }) {
   const { keep } = kit
   const T = o.table
-  const paint = paintNewspaper(kit.seed + 210)
-  // One channel of grey: read back the canvas and keep its red.
-  const px = paint.atlas.getContext('2d')?.getImageData(0, 0, AW, AH).data
-  const grey = new Uint8Array(AW * AH)
-  if (px) { for (let i = 0; i < grey.length; i++) { grey[i] = px[i * 4] as number } }
+  // Drawn off the page's thread: until it comes, a sheet of its mean grey and flat.
+  const seed = kit.seed + 210
+  const grey = new Uint8Array(AW * AH).fill(GREY)
+  const paint = drawn('newspaper', [seed], { normal: { w: NW, h: NH, fill: 'rgb(128,128,255)' } }, () => newspaperPixels(seed))
   const map = keep(new DataTexture(grey, AW, AH, RedFormat, UnsignedByteType))
   map.colorSpace = NoColorSpace
   map.generateMipmaps = true; map.minFilter = LinearMipmapLinearFilter; map.magFilter = LinearFilter
   map.wrapS = map.wrapT = ClampToEdgeWrapping
   map.anisotropy = 8; map.unpackAlignment = 1
   map.needsUpdate = true
-  const normalMap = keep(new CanvasTexture(paint.normal))
+  const normalMap = keep(new CanvasTexture(paint.c.normal))
   normalMap.colorSpace = NoColorSpace; normalMap.minFilter = LinearMipmapLinearFilter; normalMap.anisotropy = 4
   // Rows top first, as the grey map's are.
   normalMap.flipY = false
@@ -1182,7 +1200,12 @@ export function buildShinbun (kit: HouseKit, shades: Shades, o: { table: { x: nu
   const geo = keep(parts.length > 1 ? merge(parts.map(g => ({ geo: g }))) : spread)
   const mesh = new Mesh(geo, mat)
   // For the look script: the layout's check and whether the paper was greeked.
-  mesh.userData.paper = { check: paint.check, greek: paint.greek }
+  mesh.userData.paper = null
+  void paint.ready.then((r) => {
+    grey.set(r.grey as Uint8Array)
+    map.needsUpdate = true; normalMap.needsUpdate = true
+    mesh.userData.paper = { check: r.check, greek: r.greek }
+  })
   mesh.receiveShadow = true
   // The rack's papers answer for the rack.
   if (o.rackMesh) {

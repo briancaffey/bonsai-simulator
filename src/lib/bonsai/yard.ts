@@ -48,6 +48,7 @@ import { lathe, tube } from './roomParts'
 import { Bag, pipe, stub, sheet, backOf, lin, mixRGB, scaleRGB, type Paint } from './yardParts'
 import { buildStripPath, stripPlants, intoApproach } from './kado'
 import { YARD_NOW, POST_X, POST_Z, ROW_X, BEAM_Y, ROOF, WASH, VEG, TARP } from './yardPlan'
+import { finish, type Steps } from './steps'
 
 export { YARD_NOW }
 const G = SHELF
@@ -257,7 +258,7 @@ function wearTexture (r: Rng, R: { x0: number, x1: number, z0: number, z1: numbe
 
 // ---------------------------------------------------------------- the build
 
-export function buildYard (kit: HouseKit): Built {
+export function * buildYardSteps (kit: HouseKit): Steps<Built> {
   const g = new Group()
   g.userData.info = 'yard'
   g.userData.ownShadow = true
@@ -532,6 +533,7 @@ export function buildYard (kit: HouseKit): Built {
     }
   }
 
+  yield
   // ------------------------------------------------------------ the drive-in
   // A slab of concrete from the gutter down to the yard, on the land as graded (landform.ts DRIVE_IN): its edge
   // stands a little proud of the ground at the sides and the foot.
@@ -578,6 +580,7 @@ export function buildYard (kit: HouseKit): Built {
     skirt((top[0] as Vector3[]).slice())
   }
 
+  yield
   // ------------------------------------------------------------ the drying pole
   {
     const poleY = G + WASH.y + 3.0
@@ -602,6 +605,7 @@ export function buildYard (kit: HouseKit): Built {
     }
   }
 
+  yield
   // ------------------------------------------------------------ the washing
   const clothBag = new Bag()
   {
@@ -685,6 +689,7 @@ export function buildYard (kit: HouseKit): Built {
     }
   }
 
+  yield
   // ------------------------------------------------------------ the rows
   const cropsWinter = new Bag(); const cropsSummer = new Bag()
   const soilBag = new Bag()
@@ -869,6 +874,7 @@ export function buildYard (kit: HouseKit): Built {
     }
   }
 
+  yield
   // ------------------------------------------------------------ the tarp over the soil
   const tarpBag = new Bag()
   {
@@ -922,6 +928,7 @@ export function buildYard (kit: HouseKit): Built {
     paintBag.add('bluesheet', tyre, (p) => mixRGB(lin('#1b1b1a'), lin('#3a3833'), clamp(noise3(p.x * 6, p.z * 6, 0, 3) + 0.3)), new Matrix4().compose(new Vector3(cx + 0.1, ty, cz - 0.3), new Quaternion().setFromEuler(new Euler(0.1, 0.4, 0.06)), new Vector3(1, 1, 1)))
   }
 
+  yield
   // ------------------------------------------------------------ the hedge
   // Kanamemochi clipped flat, a little over a metre and a half, thin and woody at its foot.
   let hedge: Mesh
@@ -983,6 +990,7 @@ export function buildYard (kit: HouseKit): Built {
     hedge = add(geo, hedgeMat, 'ikegaki', { cast: true })
   }
 
+  yield
   // ------------------------------------------------------------ the ground's wear
   {
     const R = { x0: -14, x1: 25, z0: -50, z1: -9 }
@@ -1014,10 +1022,12 @@ export function buildYard (kit: HouseKit): Built {
     add(geo, wearMat, 'yard', { order: 1 })
   }
 
+  yield
   // ------------------------------------------------------------ the north strip's path, east of the old wall's line
   g.add(buildStripPath(kit, 'yard'))
   stripPlants(g)
 
+  yield
   // ------------------------------------------------------------ into draws
   const soilS = soilSurface(kit.seed + 1320)
   keep(soilS.map); keep(soilS.normalMap)
@@ -1059,6 +1069,9 @@ export function buildYard (kit: HouseKit): Built {
 
   return { group: g, doors: [] }
 }
+
+/** All at once (`buildYardSteps`, a part at a time). */
+export function buildYard (kit: HouseKit): Built { return finish(buildYardSteps(kit)) }
 
 /** Colour a geometry where it stands (yardParts.ts paintGeo, for one not put in a bag). */
 function paintGeoInto (g: BufferGeometry, paint: Paint) {

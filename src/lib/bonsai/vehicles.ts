@@ -29,6 +29,7 @@ import { easedBox } from './variationShapes'
 import { surface } from './surfaces'
 import { weathered } from './precip'
 import { makeRng, rand } from './rng'
+import { finish, type Steps } from './steps'
 
 export interface Vehicles {
   group: Group
@@ -85,7 +86,7 @@ function contactShadow (len: number, wid: number, wheels: Array<[number, number]
   return { mesh, dispose () { geo.dispose(); mat.dispose(); t.dispose() } }
 }
 
-export function buildVehicles (seed: number): Vehicles {
+export function * buildVehiclesSteps (seed: number): Steps<Vehicles> {
   const g = new Group()
   g.name = 'vehicles'
   g.userData.ownShadow = true
@@ -97,7 +98,9 @@ export function buildVehicles (seed: number): Vehicles {
     return v
   }
   const crown = make(crownSpec())
+  yield
   const kei = make(keiSpec())
+  yield
   const place = (v: Vehicle, p: { x: number, z: number, yaw: number }) => {
     v.group.position.set(p.x, heightAt(p.x, p.z), p.z)
     v.group.rotation.y = p.yaw
@@ -319,3 +322,6 @@ export function buildVehicles (seed: number): Vehicles {
     }
   }
 }
+
+/** All at once (`buildVehiclesSteps`, a part at a time). */
+export function buildVehicles (seed: number): Vehicles { return finish(buildVehiclesSteps(seed)) }

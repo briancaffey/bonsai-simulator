@@ -54,6 +54,7 @@ import { stone } from './variationStones'
 import { paintRackFront, PAPER_DAY } from './shinbun'
 import { canvas, tex, hasJapaneseFont } from './textures'
 import { makeRng, rand, clamp, lerp, fbm3, type Rng } from './rng'
+import { finish, type Steps } from './steps'
 
 /** Corridor A, then the wing's engawa. */
 export const HIGASHI: Rect[] = (PLACES.find(p => p.id === 'higashi') as { boxes: Rect[] }).boxes
@@ -347,7 +348,7 @@ function pool (put: (a: number, b: number) => Vector3, rect: [number, number, nu
 
 // ---------------------------------------------------------------- the veranda
 
-export function buildEngawaEast (kit: HouseKit): Built {
+export function * buildEngawaEastSteps (kit: HouseKit): Steps<Built> {
   const built = buildPlace(kit, {
     id: 'higashi', owner: 'engawaEast.ts', seed: kit.seed + 2800, floorKey: 'engawa',
     ceil: pentCeil,
@@ -460,6 +461,7 @@ export function buildEngawaEast (kit: HouseKit): Built {
     lights.push(hue(into(paper, R.round, (u, v) => [u, 1 - v]), [0.95, 0.95, 0.95]))
   }
 
+  yield
   // ------------------------------------------------------------ the boards: dark where feet go, pale where the sun lies
   // The wet cloth and the feet leave the boards honey-dark along the middle and by the walls; along the glass the sun
   // has greyed them. Contact shade, laid in long soft strips, darkens all but the glass's edge.
@@ -501,6 +503,7 @@ export function buildEngawaEast (kit: HouseKit): Built {
     g.add(wash)
   }
 
+  yield
   // ------------------------------------------------------------ the cushion, the tea, the paper
   {
     // The cushion: the family's own, its cotton faded, pressed where he knelt, a little crooked to the boards.
@@ -570,6 +573,7 @@ export function buildEngawaEast (kit: HouseKit): Built {
     shades.flat(PAPER.x, Y + 0.004, PAPER.z, 0.5, 1.2, 0.4, 'rect', PAPER.ry - Math.PI / 2)
   }
 
+  yield
   // ------------------------------------------------------------ the lights on the soffit, and their light after dark
   for (const [i, L] of LAMPS.entries()) {
     const ceil = pentCeil(L.x, L.z) - 0.01
@@ -607,6 +611,7 @@ export function buildEngawaEast (kit: HouseKit): Built {
   // Each pool's faces turned to the eye: the floor's up, the walls' into the veranda.
   for (const q of lights) { q.computeBoundingSphere() }
 
+  yield
   // ------------------------------------------------------------ the wind bell
   const bell = new Group()
   bell.userData.info = 'nanbuFurin'
@@ -636,6 +641,7 @@ export function buildEngawaEast (kit: HouseKit): Built {
     g.add(bell)
   }
 
+  yield
   // ------------------------------------------------------------ below the court door: the stone and the sandals
   {
     const geo = stone('step', kit.seed + 2830, 'near')
@@ -674,6 +680,7 @@ export function buildEngawaEast (kit: HouseKit): Built {
     sole.sole.dispose()
   }
 
+  yield
   // ------------------------------------------------------------ the cat's door in the shutters' box
   {
     const x = BOX.x0 - 0.008
@@ -692,6 +699,7 @@ export function buildEngawaEast (kit: HouseKit): Built {
     shades.upright(x - 0.004, y0 + 0.05, CAT.z, CAT.w + 0.2, 0.2, 0.35, -Math.PI / 2)
   }
 
+  yield
   // ------------------------------------------------------------ the padded jacket, in winter
   const hanten = new Group()
   hanten.userData.info = 'hanten'
@@ -723,6 +731,7 @@ export function buildEngawaEast (kit: HouseKit): Built {
     g.add(hanten)
   }
 
+  yield
   // ------------------------------------------------------------ into meshes
   {
     const tm = new Mesh(keep(mergeNamed(things)), matte)
@@ -745,6 +754,7 @@ export function buildEngawaEast (kit: HouseKit): Built {
     }
   }
 
+  yield
   // ------------------------------------------------------------ live: the hour, the season, the air from the open door
   const court = built.doors.find(d => d.plan.id === 'higashiNaka')
   let winter: boolean | null = null
@@ -760,4 +770,7 @@ export function buildEngawaEast (kit: HouseKit): Built {
   }
   return built
 }
+
+/** All at once (`buildEngawaEastSteps`, a part at a time). */
+export function buildEngawaEast (kit: HouseKit): Built { return finish(buildEngawaEastSteps(kit)) }
 

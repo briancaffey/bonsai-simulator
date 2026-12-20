@@ -34,6 +34,7 @@ import { IN, flatStone } from './hearth'
 import { PLOT_WALL, GEYA, NORTH_PATH, BOILER } from './layout'
 import { surface as shelfSurface } from './surfaces'
 import { weathered } from './precip'
+import { finish, type Steps } from './steps'
 
 /** The ground of the approach. */
 const GY = SHELF
@@ -179,7 +180,7 @@ function bicycle (R: number, base: number, r: Rng) {
   return { paint: merge(paint), metal: merge(metal), rubber: merge(rubber), wire: merge(wire) }
 }
 
-export function buildKado (kit: HouseKit): Kado {
+export function * buildKadoSteps (kit: HouseKit): Steps<Kado> {
   const g = new Group()
   g.userData.info = 'kado'
   approach = g
@@ -214,6 +215,7 @@ export function buildKado (kit: HouseKit): Kado {
     mesh(merge(parts), stoneMat, part('tobiishi'))
   }
 
+  yield
   // ------------------------------------------------------------ the water bowl
   // A round basin cut in one stone, standing on a low one, full to the brim; a bamboo ladle across it.
   const bowl = part('chozubachi')
@@ -232,6 +234,7 @@ export function buildKado (kit: HouseKit): Kado {
     bowl.add(ladle)
   }
 
+  yield
   // ------------------------------------------------------------ shrubs
   const shrubMat = out.mat({ ...tiled(hedgeS, 4.5), color: '#8aa07c', roughness: 0.9 }, 0.1, 'kadoshrub', { snow: true })
   {
@@ -251,6 +254,7 @@ export function buildKado (kit: HouseKit): Kado {
     mesh(merge(parts), shrubMat, part('karikomi'), { cast: true })
   }
 
+  yield
   // ------------------------------------------------------------ the north strip: its path to z -12, the basin, the nandina
   g.add(buildStripPath(kit, 'north', stoneMat))
   // The basin and the nandina stand in the yard's place (south of z -12), so they are drawn with the yard (yard.ts
@@ -372,6 +376,7 @@ export function buildKado (kit: HouseKit): Kado {
     berries = mesh(merge(fruit), berryMat, nanten)
   }
 
+  yield
   // ------------------------------------------------------------ the bicycle
   const bike = part('jitensha')
   {
@@ -390,6 +395,7 @@ export function buildKado (kit: HouseKit): Kado {
     bike.add(frame)
   }
 
+  yield
   // ------------------------------------------------------------ the kitchen window's bars, outside
   {
     const cane = out.mat({ color: '#b8a670', roughness: 0.5 }, 0.12, 'kadocane')
@@ -400,6 +406,7 @@ export function buildKado (kit: HouseKit): Kado {
     mesh(merge(parts), cane, part('mado'), { cast: true })
   }
 
+  yield
   // ------------------------------------------------------------ the gate's leaves
   const doors: SlidingDoor[] = []
   {
@@ -450,6 +457,9 @@ export function buildKado (kit: HouseKit): Kado {
     }
   }
 }
+
+/** All at once (`buildKadoSteps`, a part at a time). */
+export function buildKado (kit: HouseKit): Kado { return finish(buildKadoSteps(kit)) }
 
 let approach: Group | null = null
 const approachPending: Object3D[] = []

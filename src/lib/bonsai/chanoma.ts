@@ -38,6 +38,7 @@ import type { Season } from './species'
 import { buildWarmth, GOBAN } from './chanomaWarmth'
 import { buildIrori } from './irori'
 import { RoomFrame, Shades, houseStuff, KH } from './roomsFrame'
+import { finish, type Steps } from './steps'
 
 export const CHANOMA = { x0: 5, x1: 12.5, z0: -5, z1: 5 }
 const X0 = CHANOMA.x0; const X1 = CHANOMA.x1; const Z0 = CHANOMA.z0; const Z1 = CHANOMA.z1
@@ -112,7 +113,7 @@ export function glazeWare (kit: HouseKit) {
   return kit.keep(new MeshPhysicalMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.22, clearcoat: 0.7, clearcoatRoughness: 0.15, map: kit.speckle.map }))
 }
 
-export function buildChanoma (kit: HouseKit): Chanoma {
+export function * buildChanomaSteps (kit: HouseKit): Steps<Chanoma> {
   const g = new Group()
   const { keep } = kit
   const r = makeRng(kit.seed + 200)
@@ -199,6 +200,7 @@ export function buildChanoma (kit: HouseKit): Chanoma {
     shades.flat(x, FLOOR + 0.003, z, len + 1.2, 1.3, 0.3, 'rect', ry)
   }
 
+  yield
   // ------------------------------------------------------------ the hearth
   // Beside it the brazier by the go board; its ash and coals are drawn with the hearth's.
   const hib = part('hibachi')
@@ -227,6 +229,7 @@ export function buildChanoma (kit: HouseKit): Chanoma {
   g.add(hearth.group)
   shades.flat(HEARTH.x, FLOOR + 0.003, HEARTH.z, HEARTH.size + 0.9, HEARTH.size + 0.9, 0.35, 'rect')
 
+  yield
   // ------------------------------------------------------------ closets and the doors to the kitchen
   const fus = part('oshiire')
   kit.fusumaSet([
@@ -245,6 +248,7 @@ export function buildChanoma (kit: HouseKit): Chanoma {
   }) as [Object3D, Object3D]
   const kitchenDoor = new SlidingDoor(kitchenPlan, kitchenDoors, kfus)
 
+  yield
   // ------------------------------------------------------------ the west wall: shoji onto the veranda
   // Its post, sill and lintel stand in the door's group, seen from the veranda too.
   const westWall = new Group()
@@ -264,6 +268,7 @@ export function buildChanoma (kit: HouseKit): Chanoma {
   }) as [Object3D, Object3D]
   const door = new SlidingDoor(plan, westWall, moving)
 
+  yield
   // ------------------------------------------------------------ the low table
   // A round table that folds: a top of one board with a rounded edge, a square apron, four legs that fold flat.
   const table = part('chabudai')
@@ -321,6 +326,7 @@ export function buildChanoma (kit: HouseKit): Chanoma {
     specs.rotation.y = -0.5
   }
 
+  yield
   // ------------------------------------------------------------ cushions
   // All of one cloth, each its own colour: at the table one pressed thin
   // where someone sat, a little askew, one plump; at the hearth the master's
@@ -357,6 +363,7 @@ export function buildChanoma (kit: HouseKit): Chanoma {
     add(cushions, merge(list), mat)
   }
 
+  yield
   // ------------------------------------------------------------ the tea chest
   // A chadansu of keyaki: a column of drawers on the left, small sliding
   // doors at the top on the right over an open shelf with staggered half
@@ -419,6 +426,7 @@ export function buildChanoma (kit: HouseKit): Chanoma {
     shades.upright(X1 - 0.17, FLOOR + C.h / 2, C.z, C.w + 0.4, C.h + 0.3, 0.25, -Math.PI / 2)
   }
 
+  yield
   // ------------------------------------------------------------ the board for a tree
   // A thick slab with its natural edge left on the front: where one tree is brought in and shown, alone, for a while.
   const board = part('jiita')
@@ -435,6 +443,7 @@ export function buildChanoma (kit: HouseKit): Chanoma {
     shades.flat(BD.x, FLOOR + 0.004, BD.z, BD.w + 0.5, BD.d + 0.45, 0.6)
   }
 
+  yield
   // ------------------------------------------------------------ the things of the house
   // The clock and the calendar on the post between the doors, the ink pine over the fusuma, the lamp over the table, a game of go.
   const warmth = buildWarmth(kit, g, shades, wood, { table: TABLE_AT })
@@ -444,6 +453,7 @@ export function buildChanoma (kit: HouseKit): Chanoma {
   paper.add(buildShinbun(kit, shades, { table: TABLE_AT, rack: life.rackPapers, rackMesh: life.rack }))
   shades.build(g, kit)
 
+  yield
   // ------------------------------------------------------------ steam
   // A thread of steam from the kettle's spout, and a breath of it from the cup.
   const puff = keep(puffTexture())
@@ -491,5 +501,8 @@ export function buildChanoma (kit: HouseKit): Chanoma {
     }
   }
 }
+
+/** All at once (`buildChanomaSteps`, a part at a time). */
+export function buildChanoma (kit: HouseKit): Chanoma { return finish(buildChanomaSteps(kit)) }
 
 export type { Color }

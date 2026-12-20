@@ -582,19 +582,23 @@ function * drawAtlas (seed: number): Generator<void, Uint8Array> {
     out[o] = d[k] as number; out[o + 1] = d[k + 1] as number; out[o + 2] = d[k + 2] as number; out[o + 3] = d[k + 3] as number
   }
   yield
-  bleed(out, W, H)
+  yield * bleed(out, W, H)
   return out
 }
 
 /** Spread colour into the clear texels from their neighbours, a few passes. */
-function bleed (px: Uint8Array, W: number, H: number) {
+function * bleed (px: Uint8Array, W: number, H: number): Generator<void> {
   // Only the bare texels (alpha 8 or less) change, every pass: listed once.
   const bare: number[] = []
   for (let i = 0; i < W * H; i++) { if ((px[i * 4 + 3] as number) <= 8) { bare.push(i) } }
   const src = new Uint8Array(px.length)
   for (let pass = 0; pass < 6; pass++) {
     src.set(px)
-    for (const i of bare) {
+    yield
+    for (let j = 0; j < bare.length; j++) {
+      // A pause every so many texels: a pass is longer than a frame.
+      if ((j & 32767) === 32767) { yield }
+      const i = bare[j] as number
       const x = i % W; const y = (i - x) / W
       const k = i * 4
       let rr = 0; let gg = 0; let bb = 0; let n = 0

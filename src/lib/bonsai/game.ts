@@ -30,7 +30,7 @@ import { Specimen, type SpecimenData } from './specimen'
 import { Collection } from './collection'
 import { disposePotSurfaces } from './pot'
 import { Thumbnailer } from './thumbs'
-import { Perf } from './perf'
+import { Perf, watchMemory } from './perf'
 import type { Land } from './land'
 import type { Drive, CarId, DriveView, DriveSave } from './drive'
 import { Weather, LOOKS, type WeatherChoice, type WeatherId, type SkyNow, type Look } from './sky'
@@ -466,6 +466,8 @@ export class BonsaiGame {
 
     // Every frame is drawn through the post pipeline (post.ts), which has its own multisampling: the canvas needs none.
     const renderer = this.renderer = new WebGLRenderer({ antialias: false, powerPreference: 'high-performance' })
+    // What it allocates on the card is watched from now, for the measure (perf.ts).
+    watchMemory(renderer)
     this.pixelRatio = Math.min(window.devicePixelRatio || 1, 2)
     renderer.setPixelRatio(this.pixelRatio)
     renderer.shadowMap.enabled = true

@@ -18,12 +18,7 @@
 // flickers between runs. The worst frame is what a frame can cost, and it is
 // the same every run. The medians are kept beside them.
 
-import {
-  NearestMipmapNearestFilter, NearestMipmapLinearFilter, LinearMipmapNearestFilter, LinearMipmapLinearFilter,
-  RedFormat, RedIntegerFormat, RGFormat, RGIntegerFormat, AlphaFormat, DepthFormat, DepthStencilFormat,
-  UnsignedByteType, ByteType, ShortType, UnsignedShortType, HalfFloatType, UnsignedShort4444Type, UnsignedShort5551Type, Vector2,
-  type WebGLRenderer, type Scene, type Texture, type WebGLRenderTarget, type RenderTarget, type Material, type Object3D, type Light, type LightShadow
-} from 'three'
+import { Vector2, type WebGLRenderer, type Scene, type WebGLRenderTarget } from 'three'
 
 /**
  * What the simulator may cost (docs/MEASURE.md, the budget). Each limit is
@@ -38,7 +33,8 @@ export const BUDGET = {
   /** A frame that holds 60 a second (room for a 60 Hz display's jitter; a missed frame shows as 33 ms): means something only on the laptop, with `?fps`. */
   frameMs: 18,
   /**
-   * Texture memory, estimated (`textureBytes`), at every viewpoint: an
+   * Texture memory (`GLMemory`: every texture and renderbuffer the page has
+   * allocated on the card and not deleted), at every viewpoint: an
    * integrated GPU shares the machine's memory and a browser tab gets a
    * fraction of it; a phone gets less. 128 MB leaves the canvas, its
    * multisampled copy and the driver's own room beside it on a 4 to 8 GB laptop.
@@ -88,7 +84,10 @@ export interface PerfSnapshot {
   geometries: number
   textures: number
   programs: number
+  /** Images on the card, MB: textures and renderbuffers as allocated (`GLMemory`); the canvas's own buffers are not in it. */
   textureMB: number
+  /** The same, split: textures (with their mipmaps), renderbuffers (multisampled colour and depth), and how many of each. */
+  memory: { textureMB: number, renderbufferMB: number, textures: number, renderbuffers: number }
   pixelRatio: number
   shadowEvery: number
   size: [number, number]
@@ -119,9 +118,9 @@ export class Perf {
   private free: WebGLQuery[] = []
   private pending: WebGLQuery[] = []
   private running: WebGLQuery | null = null
-  private bytes = 0
-  private bytesAt = -1e9
   private drawn = new Vector2()
+  /** What is on the card, as allocated (see `GLMemory`). */
+  readonly memory: GLMemory
 
   constructor (
     private renderer: WebGLRenderer,
@@ -130,6 +129,8 @@ export class Perf {
     private extra: () => { shadowEvery: number, targets: Array<WebGLRenderTarget | null> }
   ) {
     this.gl = renderer.getContext() as WebGL2RenderingContext
+    // Normally already watching from the renderer's birth (`watchMemory` in game.ts); late, it sees only what comes after.
+    this.memory = watchMemory(renderer)
   }
 
   /** The counter on screen. */
@@ -240,7 +241,8 @@ export class Perf {
       geometries: info.memory.geometries,
       textures: info.memory.textures,
       programs: info.programs?.length ?? 0,
-      textureMB: this.textureMB(),
+      textureMB: this.memory.bytes() / MB,
+      memory: { textureMB: this.memory.textureBytes / MB, renderbufferMB: this.memory.renderbufferBytes / MB, textures: this.memory.textures.size, renderbuffers: this.memory.renderbuffers.size },
       pixelRatio: this.renderer.getPixelRatio(),
       shadowEvery: x.shadowEvery,
       size: [size.x, size.y]
@@ -259,88 +261,198 @@ export class Perf {
     return { n: k, median: s[k >> 1] as number, p99: s[Math.min(k - 1, Math.floor(k * 0.99))] as number, max: s[k - 1] as number }
   }
 
-  /** The texture estimate, walked at most every two seconds. */
-  private textureMB () {
-    const now = performance.now()
-    if (now - this.bytesAt > 2000) { this.bytes = this.textureBytes(); this.bytesAt = now }
-    return this.bytes / (1024 * 1024)
-  }
 
   /**
-   * An estimate of the texture memory on the card, in bytes: every texture a
-   * material in the scene holds (in its properties or its uniforms), the
-   * scene's background and environment, the shadow maps, and the render
-   * targets the game names; each counted once, width × height × bytes a
-   * pixel, × 4/3 where it has mipmaps, × 6 for a cube, × samples where
-   * multisampled, with a depth buffer where it has one.
-   *
-   * What it cannot see: the canvas's own drawing buffer and its multisampled
-   * copy (antialias); three's internal target for transmissive materials
-   * (the size of the canvas, half float, mipmapped) and the PMREM
-   * generator's working targets; textures still on the card that nothing in
-   * the scene holds any more; whatever the driver pads or aligns. And it
-   * counts a texture on a hidden object as if it had been uploaded, which it
-   * is only once that object has been drawn.
+   * The images on the card, in bytes: every texture and renderbuffer the
+   * page has allocated through this renderer's context and not deleted
+   * (`GLMemory`). Kept for callers of the old estimate.
    */
-  textureBytes (): number {
-    const seen = new Set<Texture>()
-    let bytes = 0
-    const add = (t: unknown) => {
-      const tex = t as Texture | null
-      if (!tex || !tex.isTexture || seen.has(tex)) { return }
-      seen.add(tex)
-      bytes += textureSize(tex)
+  textureBytes (): number { return this.memory.bytes() }
+}
+
+const MB = 1024 * 1024
+
+/** One allocation on the card, as it was asked for. */
+export interface GLImage {
+  /** The internal format's name, or its number where it is not in `FORMATS`. */
+  format: string
+  w: number
+  h: number
+  /** Cube faces (6), array layers or depth, else 1. */
+  layers: number
+  /** Mip levels allocated (textures), or samples (renderbuffers; 0 is none). */
+  levels: number
+  bytes: number
+}
+
+/** Bytes a texel by internal format. Three-channel formats are counted as four: cards store them padded. */
+const FORMATS: Record<number, [string, number]> = {
+  0x8229: ['R8', 1], 0x822B: ['RG8', 2], 0x8051: ['RGB8', 4], 0x8058: ['RGBA8', 4], 0x8C41: ['SRGB8', 4], 0x8C43: ['SRGB8_ALPHA8', 4],
+  0x822D: ['R16F', 2], 0x822F: ['RG16F', 4], 0x881B: ['RGB16F', 8], 0x881A: ['RGBA16F', 8],
+  0x822E: ['R32F', 4], 0x8230: ['RG32F', 8], 0x8815: ['RGB32F', 16], 0x8814: ['RGBA32F', 16],
+  0x8C3A: ['R11F_G11F_B10F', 4], 0x8C3D: ['RGB9_E5', 4], 0x8059: ['RGB10_A2', 4], 0x8D62: ['RGB565', 2], 0x8056: ['RGBA4', 2], 0x8057: ['RGB5_A1', 2],
+  0x8232: ['R8UI', 1], 0x8231: ['R8I', 1], 0x8234: ['R16UI', 2], 0x8236: ['R32UI', 4], 0x8238: ['RG8UI', 2], 0x823C: ['RG32UI', 8], 0x8D7C: ['RGBA8UI', 4], 0x8D70: ['RGBA32UI', 16],
+  0x81A5: ['D16', 2], 0x81A6: ['D24', 4], 0x8CAC: ['D32F', 4], 0x88F0: ['D24S8', 4], 0x8CAD: ['D32FS8', 8], 0x8D48: ['S8', 1],
+  // Unsized (texImage2D in the WebGL 1 manner): bytes by the type, below.
+  0x1908: ['RGBA', 4], 0x1907: ['RGB', 4], 0x1909: ['LUMINANCE', 1], 0x190A: ['LUMINANCE_ALPHA', 2], 0x1906: ['ALPHA', 1], 0x1902: ['DEPTH', 4]
+}
+/** Per channel, by type, for the unsized formats. */
+const TYPE_BYTES: Record<number, number> = { 0x1401: 1, 0x1400: 1, 0x1403: 2, 0x1402: 2, 0x140B: 2, 0x8D61: 2, 0x1405: 4, 0x1404: 4, 0x1406: 4 }
+const UNSIZED_CHANNELS: Record<number, number> = { 0x1908: 4, 0x1907: 4, 0x1909: 1, 0x190A: 2, 0x1906: 1, 0x1902: 1 }
+
+function texelBytes (internal: number, type?: number) {
+  const ch = UNSIZED_CHANNELS[internal]
+  if (ch !== undefined && type !== undefined) { return ch === 3 ? 4 : ch * (TYPE_BYTES[type] ?? 1) }
+  return FORMATS[internal]?.[1] ?? 4
+}
+const formatName = (internal: number) => FORMATS[internal]?.[0] ?? `0x${internal.toString(16)}`
+
+/**
+ * What the page holds on the graphics card in images, from the allocations
+ * themselves: the context's `texStorage*`, `texImage*` and
+ * `renderbufferStorage*` calls are watched (and the deletes), and each
+ * texture or renderbuffer is counted at the size, format, mip levels, faces
+ * and samples it was given. So it sees what three's own estimate cannot (a
+ * render target's multisampled buffers, the PMREM generator's working cubes,
+ * a texture kept only in a closure) and does not count a texture never
+ * uploaded. Only the allocating calls are wrapped, never a per-frame one,
+ * so it costs nothing while the counter is off; it must be installed when
+ * the renderer is made to see everything (`watchMemory`).
+ *
+ * What it still cannot see: the canvas's own drawing buffer (outside the
+ * budget, docs/MEASURE.md), whatever the driver pads, aligns or keeps
+ * beside an image, and other contexts (the card view's renderer, lookView.ts).
+ */
+export class GLMemory {
+  readonly textures = new Map<WebGLTexture, GLImage>()
+  readonly renderbuffers = new Map<WebGLRenderbuffer, GLImage>()
+  textureBytes = 0
+  renderbufferBytes = 0
+  /** Texture levels allocated one at a time (`texImage2D`): face and level to bytes. */
+  private levels = new Map<WebGLTexture, Map<number, number>>()
+
+  constructor (gl: WebGL2RenderingContext) {
+    const bound = (target: number): WebGLTexture | null => {
+      const q = target === gl.TEXTURE_2D ? gl.TEXTURE_BINDING_2D
+        : target === gl.TEXTURE_3D ? gl.TEXTURE_BINDING_3D
+          : target === gl.TEXTURE_2D_ARRAY ? gl.TEXTURE_BINDING_2D_ARRAY : gl.TEXTURE_BINDING_CUBE_MAP
+      return gl.getParameter(q) as WebGLTexture | null
     }
-    const target = (rt: RenderTarget | null | undefined) => {
-      if (!rt) { return }
-      const samples = Math.max(1, rt.samples)
-      for (const t of rt.textures) {
-        if (!seen.has(t)) { add(t); if (rt.samples > 0) { bytes += rt.width * rt.height * bytesPerPixel(t) * samples } }
-      }
-      if (rt.depthTexture) { add(rt.depthTexture) } else if (rt.depthBuffer) { bytes += rt.width * rt.height * 4 * samples }
+    const setTex = (t: WebGLTexture, img: GLImage) => {
+      this.textureBytes += img.bytes - (this.textures.get(t)?.bytes ?? 0)
+      this.textures.set(t, img)
     }
-    const material = (m: Material) => {
-      for (const v of Object.values(m)) { add(v) }
-      const u = (m as Material & { uniforms?: Record<string, { value: unknown }> }).uniforms
-      if (u) { for (const x of Object.values(u)) { add(x?.value) } }
+    const wrap = <K extends keyof WebGL2RenderingContext>(name: K, before: (...a: any[]) => void) => { // eslint-disable-line @typescript-eslint/no-explicit-any
+      const f = gl[name] as unknown as (...a: unknown[]) => unknown
+      ;(gl as unknown as Record<string, unknown>)[name] = function (this: unknown, ...a: unknown[]) { before(...a); return f.apply(gl, a) }
     }
-    this.scene.traverse((o: Object3D) => {
-      const m = (o as Object3D & { material?: Material | Material[] }).material
-      if (m) { for (const x of Array.isArray(m) ? m : [m]) { material(x) } }
-      const light = o as Light & { shadow?: LightShadow }
-      if (light.isLight && light.shadow) { target(light.shadow.map) }
+    wrap('texStorage2D', (target: number, levels: number, internal: number, w: number, h: number) => {
+      const t = bound(target); if (!t) { return }
+      let px = 0
+      for (let l = 0; l < levels; l++) { px += Math.max(1, w >> l) * Math.max(1, h >> l) }
+      const layers = target === gl.TEXTURE_CUBE_MAP ? 6 : 1
+      this.levels.delete(t)
+      setTex(t, { format: formatName(internal), w, h, layers, levels, bytes: px * layers * texelBytes(internal) })
     })
-    add(this.scene.background)
-    add(this.scene.environment)
-    for (const rt of this.extra().targets) { target(rt) }
-    return bytes
+    wrap('texStorage3D', (target: number, levels: number, internal: number, w: number, h: number, d: number) => {
+      const t = bound(target); if (!t) { return }
+      let px = 0
+      for (let l = 0; l < levels; l++) { px += Math.max(1, w >> l) * Math.max(1, h >> l) * (target === gl.TEXTURE_3D ? Math.max(1, d >> l) : d) }
+      this.levels.delete(t)
+      setTex(t, { format: formatName(internal), w, h, layers: d, levels, bytes: px * texelBytes(internal) })
+    })
+    const level = (target: number, lv: number, internal: number, w: number, h: number, d: number, type?: number) => {
+      const face = target >= 0x8515 && target <= 0x851A ? target - 0x8515 : 0
+      const t = bound(face || target === 0x8515 ? gl.TEXTURE_CUBE_MAP : target); if (!t) { return }
+      // Storage already given (texStorage): texImage would be an error; nothing is allocated.
+      const have = this.textures.get(t)
+      if (have && !this.levels.has(t)) { return }
+      const m = this.levels.get(t) ?? new Map<number, number>()
+      this.levels.set(t, m)
+      m.set(face * 64 + lv, w * h * d * texelBytes(internal, type))
+      let bytes = 0; let levels = 0
+      for (const [k, b] of m) { bytes += b; levels = Math.max(levels, (k % 64) + 1) }
+      const base = lv === 0 ? { w, h } : { w: have?.w ?? w << lv, h: have?.h ?? h << lv }
+      setTex(t, { format: formatName(internal), w: base.w, h: base.h, layers: face || target === 0x8515 ? 6 : d, levels, bytes })
+    }
+    const size = (src: unknown): [number, number] => {
+      const s = src as { videoWidth?: number, videoHeight?: number, displayWidth?: number, displayHeight?: number, width?: number, height?: number } | null
+      return [s?.videoWidth || s?.displayWidth || s?.width || 0, s?.videoHeight || s?.displayHeight || s?.height || 0]
+    }
+    wrap('texImage2D', (...a: unknown[]) => {
+      const [target, lv, internal] = a as [number, number, number]
+      if (a.length >= 8) { level(target, lv, internal, a[3] as number, a[4] as number, 1, a[7] as number) } else { const [w, h] = size(a[5]); level(target, lv, internal, w, h, 1, a[4] as number) }
+    })
+    wrap('texImage3D', (...a: unknown[]) => {
+      const [target, lv, internal, w, h, d] = a as [number, number, number, number, number, number]
+      level(target, lv, internal, w, h, d, a[8] as number)
+    })
+    wrap('compressedTexImage2D', (...a: unknown[]) => {
+      const [target, lv, internal, w, h] = a as [number, number, number, number, number]
+      const data = a[6] as ArrayBufferView | number | undefined
+      const face = target >= 0x8515 && target <= 0x851A ? target - 0x8515 : 0
+      const t = bound(face || target === 0x8515 ? gl.TEXTURE_CUBE_MAP : target); if (!t) { return }
+      const m = this.levels.get(t) ?? new Map<number, number>()
+      this.levels.set(t, m)
+      m.set(face * 64 + lv, typeof data === 'object' && data ? data.byteLength : w * h)
+      let bytes = 0; for (const b of m.values()) { bytes += b }
+      setTex(t, { format: formatName(internal), w, h, layers: face ? 6 : 1, levels: m.size, bytes })
+    })
+    // A texture given its levels one at a time and then its mipmaps made on the card (a render target's): the whole chain.
+    wrap('generateMipmap', (target: number) => {
+      const t = bound(target); const m = t && this.levels.get(t); const have = t && this.textures.get(t)
+      if (!t || !m || !have) { return }
+      const top = Math.floor(Math.log2(Math.max(have.w, have.h, 1)))
+      for (const [k, b0] of [...m]) {
+        if (k % 64 !== 0) { continue }
+        for (let l = 1; l <= top; l++) { m.set(k + l, b0 * Math.max(1, have.w >> l) * Math.max(1, have.h >> l) / Math.max(1, have.w * have.h)) }
+      }
+      let bytes = 0; for (const b of m.values()) { bytes += b }
+      setTex(t, { ...have, levels: top + 1, bytes })
+    })
+    wrap('deleteTexture', (t: WebGLTexture | null) => {
+      if (!t) { return }
+      const had = this.textures.get(t)
+      if (had) { this.textureBytes -= had.bytes; this.textures.delete(t) }
+      this.levels.delete(t)
+    })
+    const setRb = (internal: number, w: number, h: number, samples: number) => {
+      const rb = gl.getParameter(gl.RENDERBUFFER_BINDING) as WebGLRenderbuffer | null
+      if (!rb) { return }
+      const img = { format: formatName(internal), w, h, layers: 1, levels: samples, bytes: w * h * texelBytes(internal) * Math.max(1, samples) }
+      this.renderbufferBytes += img.bytes - (this.renderbuffers.get(rb)?.bytes ?? 0)
+      this.renderbuffers.set(rb, img)
+    }
+    wrap('renderbufferStorage', (_t: number, internal: number, w: number, h: number) => { setRb(internal, w, h, 0) })
+    wrap('renderbufferStorageMultisample', (_t: number, samples: number, internal: number, w: number, h: number) => { setRb(internal, w, h, samples) })
+    wrap('deleteRenderbuffer', (rb: WebGLRenderbuffer | null) => {
+      const had = rb && this.renderbuffers.get(rb)
+      if (had && rb) { this.renderbufferBytes -= had.bytes; this.renderbuffers.delete(rb) }
+    })
+  }
+
+  /** Everything, in bytes. */
+  bytes () { return this.textureBytes + this.renderbufferBytes }
+
+  /** The allocations, largest first, for a closer look (the debug hook, scripts). */
+  list (): Array<GLImage & { kind: 'texture' | 'renderbuffer' }> {
+    return [
+      ...[...this.textures.values()].map(x => ({ ...x, kind: 'texture' as const })),
+      ...[...this.renderbuffers.values()].map(x => ({ ...x, kind: 'renderbuffer' as const }))
+    ].sort((a, b) => b.bytes - a.bytes)
   }
 }
 
-const MIPMAPPED = new Set<number>([NearestMipmapNearestFilter, NearestMipmapLinearFilter, LinearMipmapNearestFilter, LinearMipmapLinearFilter])
+const watched = new WeakMap<WebGL2RenderingContext, GLMemory>()
 
-function bytesPerPixel (t: Texture) {
-  const type = t.type as number
-  if (type === UnsignedShort4444Type || type === UnsignedShort5551Type) { return 2 }
-  const format = t.format as number
-  if (format === DepthStencilFormat) { return 4 }
-  const channels = format === RedFormat || format === RedIntegerFormat || format === AlphaFormat || format === DepthFormat ? 1
-    : format === RGFormat || format === RGIntegerFormat ? 2 : 4
-  const per = type === UnsignedByteType || type === ByteType ? 1
-    : type === ShortType || type === UnsignedShortType || type === HalfFloatType ? 2 : 4
-  return channels * per
-}
-
-function textureSize (t: Texture) {
-  const mips = (t as Texture & { mipmaps?: Array<{ data?: ArrayBufferView }> }).mipmaps
-  // Compressed: the sizes are in the data.
-  if ((t as Texture & { isCompressedTexture?: boolean }).isCompressedTexture && mips?.length) {
-    return mips.reduce((a, m) => a + (m.data?.byteLength ?? 0), 0)
-  }
-  const cube = (t as Texture & { isCubeTexture?: boolean }).isCubeTexture
-  const img = (cube && Array.isArray(t.image) ? t.image[0] : t.image) as { width?: number, height?: number, depth?: number } | undefined
-  const w = img?.width ?? 0; const h = img?.height ?? 0
-  const layers = cube ? 6 : Math.max(1, img?.depth ?? 1)
-  const mipped = t.generateMipmaps && MIPMAPPED.has(t.minFilter as number) ? 4 / 3 : 1
-  return w * h * layers * bytesPerPixel(t) * mipped
+/**
+ * Watch what a renderer's context allocates on the card (`GLMemory`). Call
+ * it as soon as the renderer is made, before anything is uploaded; calling
+ * it again returns the same watch.
+ */
+export function watchMemory (renderer: WebGLRenderer): GLMemory {
+  const gl = renderer.getContext() as WebGL2RenderingContext
+  let m = watched.get(gl)
+  if (!m) { m = new GLMemory(gl); watched.set(gl, m) }
+  return m
 }

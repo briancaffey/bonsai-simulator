@@ -82,7 +82,7 @@ a table:
 | calls | draw calls in the worst frame of the hold, every pass counted: shadows, reflections, thumbnails |
 | triangles | triangles drawn in the worst frame, the same way |
 | textures | textures on the card (three's count) |
-| tex MB | an estimate of texture memory: see `textureBytes` in `src/lib/bonsai/perf.ts` for what it counts and what it cannot see. Marked over the budget |
+| tex MB | images on the card: every texture (with its mipmaps, faces and layers) and every renderbuffer (a render target's multisampled colour and depth) the page has allocated and not deleted, at the size and format it was allocated with. Taken from the allocations themselves (`GLMemory` in `src/lib/bonsai/perf.ts` watches the context's `texStorage*`, `texImage*`, `generateMipmap` and `renderbufferStorage*` calls from the renderer's birth), so a texture never drawn is not in it and one held only in a shader's closure is. Not in it: the canvas's own drawing buffer, whatever the driver pads, and the card view's own renderer. `memory` in the JSON splits it into textures and renderbuffers. Marked over the budget |
 | geometries | geometries on the card |
 
 Counts (calls, triangles) are the **worst frame** of the hold, not the
@@ -133,7 +133,7 @@ when a build fails one, that is the news.
 | draw calls | 350 | worst frame, every viewpoint | the processor's cost of a frame; counts are the same on every machine |
 | triangles | 1.5 million | worst frame, every viewpoint | the same, for the card's vertex work |
 | frame | 18 ms | the counter (`?fps`) on the laptop | 60 a second with room for a 60 Hz display's jitter; on the desktop it says nothing |
-| texture memory | 128 MB | `tex MB`, every viewpoint, and after the load settles | an integrated GPU shares the machine's memory and a tab gets a fraction of it, a phone less; 128 MB leaves the canvas, its multisampled copy and the driver room on a 4 to 8 GB laptop |
+| texture memory | 128 MB | `tex MB` (textures and renderbuffers as allocated, at device scale 1), every viewpoint, and after the load settles | an integrated GPU shares the machine's memory and a tab gets a fraction of it, a phone less; 128 MB leaves the canvas, its multisampled copy and the driver room on a 4 to 8 GB laptop |
 | card time at device scale 2 | 0.65 ms | `gpu ms` with `--ratio 2` | **a rough proxy.** A laptop's integrated GPU is taken as about 25 times slower than A2's RTX 4090, so the 16.7 ms of a 60 Hz frame there is about 0.65 ms here. The ratio between two cards moves by a factor of two or more with what is drawn (fill, bandwidth, shader length), so this says which way a change moves and roughly how far from the line it is, no more. The laptop with `?fps` is the real judge |
 | opening view | 5 s | `first frame`, `cpu4x` pass, cold | a visitor waits a few seconds for a picture, not ten |
 | freeze after the picture is up | 400 ms | worst long task after the first frame, `cpu4x`, cold | longer is a stutter felt while looking and turning |
@@ -182,7 +182,7 @@ is warm too, as on a real return visit).
 | long before / after first frame | tasks over 50 ms on the main thread (the Long Tasks API): count, total and the worst. Before the first frame they hold back the picture; after it they are the stutter a visitor feels. The worst five of each, with their start, are listed under the table |
 | JS before first frame | JavaScript fetched before the first frame (resource timing), gzipped size from the built chunks; the whole build's raw and gzipped size is under the table |
 | heap MB | the JavaScript heap after settling, after a garbage collection |
-| tex MB, textures | texture memory (estimated, as in the frame measure) and count after settling |
+| tex MB, textures | images on the card (as in the frame measure: textures and renderbuffers as allocated) and three's count of textures, after settling |
 | gpu ms, drawn | the card's time for a frame of the opening view once settled, and the drawing buffer's size |
 
 Times are milliseconds from navigation, seen from a loop on

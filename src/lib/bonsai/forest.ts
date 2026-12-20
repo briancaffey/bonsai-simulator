@@ -576,21 +576,26 @@ function drawAtlas (seed: number): Uint8Array {
 
 /** Spread colour into the clear texels from their neighbours, a few passes. */
 function bleed (px: Uint8Array, W: number, H: number) {
+  // Only the bare texels (alpha 8 or less) change, every pass: listed once.
+  const bare: number[] = []
+  for (let i = 0; i < W * H; i++) { if ((px[i * 4 + 3] as number) <= 8) { bare.push(i) } }
+  const src = new Uint8Array(px.length)
   for (let pass = 0; pass < 6; pass++) {
-    const src = px.slice()
-    for (let y = 0; y < H; y++) {
-      for (let x = 0; x < W; x++) {
-        const k = (y * W + x) * 4
-        if ((src[k + 3] as number) > 8) { continue }
-        let rr = 0; let gg = 0; let bb = 0; let n = 0
-        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-          const xx = x + dx; const yy = y + dy
-          if (xx < 0 || yy < 0 || xx >= W || yy >= H) { continue }
-          const q = (yy * W + xx) * 4
-          if ((src[q + 3] as number) > 8 || (src[q] as number) + (src[q + 1] as number) + (src[q + 2] as number) > 0) { rr += src[q] as number; gg += src[q + 1] as number; bb += src[q + 2] as number; n++ }
-        }
-        if (n) { px[k] = rr / n; px[k + 1] = gg / n; px[k + 2] = bb / n }
+    src.set(px)
+    for (const i of bare) {
+      const x = i % W; const y = (i - x) / W
+      const k = i * 4
+      let rr = 0; let gg = 0; let bb = 0; let n = 0
+      // Right, left, below, above.
+      for (let d = 0; d < 4; d++) {
+        const xx = d === 0 ? x + 1 : d === 1 ? x - 1 : x
+        const yy = d === 2 ? y + 1 : d === 3 ? y - 1 : y
+        if (xx < 0 || yy < 0 || xx >= W || yy >= H) { continue }
+        const q = (yy * W + xx) * 4
+        const a = src[q] as number; const b = src[q + 1] as number; const c = src[q + 2] as number
+        if ((src[q + 3] as number) > 8 || a + b + c > 0) { rr += a; gg += b; bb += c; n++ }
       }
+      if (n) { px[k] = rr / n; px[k + 1] = gg / n; px[k + 2] = bb / n }
     }
   }
   // Whatever is still bare takes a middle tone.

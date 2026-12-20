@@ -7,6 +7,7 @@ import {
   type WebGLRenderer
 } from 'three'
 import type { TreeAssets } from './assets'
+import { texturesPending } from './textures'
 import { Specimen, type SpecimenData } from './specimen'
 import { newCare } from './care'
 import type { Season, SpeciesId, StyleId } from './species'
@@ -58,6 +59,8 @@ export class Thumbnailer {
 
   /** Draw one waiting picture. Called once a frame, so the room never stalls for long. */
   step () {
+    // Not while bark and wood are still being painted (textures.ts): the picture is kept.
+    if (this.queue.length && texturesPending()) { return }
     const job = this.queue.shift()
     if (!job) { return }
     const hit = this.cache.get(job.key)

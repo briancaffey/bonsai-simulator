@@ -1,17 +1,19 @@
 // Every texture in the scene is painted here at load time, on canvases,
 // from noise. Nothing is downloaded.
+//
+// The surfaces painted pixel by pixel (bark, wood, plaster, soil, moss,
+// stone, gravel, grit, bamboo, weave) are painted by paintCore.ts, off the
+// page's thread where a worker can be had (textureWorker.ts): the call
+// returns at once with the textures in the surface's mean colour, and their
+// pixels arrive a moment later, the same pixels as if painted here.
+// `texturesPending()` and `texturesPainted()` say when they all have.
 
 import { CanvasTexture, RepeatWrapping, SRGBColorSpace, NoColorSpace, LinearMipmapLinearFilter, type Texture } from 'three'
-import { makeRng, rand, clamp, lerp, smooth, pfbm2, pnoise2, pworley2, type Rng } from './rng'
+import { makeRng, rand, lerp, smooth, pfbm2, pnoise2, type Rng } from './rng'
 import type { BarkId } from './species'
-import { barkAt } from './bark'
+import { paintField, normalField, paintJob, jobInfo, jobMean, hex, mix, type RGB, type PaintJob, type PaintResult } from './paintCore'
 
-export type RGB = [number, number, number]
-export const hex = (h: string): RGB => {
-  const n = parseInt(h.slice(1), 16)
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
-}
-export const mix = (a: RGB, b: RGB, t: number): RGB => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)]
+export { hex, mix, type RGB }
 
 export function canvas (w: number, h: number) {
   const c = document.createElement('canvas')
@@ -60,122 +62,132 @@ export function tex (c: HTMLCanvasElement, opts: { repeat?: boolean, srgb?: bool
 /** Paint a canvas pixel by pixel. `fn` gets u, v in [0, 1) and returns colour and height. */
 export function paint (w: number, h: number, fn: (u: number, v: number) => { c: RGB, h?: number }) {
   const { c, ctx } = canvas(w, h)
-  const img = ctx.createImageData(w, h)
-  const d = img.data
-  const height = new Float32Array(w * h)
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const o = fn(x / w, y / h)
-      const i = (y * w + x) * 4
-      d[i] = o.c[0]; d[i + 1] = o.c[1]; d[i + 2] = o.c[2]; d[i + 3] = 255
-      height[y * w + x] = o.h ?? 0
-    }
-  }
-  ctx.putImageData(img, 0, 0)
-  return { c, ctx, height }
+  const p = paintField(w, h, fn)
+  ctx.putImageData(new ImageData(p.rgba, w, h), 0, 0)
+  return { c, ctx, height: p.height }
 }
 
 /** Tangent-space normal map from a tileable height field. */
 export function normalFromHeight (height: Float32Array, w: number, h: number, strength: number): HTMLCanvasElement {
   const { c, ctx } = canvas(w, h)
-  const img = ctx.createImageData(w, h)
-  const d = img.data
-  for (let y = 0; y < h; y++) {
-    const up = (y === 0 ? h - 1 : y - 1) * w; const row = y * w; const dn = (y === h - 1 ? 0 : y + 1) * w
-    for (let x = 0; x < w; x++) {
-      const l = x === 0 ? w - 1 : x - 1; const r = x === w - 1 ? 0 : x + 1
-      const dx = ((height[row + r] as number) - (height[row + l] as number)) * strength
-      const dy = ((height[dn + x] as number) - (height[up + x] as number)) * strength
-      const inv = 1 / Math.sqrt(dx * dx + dy * dy + 1)
-      const i = (row + x) * 4
-      d[i] = (-dx * inv * 0.5 + 0.5) * 255
-      d[i + 1] = (dy * inv * 0.5 + 0.5) * 255
-      d[i + 2] = (inv * 0.5 + 0.5) * 255
-      d[i + 3] = 255
-    }
-  }
-  ctx.putImageData(img, 0, 0)
+  ctx.putImageData(new ImageData(normalField(height, w, h, strength), w, h), 0, 0)
   return c
 }
 
 export interface Surface { map: Texture, normalMap: Texture, roughness: number }
 
-/** Box blur of a tileable field, in place of nothing: returns a new field. */
-function blur (src: Float32Array, w: number, h: number, r: number): Float32Array {
-  const tmp = new Float32Array(w * h); const out = new Float32Array(w * h)
-  const k = 1 / (2 * r + 1)
-  for (let y = 0; y < h; y++) {
-    let sum = 0
-    for (let i = -r; i <= r; i++) { sum += src[y * w + ((i + w) % w)] as number }
-    for (let x = 0; x < w; x++) {
-      tmp[y * w + x] = sum * k
-      sum += (src[y * w + ((x + r + 1) % w)] as number) - (src[y * w + ((x - r + w) % w)] as number)
-    }
-  }
-  for (let x = 0; x < w; x++) {
-    let sum = 0
-    for (let i = -r; i <= r; i++) { sum += tmp[((i + h) % h) * w + x] as number }
-    for (let y = 0; y < h; y++) {
-      out[y * w + x] = sum * k
-      sum += (tmp[((y + r + 1) % h) * w + x] as number) - (tmp[((y - r + h) % h) * w + x] as number)
-    }
-  }
-  return out
-}
 
-/**
- * Bake depth into a painted surface: what lies below its neighbourhood,
- * at a fine and at a broad scale, is darkened, and what stands proud of it
- * catches a little light, so furrows read as depth even where the light is flat.
- */
-function cavity (p: { c: HTMLCanvasElement, ctx: CanvasRenderingContext2D, height: Float32Array }, w: number, h: number, dark: number, lift: number) {
-  const ht = p.height
-  let lo = Infinity; let hi = -Infinity
-  for (let i = 0; i < ht.length; i++) { const x = ht[i] as number; if (x < lo) { lo = x } if (x > hi) { hi = x } }
-  const span = hi - lo || 1
-  for (let i = 0; i < ht.length; i++) { ht[i] = ((ht[i] as number) - lo) / span }
-  const near = blur(ht, w, h, 3); const far = blur(ht, w, h, 14)
-  const img = p.ctx.getImageData(0, 0, w, h)
-  for (let i = 0; i < ht.length; i++) {
-    const x = ht[i] as number
-    const cav = ((near[i] as number) - x) * 1.6 + ((far[i] as number) - x) * 0.9
-    const f = cav > 0 ? Math.max(0.25, 1 - dark * cav) : 1 + lift * Math.min(1, -cav)
-    img.data[i * 4] = Math.min(255, (img.data[i * 4] as number) * f)
-    img.data[i * 4 + 1] = Math.min(255, (img.data[i * 4 + 1] as number) * f)
-    img.data[i * 4 + 2] = Math.min(255, (img.data[i * 4 + 2] as number) * f)
-  }
-  p.ctx.putImageData(img, 0, 0)
-}
 
 // ---------------------------------------------------------------- bark
 
-/** How each bark is painted: normal strength, roughness, and how much its hollows darken and its ridges lift. */
-const BARK_LOOK: Record<BarkId, { strength: number, roughness: number, dark: number, lift: number }> = {
-  pine: { strength: 9, roughness: 0.95, dark: 1.1, lift: 0.22 },
-  juniper: { strength: 8, roughness: 0.92, dark: 1.2, lift: 0.2 },
-  elm: { strength: 6, roughness: 0.9, dark: 0.8, lift: 0.18 },
-  maple: { strength: 3, roughness: 0.8, dark: 0.3, lift: 0.08 },
-  sakura: { strength: 3.5, roughness: 0.5, dark: 0.45, lift: 0.12 }
+
+
+// ---------------------------------------------------------------- painted off the thread
+
+let mode: 'worker' | 'here' = 'worker'
+/** Paint the pixel-by-pixel surfaces here and at once ('here'), or in workers ('worker', where the page can have them). */
+export function paintSurfacesIn (m: 'worker' | 'here') { mode = m }
+
+interface Job { resolve: (r: PaintResult) => void, reject: (e: unknown) => void, worker: number }
+let pool: Worker[] | null | undefined
+const busy: number[] = []
+const jobs = new Map<number, Job>()
+let nextJob = 1
+let idle: ReturnType<typeof setTimeout> | null = null
+const inFlight = new Set<Promise<unknown>>()
+const whenDone = new WeakMap<Texture, Promise<void>>()
+
+function workers (): Worker[] | null {
+  if (pool !== undefined) { return pool }
+  try {
+    if (typeof Worker === 'undefined') { throw new Error('no workers') }
+    const n = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 2) - 1))
+    pool = []
+    for (let i = 0; i < n; i++) {
+      const w = new Worker(new URL('./textureWorker.ts', import.meta.url), { type: 'module' })
+      w.onmessage = (e: MessageEvent<PaintResult & { id: number, error?: string }>) => {
+        const j = jobs.get(e.data.id)
+        if (!j) { return }
+        jobs.delete(e.data.id); busy[j.worker]!--
+        if (e.data.error) { j.reject(new Error(e.data.error)) } else { j.resolve(e.data) }
+        rest()
+      }
+      // A worker that cannot start (or dies) hands its jobs back to be painted here.
+      w.onerror = () => {
+        for (const [id, j] of jobs) { if (j.worker === i) { jobs.delete(id); j.reject(new Error('worker failed')) } }
+        busy[i] = Infinity
+      }
+      pool.push(w); busy[i] = 0
+    }
+  } catch { pool = null }
+  return pool
+}
+
+/** With nothing left to paint for a few seconds, let the workers go (they start again if asked). */
+function rest () {
+  if (idle) { clearTimeout(idle) }
+  if (jobs.size) { return }
+  idle = setTimeout(() => {
+    if (jobs.size || !pool) { return }
+    for (const w of pool) { w.terminate() }
+    pool = undefined; busy.length = 0
+  }, 5000)
+}
+
+function send (job: PaintJob): Promise<PaintResult> | null {
+  const ws = workers()
+  if (!ws) { return null }
+  let k = 0
+  for (let i = 1; i < ws.length; i++) { if ((busy[i] as number) < (busy[k] as number)) { k = i } }
+  if (!Number.isFinite(busy[k] as number)) { return null }
+  const id = nextJob++
+  if (idle) { clearTimeout(idle); idle = null }
+  return new Promise((resolve, reject) => {
+    jobs.set(id, { resolve, reject, worker: k }); busy[k]!++
+    ws[k]!.postMessage({ id, job })
+  })
+}
+
+/**
+ * A pixel-by-pixel surface, as canvases and textures at once. In a worker,
+ * the canvases start in the surface's mean colour (and a flat normal) and
+ * are painted, and the textures uploaded again, when the pixels arrive.
+ */
+function painted (job: PaintJob): Surface {
+  const { w, h, roughness } = jobInfo(job)
+  const col = canvas(w, h); const nor = canvas(w, h)
+  const fill = (r: PaintResult) => {
+    col.ctx.putImageData(new ImageData(r.rgba, w, h), 0, 0)
+    nor.ctx.putImageData(new ImageData(r.normal, w, h), 0, 0)
+    map.needsUpdate = true; normalMap.needsUpdate = true
+  }
+  const away = mode === 'worker' ? send(job) : null
+  if (!away) { fill(paintJob(job)) } else {
+    const m = jobMean(job)
+    col.ctx.fillStyle = `rgb(${Math.round(m[0])},${Math.round(m[1])},${Math.round(m[2])})`; col.ctx.fillRect(0, 0, w, h)
+    nor.ctx.fillStyle = 'rgb(128,128,255)'; nor.ctx.fillRect(0, 0, w, h)
+  }
+  const map = tex(col.c); const normalMap = tex(nor.c, { srgb: false })
+  if (away) {
+    const done = away.then(fill, () => fill(paintJob(job)))
+    inFlight.add(done)
+    void done.finally(() => inFlight.delete(done))
+    whenDone.set(map, done); whenDone.set(normalMap, done)
+  }
+  return { map, normalMap, roughness }
+}
+
+/** How many painted surfaces are still on their way. */
+export function texturesPending () { return inFlight.size }
+
+/** When every painted surface asked for so far has its pixels (or one texture has, if given). */
+export function texturesPainted (t?: Texture): Promise<void> {
+  if (t) { return whenDone.get(t) ?? Promise.resolve() }
+  return Promise.all([...inFlight]).then(() => undefined)
 }
 
 export function barkSurface (species: BarkId, seed: number): Surface {
-  const W = 512
-  const s = seed % 1000
-  const look = BARK_LOOK[species]
-  // Colour and height come from the same shapes (bark.ts), as does the carving of thick wood.
-  const p = paint(W, W, (u, v) => {
-    const c: RGB = [0, 0, 0]
-    const h = barkAt(species, u, v, s, c)
-    return { c, h }
-  })
-  const span = p.height.reduce((a, x) => Math.max(a, x), -Infinity) - p.height.reduce((a, x) => Math.min(a, x), Infinity)
-  cavity(p, W, W, look.dark, look.lift)
-  return {
-    map: tex(p.c),
-    // The height was normalised by the cavity pass; the strength is kept as it was meant.
-    normalMap: tex(normalFromHeight(p.height, W, W, look.strength * (span || 1)), { srgb: false }),
-    roughness: look.roughness
-  }
+  return painted({ kind: 'bark', args: [species, seed] })
 }
 
 // ---------------------------------------------------------------- foliage
@@ -441,43 +453,16 @@ export function foliageTexture (kind: FoliageTexture): CanvasTexture {
 // ---------------------------------------------------------------- room
 
 export function woodSurface (c1: string, c2: string, seed: number, rings = 30): Surface {
-  const a = hex(c1); const b = hex(c2)
-  const W = 512
-  const p = paint(W, W, (u, v) => {
-    const warp = pfbm2(u * 2, v * 1, 2, 1, 3, seed) * 1.1
-    const g = 0.5 + 0.5 * Math.sin((u * rings + warp * 3) * Math.PI * 2)
-    const pore = pfbm2(u * 90, v * 4, 90, 4, 2, seed + 3)
-    const blotch = pfbm2(u * 2, v * 2, 2, 2, 3, seed + 6)
-    const t = clamp(Math.pow(g, 2.2) * 0.3 + pore * 0.3 + blotch * 0.35)
-    return { c: mix(a, b, t), h: g * 0.5 + pore * 0.5 }
-  })
-  return { map: tex(p.c), normalMap: tex(normalFromHeight(p.height, W, W, 1.2), { srgb: false }), roughness: 0.55 }
+  return painted({ kind: 'wood', args: [c1, c2, seed, rings] })
 }
 
 export function plasterSurface (c1: string, c2: string, seed: number): Surface {
-  const a = hex(c1); const b = hex(c2)
-  const W = 256
-  const p = paint(W, W, (u, v) => {
-    const n = pfbm2(u * 6, v * 6, 6, 6, 5, seed)
-    const grit = pfbm2(u * 64, v * 64, 64, 64, 2, seed + 4)
-    return { c: mix(a, b, n * 0.7 + grit * 0.3), h: n * 0.4 + grit * 0.6 }
-  })
-  return { map: tex(p.c), normalMap: tex(normalFromHeight(p.height, W, W, 1.5), { srgb: false }), roughness: 0.95 }
+  return painted({ kind: 'plaster', args: [c1, c2, seed] })
 }
 
+/** Akadama: baked clay granules, a few millimetres across. */
 export function soilSurface (seed: number): Surface {
-  // Akadama: baked clay granules, a few millimetres across.
-  const cols = [hex('#7a5a3c'), hex('#94714c'), hex('#6a4c34'), hex('#a8845c'), hex('#5c4532')]
-  const W = 512
-  const p = paint(W, W, (u, v) => {
-    const w = pworley2(u * 34, v * 34, 34, 34, seed)
-    const dome = 1 - smooth(0, 0.62, w.f1)
-    const gap = smooth(0, 0.14, w.f2 - w.f1)
-    let c = cols[Math.floor(w.id * cols.length) % cols.length] as RGB
-    c = mix([c[0] * 0.4, c[1] * 0.4, c[2] * 0.4], c, 0.3 + 0.7 * gap * (0.6 + 0.4 * dome))
-    return { c, h: dome * gap }
-  })
-  return { map: tex(p.c), normalMap: tex(normalFromHeight(p.height, W, W, 4), { srgb: false }), roughness: 1 }
+  return painted({ kind: 'soil', args: [seed] })
 }
 
 function washi (ctx: CanvasRenderingContext2D, w: number, h: number, r: Rng, base: string) {
@@ -651,65 +636,22 @@ export function skyTexture (seed: number): CanvasTexture {
 
 /** Moss: soft green cushions. */
 export function mossSurface (seed: number): Surface {
-  const a = hex('#3f6a2c'); const b = hex('#7fa648'); const d = hex('#2c4a22')
-  const W = 256
-  const p = paint(W, W, (u, v) => {
-    const w = pworley2(u * 9, v * 9, 9, 9, seed)
-    const dome = 1 - smooth(0, 0.75, w.f1)
-    const fuzz = pfbm2(u * 48, v * 48, 48, 48, 2, seed + 2)
-    const tone = pfbm2(u * 3, v * 3, 3, 3, 3, seed + 5)
-    let c = mix(a, b, clamp(dome * 0.5 + fuzz * 0.35 + tone * 0.3))
-    c = mix(d, c, 0.35 + 0.65 * dome)
-    return { c, h: dome * 0.8 + fuzz * 0.2 }
-  })
-  return { map: tex(p.c), normalMap: tex(normalFromHeight(p.height, W, W, 2.2), { srgb: false }), roughness: 1 }
+  return painted({ kind: 'moss', args: [seed] })
 }
 
 /** Raked gravel: pale grit combed into ridges that run along v. */
 export function gravelSurface (seed: number): Surface {
-  const a = hex('#c9c2ae'); const b = hex('#e8e3d4'); const d = hex('#8f897a')
-  const W = 512
-  const p = paint(W, W, (u, v) => {
-    const grit = pworley2(u * 70, v * 70, 70, 70, seed)
-    const ridge = 0.5 + 0.5 * Math.sin((u * 14 + 0.06 * Math.sin(v * Math.PI * 4)) * Math.PI * 2)
-    const g = 1 - smooth(0, 0.6, grit.f1)
-    let c = mix(a, b, clamp(grit.id * 0.7 + ridge * 0.3))
-    c = mix(d, c, 0.45 + 0.55 * clamp(ridge * 0.7 + g * 0.5))
-    return { c, h: ridge * 0.75 + g * 0.25 }
-  })
-  return { map: tex(p.c), normalMap: tex(normalFromHeight(p.height, W, W, 2.4), { srgb: false }), roughness: 1 }
+  return painted({ kind: 'gravel', args: [seed] })
 }
 
 /** Weathered granite, for the lantern, the basin and the stepping stones. */
 export function stoneSurface (seed: number): Surface {
-  const a = hex('#6f716b'); const b = hex('#a3a399'); const m = hex('#5f7048')
-  const W = 256
-  const p = paint(W, W, (u, v) => {
-    const n = pfbm2(u * 5, v * 5, 5, 5, 4, seed)
-    const speck = pworley2(u * 60, v * 60, 60, 60, seed + 3)
-    const lichen = smooth(0.58, 0.75, pfbm2(u * 4, v * 4, 4, 4, 3, seed + 8))
-    let c = mix(a, b, clamp(n * 0.7 + speck.id * 0.35))
-    c = mix(c, m, lichen * 0.55)
-    return { c, h: n * 0.6 + (1 - smooth(0, 0.5, speck.f1)) * 0.4 }
-  })
-  return { map: tex(p.c), normalMap: tex(normalFromHeight(p.height, W, W, 2), { srgb: false }), roughness: 0.95 }
+  return painted({ kind: 'stone', args: [seed] })
 }
 
 /** One internode of a bamboo culm; tiles up the stem with a ring at each joint. */
 export function bambooSurface (seed: number): Surface {
-  const a = hex('#5f8a3c'); const b = hex('#8fb054'); const pale = hex('#d6d9b0'); const dark = hex('#33491f')
-  const W = 64; const H = 256
-  const p = paint(W, H, (u, v) => {
-    const streak = pfbm2(u * 8, v * 2, 8, 2, 3, seed)
-    let c = mix(a, b, clamp(streak * 0.8 + v * 0.25))
-    // The joint: a dark line with a pale bloom of wax under it.
-    const ring = smooth(0.035, 0.0, Math.abs(v - 0.04))
-    const bloom = smooth(0.16, 0.05, v) * (1 - ring)
-    c = mix(c, pale, bloom * 0.55)
-    c = mix(c, dark, ring)
-    return { c, h: ring * 1.0 + (1 - Math.abs(u - 0.5) * 2) * 0.05 }
-  })
-  return { map: tex(p.c), normalMap: tex(normalFromHeight(p.height, W, H, 3), { srgb: false }), roughness: 0.42 }
+  return painted({ kind: 'bamboo', args: [seed] })
 }
 
 /** A spray of bamboo leaves on its twig, drawn pale so each card can be tinted. */
@@ -752,20 +694,7 @@ export function bambooLeafTexture (seed: number): CanvasTexture {
 
 /** Pale grit with nothing raked into it: the garden draws the rake lines itself. */
 export function gritSurface (seed: number): Surface {
-  const cols = [hex('#d9d3c2'), hex('#c4bdaa'), hex('#e9e5d8'), hex('#aaa596'), hex('#cfc4ab'), hex('#b9b7ae')]
-  const d = hex('#77725f')
-  const W = 256
-  const p = paint(W, W, (u, v) => {
-    const w = pworley2(u * 44, v * 44, 44, 44, seed)
-    const dome = 1 - smooth(0, 0.6, w.f1)
-    const gap = smooth(0, 0.16, w.f2 - w.f1)
-    const tone = pfbm2(u * 3, v * 3, 3, 3, 3, seed + 4)
-    let c = cols[Math.floor(w.id * cols.length) % cols.length] as RGB
-    c = mix(c, [c[0] * 0.86, c[1] * 0.85, c[2] * 0.82], tone)
-    c = mix(d, c, 0.4 + 0.6 * gap * (0.55 + 0.45 * dome))
-    return { c, h: dome * gap }
-  })
-  return { map: tex(p.c), normalMap: tex(normalFromHeight(p.height, W, W, 2.6), { srgb: false }), roughness: 1 }
+  return painted({ kind: 'grit', args: [seed] })
 }
 
 /** The clipped face of an azalea: small leaves lying every way, the deeper ones in shade. */
@@ -870,23 +799,6 @@ export function dropTexture (): CanvasTexture {
 
 /** Woven bamboo for the clippings basket. */
 export function weaveSurface (seed: number): Surface {
-  const a = hex('#b08a4e'); const b = hex('#d2b074'); const d = hex('#5e4424')
-  const W = 256
-  const p = paint(W, W, (u, v) => {
-    const n = 8
-    const x = u * n; const y = v * n
-    const over = (Math.floor(x) + Math.floor(y)) % 2 === 0
-    const fx = x % 1; const fy = y % 1
-    // Each cell shows one strip passing over the other.
-    const across = over ? fy : fx
-    const along = over ? fx : fy
-    const dome = Math.sin(across * Math.PI)
-    const dip = 0.75 + 0.25 * Math.sin(along * Math.PI)
-    const grain = pfbm2(u * (over ? 6 : 60), v * (over ? 60 : 6), over ? 6 : 60, over ? 60 : 6, 2, seed)
-    let c = mix(a, b, grain)
-    c = mix(d, c, smooth(0.02, 0.3, dome) * dip)
-    return { c, h: dome * dip }
-  })
-  return { map: tex(p.c), normalMap: tex(normalFromHeight(p.height, W, W, 3), { srgb: false }), roughness: 0.7 }
+  return painted({ kind: 'weave', args: [seed] })
 }
 

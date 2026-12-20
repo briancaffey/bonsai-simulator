@@ -29,7 +29,7 @@ import { weathered } from './precip'
 import type { TNode } from './tree'
 import type { BarkId, FoliageKind, FoliageLook, SpeciesId } from './species'
 import { SPECIES, barkOf } from './species'
-import type { FoliageTexture } from './textures'
+import { texturesPainted, texturesPending, type FoliageTexture } from './textures'
 import type { InfoRange } from './ask'
 
 /** How many trees the merged meshes can tell apart. */
@@ -215,9 +215,16 @@ export function atlasSoil (map: Texture) {
   if (soilDrawn || !atlas) { return }
   const img = map.image as CanvasImageSource | undefined
   if (!img) { return }
-  const ctx = (atlas.image as HTMLCanvasElement).getContext('2d') as CanvasRenderingContext2D
-  ctx.drawImage(img, 0, 3 * 256, 256, 256)
-  atlas.needsUpdate = true
+  const into = atlas
+  const draw = () => {
+    if (atlas !== into) { return }
+    const ctx = (into.image as HTMLCanvasElement).getContext('2d') as CanvasRenderingContext2D
+    ctx.drawImage(img, 0, 3 * 256, 256, 256)
+    into.needsUpdate = true
+  }
+  draw()
+  // The soil may still be being painted (textures.ts): draw it again when it is.
+  if (texturesPending()) { void texturesPainted(map).then(draw) }
   soilDrawn = true
 }
 

@@ -4,7 +4,7 @@
 
 import type { CanvasTexture } from 'three'
 import { makeRng, rand, clamp, smooth, pfbm2, pnoise2, pworley2, type Rng } from './rng'
-import { canvas, tex, paint, normalFromHeight, texturesPending, texturesPainted, type Surface } from './textures'
+import { canvas, tex, paint, normalFromHeight, texturesPending, texturesPainted, drawn, hex, type Surface } from './textures'
 
 const MINCHO = '"Hiragino Mincho ProN", "Yu Mincho", "Noto Serif CJK JP", "Songti SC", serif'
 
@@ -106,6 +106,17 @@ export type ClothPattern = 'kasuri' | 'stripe'
 
 /** Cushion cloth: dyed cotton with a woven pattern (splashed crosses, or fine stripes). */
 export function clothSurface (base: string, ink: string, pattern: ClothPattern, seed: number): Surface {
+  // Woven off the page's thread; until it comes, the cloth is its own colour as the weave darkens it, and flat.
+  const W = 256
+  const b = hex(base)
+  const d = drawn('cloth', [base, ink, pattern, seed], { map: { w: W, h: W, fill: `rgb(${Math.round(b[0] * 0.76)},${Math.round(b[1] * 0.76)},${Math.round(b[2] * 0.76)})` }, normal: { w: W, h: W, fill: 'rgb(128,128,255)' } }, () => clothPictures(base, ink, pattern, seed))
+  const map = tex(d.c.map); const normalMap = tex(d.c.normal, { srgb: false })
+  void d.ready.then(() => { map.needsUpdate = true; normalMap.needsUpdate = true })
+  return { map, normalMap, roughness: 0.95 }
+}
+
+/** The cloth's colour and normals as canvases (`clothSurface`). */
+export function clothPictures (base: string, ink: string, pattern: ClothPattern, seed: number): { map: HTMLCanvasElement, normal: HTMLCanvasElement } {
   const W = 256
   const w = weave(seed)
   const { c, ctx } = canvas(W, W)
@@ -140,7 +151,7 @@ export function clothSurface (base: string, ink: string, pattern: ClothPattern, 
   ctx.globalCompositeOperation = 'multiply'
   ctx.drawImage(w.c, 0, 0)
   ctx.globalCompositeOperation = 'source-over'
-  return { map: tex(c), normalMap: tex(normalFromHeight(w.height, W, W, 2.2), { srgb: false }), roughness: 0.95 }
+  return { map: c, normal: normalFromHeight(w.height, W, W, 2.2) }
 }
 
 /**
@@ -148,6 +159,16 @@ export function clothSurface (base: string, ink: string, pattern: ClothPattern, 
  * and iron specks, so a material's colour multiplies it and nothing is flat.
  */
 export function speckleSurface (seed: number): Surface {
+  // Painted off the page's thread; until it comes, its own pale grey and flat.
+  const W = 256
+  const d = drawn('speckle', [seed], { map: { w: W, h: W, fill: 'rgb(204,203,202)' }, normal: { w: W, h: W, fill: 'rgb(128,128,255)' } }, () => specklePictures(seed))
+  const map = tex(d.c.map); const normalMap = tex(d.c.normal, { srgb: false })
+  void d.ready.then(() => { map.needsUpdate = true; normalMap.needsUpdate = true })
+  return { map, normalMap, roughness: 0.6 }
+}
+
+/** The speckle's colour and normals as canvases (`speckleSurface`). */
+export function specklePictures (seed: number): { map: HTMLCanvasElement, normal: HTMLCanvasElement } {
   const W = 256
   const p = paint(W, W, (u, v) => {
     const fine = pfbm2(u * 40, v * 40, 40, 40, 3, seed)
@@ -157,7 +178,7 @@ export function speckleSurface (seed: number): Surface {
     const k = clamp(0.8 + 0.14 * (fine - 0.5) + 0.2 * (cloud - 0.5) - speck * 0.3) * 255
     return { c: [k, k * (1 - speck * 0.1), k * (1 - speck * 0.15)], h: fine * 0.6 + cloud * 0.4 - speck * 0.8 }
   })
-  return { map: tex(p.c), normalMap: tex(normalFromHeight(p.height, W, W, 1.1), { srgb: false }), roughness: 0.6 }
+  return { map: p.c, normal: normalFromHeight(p.height, W, W, 1.1) }
 }
 
 /**

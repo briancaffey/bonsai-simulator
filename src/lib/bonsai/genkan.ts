@@ -23,8 +23,9 @@ import {
   MeshStandardMaterial, MeshPhysicalMaterial, MeshBasicMaterial, Color, Vector2, Vector3,
   DoubleSide, AdditiveBlending, Float32BufferAttribute, CircleGeometry, Matrix4, type BufferGeometry
 } from 'three'
-import { lerp, noise3, makeRng, smooth as smoothstep } from './rng'
-import { canvas, tex } from './textures'
+import { lerp, noise3, smooth as smoothstep } from './rng'
+import { canvas, tex, drawn } from './textures'
+import { frostedPictures } from './houseArt'
 import { woodBox, merge, at, lathe, tube, blossom, leaf, tint, type Part } from './roomParts'
 import { eased } from './roomFabric'
 import { surface } from './surfaces'
@@ -37,6 +38,7 @@ import { OPENED } from './layout'
 import { NORTH, IN, DOMA, STEP_X, BOARD_Y, PART, maker, sandal, boardDoor, namePlateTexture, glowTexture, matte } from './hearth'
 import { toritsugiSun, toritsugiSeason } from './toritsugi'
 import { shoe as leatherShoe, slipper } from './toritsugiParts'
+import { finish, type Steps } from './steps'
 
 export const GENKAN = { x0: NORTH.x0, x1: IN.line, z0: NORTH.z0, z1: NORTH.mid }
 /** The hall's wall toward the living room; the living room's own face of it is at x = 12.5, and a door slides inside it. */
@@ -148,66 +150,17 @@ function umbrella (len: number): { paper: BufferGeometry, wood: BufferGeometry }
  * pattern, as a normal map: a field of small irregular facets.
  */
 function frostedTexture (seed: number) {
-  const W = 512; const H = 512; const Q = W / 4
-  const { c, ctx } = canvas(W, H)
-  const r = makeRng(seed)
-  // The day outside, across both leaves (half the width): blurred bands and shapes.
-  ctx.filter = 'blur(10px)'
-  const sky = ctx.createLinearGradient(0, 0, 0, H)
-  sky.addColorStop(0, '#5a5a58'); sky.addColorStop(0.07, '#7c7e7c'); sky.addColorStop(0.12, '#e2e8ec'); sky.addColorStop(0.42, '#d8e0e2')
-  sky.addColorStop(0.5, '#9aa88a'); sky.addColorStop(0.66, '#6f7d5c'); sky.addColorStop(0.74, '#a6a294'); sky.addColorStop(1, '#bab4a6')
-  ctx.fillStyle = sky; ctx.fillRect(-20, -20, Q * 2 + 40, H + 40)
-  // The gate's roof and posts, dark, straight ahead; the pine beside it.
-  ctx.fillStyle = 'rgba(52,50,48,0.8)'; ctx.fillRect(Q * 0.55, H * 0.4, Q * 0.9, H * 0.05)
-  ctx.fillStyle = 'rgba(70,64,56,0.6)'; ctx.fillRect(Q * 0.65, H * 0.44, Q * 0.08, H * 0.26); ctx.fillRect(Q * 1.27, H * 0.44, Q * 0.08, H * 0.26)
-  ctx.fillStyle = 'rgba(60,78,50,0.55)'; ctx.beginPath(); ctx.ellipse(Q * 0.25, H * 0.4, Q * 0.3, H * 0.1, 0, 0, Math.PI * 2); ctx.fill()
-  for (let i = 0; i < 14; i++) { ctx.fillStyle = `rgba(${60 + r() * 40},${80 + r() * 30},${50 + r() * 20},0.35)`; ctx.beginPath(); ctx.ellipse(r() * Q * 2, H * (0.48 + r() * 0.16), 10 + r() * 30, 8 + r() * 20, 0, 0, Math.PI * 2); ctx.fill() }
-  // The bars and rails of the lattice, just outside the glass: softer than the frame, but plain.
-  ctx.filter = 'blur(2px)'
-  ctx.fillStyle = 'rgba(40,32,24,0.78)'
-  for (let leaf = 0; leaf < 2; leaf++) {
-    for (let i = 0; i < 15; i++) { ctx.fillRect(leaf * Q + (i + 0.5) / 15 * Q - 1.6, 0, 3.2, H) }
-    for (const y of [0.33, 0.66]) { ctx.fillRect(leaf * Q, H * (1 - y) - 1.5, Q, 3) }
-  }
-  // The hall from outside, across both leaves (mirrored as it is seen): warm and dim, the lamp low at the east end.
-  ctx.filter = 'blur(14px)'
-  const hall = ctx.createLinearGradient(0, 0, 0, H)
-  hall.addColorStop(0, '#3c3226'); hall.addColorStop(0.5, '#6a563e'); hall.addColorStop(0.85, '#8c7254'); hall.addColorStop(1, '#5e4c38')
-  ctx.fillStyle = hall; ctx.fillRect(Q * 2 - 20, -20, Q * 2 + 40, H + 40)
-  const lamp = ctx.createRadialGradient(Q * 2 + Q * 0.15, H * 0.82, 4, Q * 2 + Q * 0.15, H * 0.82, Q * 0.9)
-  lamp.addColorStop(0, 'rgba(255,214,160,0.95)'); lamp.addColorStop(0.4, 'rgba(230,170,110,0.5)'); lamp.addColorStop(1, 'rgba(0,0,0,0)')
-  ctx.fillStyle = lamp; ctx.fillRect(Q * 2, 0, Q * 2, H)
-  ctx.fillStyle = 'rgba(30,24,18,0.55)'; ctx.fillRect(Q * 2 + Q * 0.35, H * 0.55, Q * 0.6, H * 0.45)
-  ctx.fillStyle = 'rgba(255,236,200,0.12)'; ctx.fillRect(Q * 3.1, H * 0.3, Q * 0.6, H * 0.5)
-  ctx.filter = 'none'
-  const light = tex(c, { repeat: false })
-  // The pattern: small facets, each tilted its own way.
-  const P = 128
-  const pc = canvas(P, P * 2)
-  const img = pc.ctx.createImageData(P, P * 2)
-  const cells: Array<[number, number, number, number]> = []
-  for (let i = 0; i < 260; i++) { cells.push([r() * P, r() * P * 2, r() - 0.5, r() - 0.5]) }
-  for (let y = 0; y < P * 2; y++) {
-    for (let x = 0; x < P; x++) {
-      let best = 1e9; let nx = 0; let ny = 0
-      for (const [cx, cy, a, b] of cells) {
-        let dx = Math.abs(x - cx); let dy = Math.abs(y - cy)
-        dx = Math.min(dx, P - dx); dy = Math.min(dy, P * 2 - dy)
-        const d = dx * dx + dy * dy
-        if (d < best) { best = d; nx = a; ny = b }
-      }
-      const k = 1 / Math.hypot(nx * 0.6, ny * 0.6, 1)
-      const i = (y * P + x) * 4
-      img.data[i] = Math.round((nx * 0.6 * k * 0.5 + 0.5) * 255); img.data[i + 1] = Math.round((ny * 0.6 * k * 0.5 + 0.5) * 255); img.data[i + 2] = Math.round((k * 0.5 + 0.5) * 255); img.data[i + 3] = 255
-    }
-  }
-  pc.ctx.putImageData(img, 0, 0)
-  const pattern = tex(pc.c, { srgb: false })
+  // Drawn off the page's thread; until it comes, the glass glows an even grey and is flat.
+  const d = drawn('frosted', [seed], { light: { w: 512, h: 512, fill: '#8d8d84' }, pattern: { w: 128, h: 256, fill: 'rgb(128,128,255)' } }, () => frostedPictures(seed))
+  const light = tex(d.c.light, { repeat: false })
+  const pattern = tex(d.c.pattern, { srgb: false })
   pattern.repeat.set(5, 6)
+  void d.ready.then(() => { light.needsUpdate = true; pattern.needsUpdate = true })
   return { light, pattern, dispose () { light.dispose(); pattern.dispose() } }
 }
 
-export function buildGenkan (kit: HouseKit): Genkan {
+
+export function * buildGenkanSteps (kit: HouseKit): Steps<Genkan> {
   const g = new Group()
   g.userData.info = 'genkan'
   const M = maker(kit, kit.seed + 700, g)
@@ -284,6 +237,7 @@ export function buildGenkan (kit: HouseKit): Genkan {
   }
   shade(SHOE.x, DOMA + 0.004, SHOE.z, SHOE.rx * 3, SHOE.rz * 2.8, 0.55, 'round')
 
+  yield
   // ------------------------------------------------------------ walls and ceiling
   const stuff = houseStuff(kit)
   const F = new RoomFrame(kit.seed + 710, { floor: DOMA })
@@ -336,6 +290,7 @@ export function buildGenkan (kit: HouseKit): Genkan {
   skirt.box(0.02, 0.46, -PART - KOSHI.z1 - jamb, IN.x1 - 0.01, DOMA + 0.23, (KOSHI.z1 + jamb - PART) / 2, { grain: 'z', u: 0.6 })
   skirt.build(part('beams'), kit.dark)
 
+  yield
   // ------------------------------------------------------------ the shoe shelf
   // A cupboard on the earth floor against the east wall: two sliding doors,
   // one slid back on the sandals of the house; a board on top.
@@ -469,6 +424,7 @@ export function buildGenkan (kit: HouseKit): Genkan {
   shade(gx, DOMA + 0.004, gz - 0.1, gw + 0.5, gd + 0.6, 0.6)
   wallShade(gx, DOMA + G.h / 2, -PART - 0.005, gw + 0.4, G.h + 0.3, 0.3, Math.PI)
 
+  yield
   // ------------------------------------------------------------ the shelf for one tree
   // A slab with its natural edge toward the door, on two low blocks: where one small tree is brought to greet a visitor.
   const shelf = part('genkanShelf')
@@ -517,6 +473,7 @@ export function buildGenkan (kit: HouseKit): Genkan {
   bloom.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), new Vector3(0.8, 0.45, 0.1).normalize())
   add(vase, new SphereGeometry(0.018, 8, 6), matte(kit, '#e8c840'), stemTop.x + 0.012, stemTop.y + 0.008, stemTop.z)
 
+  yield
   // ------------------------------------------------------------ the umbrellas, the hat, the lamp
   const kasa = part('bangasa')
   {
@@ -591,6 +548,7 @@ export function buildGenkan (kit: HouseKit): Genkan {
 
   finishShade()
 
+  yield
   // ------------------------------------------------------------ doors
   // Pressed-pattern frosted glass (型板ガラス): it lets light through and blurs everything behind it to colour and shape.
   // Drawn opaque: the light it passes is its glow, from a picture of what lies beyond each face (frostedTexture), the day's
@@ -752,3 +710,6 @@ export function buildGenkan (kit: HouseKit): Genkan {
     }
   }
 }
+
+/** All at once (`buildGenkanSteps`, a part at a time). */
+export function buildGenkan (kit: HouseKit): Genkan { return finish(buildGenkanSteps(kit)) }

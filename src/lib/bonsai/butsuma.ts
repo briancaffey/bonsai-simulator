@@ -45,6 +45,7 @@ import { canvas, tex, hasJapaneseFont } from './textures'
 import { surface } from './surfaces'
 import { kitchenLamp } from './light'
 import { makeRng, rand, lerp, type Rng } from './rng'
+import { finish, type Steps } from './steps'
 
 export const BUTSUMA: Rect = (PLACES.find(p => p.id === 'butsuma') as { boxes: Rect[] }).boxes[0] as Rect
 const CEIL = 5.2
@@ -339,7 +340,7 @@ function card (w: number, h: number, uv: UV): BufferGeometry {
   return g
 }
 
-export function buildButsuma (kit: HouseKit): Built {
+export function * buildButsumaSteps (kit: HouseKit): Steps<Built> {
   const x0 = BUTSUMA.x0; const x1 = 12.5; const z0 = BUTSUMA.z0
   const cx = (x1 - x0) / 3; const cz = (BUTSUMA.z1 - z0) / 3
   const built = buildPlace(kit, {
@@ -350,11 +351,15 @@ export function buildButsuma (kit: HouseKit): Built {
   const room = new Group()
   room.userData.info = 'butsuma'
   g.add(room)
-  furnish(kit, room)
+  yield
+  yield * furnish(kit, room)
   return built
 }
 
-function furnish (kit: HouseKit, g: Group) {
+/** All at once (`buildButsumaSteps`, a part at a time). */
+export function buildButsuma (kit: HouseKit): Built { return finish(buildButsumaSteps(kit)) }
+
+function * furnish (kit: HouseKit, g: Group): Steps<void> {
   const { keep } = kit
   const r = makeRng(kit.seed + 2390)
   const stuff = houseStuff(kit)
@@ -395,6 +400,7 @@ function furnish (kit: HouseKit, g: Group) {
   const fit = (info: string, w: number, h: number, d: number, x: number, y: number, z: number) =>
     B.brass.put(info, hue(eased(w, h, d, { r: Math.min(0.004, Math.min(w, h, d) / 3), lod: 'far' }), [1.08, 0.98, 0.78]), at(x, y, z))
 
+  yield
   // ------------------------------------------------------------ the recess: posts, partitions, the lintel and the wall over it
   {
     const F = new RoomFrame(kit.seed + 2395)
@@ -415,6 +421,7 @@ function furnish (kit: HouseKit, g: Group) {
     F.build(g, kit, { wood: stuff.timber, plaster: stuff.earth, ceil: stuff.ceiling }, { wood: 'otoshigake', plaster: 'plaster' })
   }
 
+  yield
   // ------------------------------------------------------------ the altar's cabinet
   const K = 'kinbutsudan'
   const W = BD.z1 - BD.z0; const D = BD.x1 - BD.x0
@@ -467,6 +474,7 @@ function furnish (kit: HouseKit, g: Group) {
     }
   }
 
+  yield
   // ------------------------------------------------------------ inside: gold leaf, steps, canopy, the image
   const xb = BD.x1 - 0.06 // the inner back
   const IN = { x0: fx + 0.12, x1: xb, z0: oz0, z1: oz1, y0: yU, y1: 3.2 }
@@ -622,6 +630,7 @@ function furnish (kit: HouseKit, g: Group) {
     }
   }
 
+  yield
   // ------------------------------------------------------------ on the steps: tablets, rice and tea, offerings, the five vessels
   const sticks: Vector3[] = []
   const flames: Vector3[] = []
@@ -720,6 +729,7 @@ function furnish (kit: HouseKit, g: Group) {
   ] as const) { shades.flat(x, y + 0.003, z, w, w, a, 'round') }
   for (const z of [ZC + 0.98, ZC + 0.72, ZC - 0.72, ZC - 0.98]) { shades.flat(14.5, 1.263, z, 0.24, 0.3, 0.5) }
 
+  yield
   // ------------------------------------------------------------ the sutra desk, the bell, the wooden fish, the cushion
   {
     const kx = DESK.x; const kz = DESK.z; const top = Y + DESK.h
@@ -804,6 +814,7 @@ function furnish (kit: HouseKit, g: Group) {
     }
   }
 
+  yield
   // ------------------------------------------------------------ the cupboards beside it: low (地袋) and high (天袋)
   {
     const cz0 = -27.27; const cz1 = REC.east - 0.07; const cxf = 13.06; const cxb = 14.86
@@ -839,6 +850,7 @@ function furnish (kit: HouseKit, g: Group) {
     shades.flat(13.95, Y + 0.004, czc, cxb - cxf + 0.4, cw + 0.2, 0.4)
   }
 
+  yield
   // ------------------------------------------------------------ the photographs of the dead on the east wall's head rail
   {
     const wallZ = -27.5; const rail = 3.92; const tilt = 0.2
@@ -866,10 +878,12 @@ function furnish (kit: HouseKit, g: Group) {
     shades.upright(7.67, rail + 0.6, wallZ + 0.075, 5, 1.4, 0.18, 0)
   }
 
+  yield
   // ------------------------------------------------------------ contact shade: the altar, the recess
   shades.flat(13.95, Y + 0.004, ZC, D + 0.5, W + 0.5, 0.6)
   shades.flat(12.9, Y + 0.004, ZC, 0.8, W, 0.3)
 
+  yield
   // ------------------------------------------------------------ build the bins
   const mesh = (geo: BufferGeometry, mat: Material, info: string, cast = false) => {
     const m = new Mesh(keep(geo), mat)
@@ -902,6 +916,7 @@ function furnish (kit: HouseKit, g: Group) {
   shades.build(g, kit)
   void goldMesh
 
+  yield
   // ------------------------------------------------------------ light: the candles, the lamps, and their glow
   const glowTex = keep(glowTexture())
   // Pools of their light, added: on the altar's gold inside, the boards and mats before it, the ceiling over it, the walls either side.
@@ -941,6 +956,7 @@ function furnish (kit: HouseKit, g: Group) {
     return { flame, halo, seed: i * 1.7 + 0.3 }
   })
 
+  yield
   // ------------------------------------------------------------ the incense smoke: one ribbon, turned to face the eye, curling as it rises
   const smoke = incense(kit, sticks[0] as Vector3)
   g.add(smoke.mesh)

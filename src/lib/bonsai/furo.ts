@@ -55,6 +55,7 @@ import { glowTexture, matte } from './hearth'
 import { kitchenLamp } from './light'
 import { AIR } from './precip'
 import { makeRng, lerp, smooth, clamp, type Rng } from './rng'
+import { finish, type Steps } from './steps'
 
 export const FURO: Rect = (PLACES.find(p => p.id === 'furo') as { boxes: Rect[] }).boxes[0] as Rect
 const geya = leanToCeil('geya')
@@ -375,7 +376,7 @@ function eveningOf (scene: Object3D): { lamp: number, evening: number } {
 
 // ---------------------------------------------------------------- the room
 
-export function buildFuro (kit: HouseKit): Built {
+export function * buildFuroSteps (kit: HouseKit): Steps<Built> {
   const built = buildPlace(kit, {
     id: 'furo', owner: 'furo.ts', seed: kit.seed + 2700,
     ceil: (x) => geya(x),
@@ -416,6 +417,7 @@ export function buildFuro (kit: HouseKit): Built {
   const box = (f: Fabric, w: number, h: number, d: number, x: number, y: number, z: number, info: string, color: number | RGB = 1, o: { r?: number, ry?: number, rx?: number, rz?: number, grain?: 0 | 1 | 2, shade?: Shade } = {}) =>
     f.put(eased(w, h, d, { r: o.r ?? Math.min(0.012, Math.min(w, h, d) / 3), grain: o.grain }), at(x, y, z, o.ry, o.rx, o.rz), { info, color, shade: o.shade })
 
+  yield
   // ------------------------------------------------------------ the bath: tiles, paint, drain
   // Tiles to the window's sill, on a bed of mortar a little proud of the posts; above them plaster painted for the damp.
   // Grime in the grout at the foot, darker into the corners; paler where the water runs off the tub.
@@ -484,6 +486,7 @@ export function buildFuro (kit: HouseKit): Built {
     shades.flat(17.0, BF + 0.003, -33.6, 0.8, 2.4, 0.3, 'rect')
   }
 
+  yield
   // ------------------------------------------------------------ the tub
   // Planks of hinoki, three to a side, let into each other at the corners; a cap board round the rim. Inside, the wood
   // is darker for being under water every evening; outside, greyed toward the foot where it stands wet, and black in the joints.
@@ -540,6 +543,7 @@ export function buildFuro (kit: HouseKit): Built {
   water.userData.info = 'yubune'; water.renderOrder = 2
   g.add(water)
 
+  yield
   // ------------------------------------------------------------ the lid boards
   // Three boards, each four slats on two cleats: one left on the far end to keep the heat in, two stood against the wall
   // by the door, cleats out, as they are taken off.
@@ -565,6 +569,7 @@ export function buildFuro (kit: HouseKit): Built {
     shades.flat(19.05, BF + 0.003, T.w - 0.35, 1.3, 0.6, 0.4, 'rect')
   }
 
+  yield
   // ------------------------------------------------------------ washing: tap, shower, stool, bucket, basin, soap
   {
     // The tap on the south wall: a bar mixer, two cross handles (red dot, blue dot), a spout, the hose to the shower.
@@ -622,6 +627,7 @@ export function buildFuro (kit: HouseKit): Built {
     put(F.plastic, eased(0.12, 0.08, 0.17, { r: 0.035 }), at(SX - 0.02, STEP.top + 0.04, -34.6, 0.6), 'sekken', [0.6, 0.6, 0.56])
   }
 
+  yield
   // ------------------------------------------------------------ the washroom
   {
     // ---- the twin-tub washer: enamel body on small feet, a pale aqua plastic top with the wash tub's lid up, the dials behind.
@@ -769,6 +775,7 @@ export function buildFuro (kit: HouseKit): Built {
     shades.flat(CB.x, WF + 0.003, CB.z, CB.d + 0.5, CB.w + 0.5, 0.5, 'rect')
   }
 
+  yield
   // ------------------------------------------------------------ the toilet
   {
     // A stage of mosaic tile a step up from the boards (段付き), the pan let into it, its hood toward the far wall; the
@@ -847,6 +854,7 @@ export function buildFuro (kit: HouseKit): Built {
     put(F.metal, new CylinderGeometry(0.008, 0.008, 0.06, 6).rotateZ(Math.PI / 2), at(GEYA.x + 0.09, Y + 2.36, -23.7), 'karenda', 0.4)
   }
 
+  yield
   // ------------------------------------------------------------ the windows' glass, from inside
   // Frosted panes behind the sashes: by day they glow with the sky; after dark they are dark glass with the lamp in it.
   const frostIn = keep(new MeshStandardMaterial({ color: '#d8dedd', map: frost, emissiveMap: frost, emissive: '#eef2f2', emissiveIntensity: 0.7, roughness: 0.5 }))
@@ -858,6 +866,7 @@ export function buildFuro (kit: HouseKit): Built {
     g.add(m)
   }
 
+  yield
   // ------------------------------------------------------------ lamps
   // A milk-glass dish on the washroom's ceiling with its pull cord, a damp-proof globe on the bath's wall, a small globe in
   // the toilet. Lit as the light goes: the glass glows, and a soft pool lies round each on ceiling, wall and floor.
@@ -888,6 +897,7 @@ export function buildFuro (kit: HouseKit): Built {
     gm.userData.info = 'shomei'
     g.add(gm)
   }
+  yield
   // ------------------------------------------------------------ build the room's things
   const meshOf = (f: Fabric, mat: Material, info: string, cast = false) => {
     if (!f.size) { return null }
@@ -943,6 +953,7 @@ export function buildFuro (kit: HouseKit): Built {
 
   shades.build(g, kit)
 
+  yield
   // ------------------------------------------------------------ steam
   // Over the open water in the evening, when the bath has been drawn: slow, thin, gone before the rafters.
   const puff = keep(puffTexture())
@@ -977,6 +988,7 @@ export function buildFuro (kit: HouseKit): Built {
     steamGeo.getAttribute('color').needsUpdate = true
   }
 
+  yield
   // ------------------------------------------------------------ outside: the boiler, its tank, the windows' faces, the smoke
   const out = buildOutside(kit, plastic, frost, puff, r)
   // It rides in the room's group while the house compiles what was just built (game.ts warm), then moves to the house's
@@ -986,6 +998,9 @@ export function buildFuro (kit: HouseKit): Built {
 
   return built
 }
+
+/** All at once (`buildFuroSteps`, a part at a time). */
+export function buildFuro (kit: HouseKit): Built { return finish(buildFuroSteps(kit)) }
 
 /** Join parts that carry no colour (glass, panes, glows). */
 function mergeParts (parts: Part[]): BufferGeometry {

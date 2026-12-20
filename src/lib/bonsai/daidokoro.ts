@@ -31,7 +31,8 @@ import {
 } from 'three'
 import { KITCHEN_LAMP, kitchenLamp } from './light'
 import { rand, lerp, smooth, noise3, makeRng } from './rng'
-import { canvas, tex } from './textures'
+import { canvas, tex, drawn } from './textures'
+import { sinkPictures, type SinkAt } from './houseArt'
 import { lump } from './pot'
 import { woodBox, merge, at, lathe, tube, leaf, tint, type Part } from './roomParts'
 import { eased } from './roomFabric'
@@ -42,6 +43,7 @@ import { SlidingDoor, type DoorPlan } from './doors'
 import type { Floor, Solid, Wall } from './plan'
 import type { Season } from './species'
 import { NORTH, IN, DOMA, STEP_X, BOARD_Y, PART, maker, flatStone, sandal, boardDoor, glowTexture, matte } from './hearth'
+import { finish, type Steps } from './steps'
 
 export const DAIDOKORO = { x0: NORTH.x0, x1: IN.line, z0: NORTH.mid, z1: NORTH.z1 }
 /** The stove, along the north wall: from its mouths (x0) back to the wall, and along it. */
@@ -181,77 +183,17 @@ function puffTexture () {
  * its length; the drainer pressed in ribs; limescale dried in rings where the
  * water stands and round the drain, chalky and dull; the bowl's floor scuffed.
  */
-function sinkTextures (seed: number, at: { drain: [number, number], drainer: [number, number, number, number], bowl: [number, number, number, number], ribs: number }) {
+function sinkTextures (seed: number, at: SinkAt) {
+  // Painted off the page's thread; until it comes, the steel is its plain brushed self.
   const N = 256
-  const r = makeRng(seed)
-  const hgt = new Float32Array(N * N); const rough = new Float32Array(N * N); const lime = new Float32Array(N * N); const dirt = new Float32Array(N * N)
-  // The brushing: a random value per row, drifting slowly along it.
-  const row = Array.from({ length: N }, () => r())
-  const [du0, du1, dv0, dv1] = at.drainer
-  const [bu0, bu1, bv0, bv1] = at.bowl
-  const spots: Array<[number, number, number]> = []
-  for (let i = 0; i < 70; i++) {
-    // Most of the drops dried where water stands: in the bowl, on the drainer, under the tap.
-    const k = r()
-    const u = k < 0.5 ? lerp(bu0, bu1, r()) : k < 0.85 ? lerp(du0, du1, r()) : r()
-    const v = k < 0.5 ? lerp(bv0, bv1, r()) : k < 0.85 ? lerp(dv0, dv1, r()) : r()
-    spots.push([u, v, 0.006 + r() * 0.02])
-  }
-  for (let y = 0; y < N; y++) {
-    for (let x = 0; x < N; x++) {
-      const u = x / N; const v = y / N; const i = y * N + x
-      const brush = ((row[y] as number) - 0.5) * 0.6 + noise3(u * 6, v * 90, 0, seed % 97) * 0.4
-      let h = brush * 0.012
-      const inDrainer = u > du0 && u < du1 && v > dv0 && v < dv1
-      if (inDrainer) {
-        // Ribs pressed across the front-to-back, running toward the bowl.
-        const ph = (v - dv0) * at.ribs
-        const k2 = Math.min(smooth(du0, du0 + 0.03, u), smooth(du1, du1 - 0.03, u), smooth(dv0, dv0 + 0.02, v), smooth(dv1, dv1 - 0.02, v))
-        h += k2 * (0.5 - 0.5 * Math.cos(ph * Math.PI * 2)) * 2.2
-      }
-      // Limescale: rings where drops dried, a tide line round the drain, a film along the drainer's grooves.
-      let l = 0
-      for (const [su, sv, sr] of spots) {
-        const d = Math.hypot(u - su, v - sv) / sr
-        if (d < 1.3) { l = Math.max(l, Math.exp(-Math.pow((d - 1) / 0.18, 2)) * 0.8 + (d < 1 ? 0.15 : 0)) }
-      }
-      const dd = Math.hypot(u - at.drain[0], (v - at.drain[1]) * 1.3)
-      l = Math.max(l, Math.exp(-Math.pow((dd - 0.13) / 0.025, 2)) * 0.6)
-      if (inDrainer) { l = Math.max(l, 0.25 * Math.pow(0.5 + 0.5 * Math.cos((v - dv0) * at.ribs * Math.PI * 2), 6) * (0.5 + 0.5 * noise3(u * 30, v * 30, 1, 5))) }
-      const inBowl = u > bu0 && u < bu1 && v > bv0 && v < bv1
-      // The bowl's floor scuffed by pans: rougher, in swirls.
-      const scuff = inBowl ? 0.06 * (0.5 + 0.5 * noise3(u * 40, v * 40, 3, 11)) : 0
-      // The first rows are kept plain: the sink's other pieces (its apron, splash-back, lip) take their finish from there.
-      const kept = v < 0.035 ? 0 : 1
-      hgt[i] = h; lime[i] = Math.min(1, l) * kept; rough[i] = 0.26 + brush * 0.05 + scuff
-      dirt[i] = Math.exp(-Math.pow(dd / 0.09, 2)) * 0.4 * kept
-    }
-  }
-  const make = (fn: (i: number) => [number, number, number]) => {
-    const { c, ctx } = canvas(N, N)
-    const img = ctx.createImageData(N, N)
-    for (let i = 0; i < N * N; i++) { const [a, b, d] = fn(i); img.data[i * 4] = a; img.data[i * 4 + 1] = b; img.data[i * 4 + 2] = d; img.data[i * 4 + 3] = 255 }
-    ctx.putImageData(img, 0, 0)
-    return c
-  }
-  const map = tex(make((i) => {
-    const l = lime[i] as number; const k = 1 - (dirt[i] as number)
-    return [Math.round(255 * k * lerp(1, 0.97, l)), Math.round(255 * k * lerp(1, 0.96, l)), Math.round(255 * k * lerp(1, 0.9, l))]
-  }), { repeat: false })
-  const orm = tex(make((i) => {
-    const l = lime[i] as number
-    return [255, Math.round(255 * Math.min(1, lerp(rough[i] as number, 0.75, l) + (dirt[i] as number) * 0.3)), Math.round(255 * lerp(1, 0.2, l))]
-  }), { repeat: false, srgb: false })
-  const normal = tex(make((i) => {
-    const x = i % N; const y = Math.floor(i / N)
-    const hx = (hgt[y * N + Math.min(N - 1, x + 1)] as number) - (hgt[y * N + Math.max(0, x - 1)] as number)
-    const hy = (hgt[Math.min(N - 1, y + 1) * N + x] as number) - (hgt[Math.max(0, y - 1) * N + x] as number)
-    const nx = -hx * 0.5; const ny = hy * 0.5; const nz = 1
-    const k = 1 / Math.hypot(nx, ny, nz)
-    return [Math.round((nx * k * 0.5 + 0.5) * 255), Math.round((ny * k * 0.5 + 0.5) * 255), Math.round((nz * k * 0.5 + 0.5) * 255)]
-  }), { repeat: false, srgb: false })
+  const d = drawn('sink', [seed, at], { map: { w: N, h: N, fill: '#fdfdfb' }, orm: { w: N, h: N, fill: 'rgb(255,70,250)' }, normal: { w: N, h: N, fill: 'rgb(128,128,255)' } }, () => sinkPictures(seed, at))
+  const map = tex(d.c.map, { repeat: false })
+  const orm = tex(d.c.orm, { repeat: false, srgb: false })
+  const normal = tex(d.c.normal, { repeat: false, srgb: false })
+  void d.ready.then(() => { map.needsUpdate = true; orm.needsUpdate = true; normal.needsUpdate = true })
   return { map, orm, normal }
 }
+
 
 /**
  * What the kitchen's glossy things see round them, as a picture of the whole
@@ -307,7 +249,7 @@ function kitchenEnv (night: boolean) {
   return t
 }
 
-export function buildDaidokoro (kit: HouseKit): Daidokoro {
+export function * buildDaidokoroSteps (kit: HouseKit): Steps<Daidokoro> {
   const g = new Group()
   g.userData.info = 'daidokoro'
   const M = maker(kit, kit.seed + 800, g)
@@ -393,6 +335,7 @@ export function buildDaidokoro (kit: HouseKit): Daidokoro {
   add(part('agarikamachi'), woodBox(0.26, BOARD_Y - DOMA, IN.z1 - PART, { r: 0.012, seg: 2, grain: 'z', u: 1.4, off: r() }), sooty, STEP_X - 0.07, (BOARD_Y + DOMA) / 2 - 0.001, (PART + IN.z1) / 2, { cast: true })
   shade(STEP_X + 0.25, DOMA + 0.003, (PART + IN.z1) / 2, 0.7, IN.z1 - PART, 0.5)
 
+  yield
   // ------------------------------------------------------------ walls, frame and roof
   // Posts at the corners and where the boards meet the earth, standing proud of the plaster.
   F.post(IN.x1, PART - 0.03, DOMA, OPEN - DOMA, 0.18, 0.18)
@@ -455,6 +398,7 @@ export function buildDaidokoro (kit: HouseKit): Daidokoro {
     shaft.build(part('kemuridashi'), keep(new MeshStandardMaterial({ color: '#0e0b09', roughness: 1 })))
   }
 
+  yield
   // ------------------------------------------------------------ the stove
   const kamado = part('kamado')
   const K = KAMADO
@@ -617,6 +561,7 @@ export function buildDaidokoro (kit: HouseKit): Daidokoro {
     wallShade(IN.x1 - 0.005, ky - 0.3, (kz0 + kz1) / 2, 1.6, 0.9, 0.35, -Math.PI / 2)
   }
 
+  yield
   // ------------------------------------------------------------ wood and charcoal
   const wood = part('maki')
   {
@@ -652,6 +597,7 @@ export function buildDaidokoro (kit: HouseKit): Daidokoro {
     shade(B.x, DOMA + 0.004, B.z, 0.8, 0.8, 0.55, 'round')
   }
 
+  yield
   // ------------------------------------------------------------ the sink, the window, the water jar
   const sink = part('nagashi')
   {
@@ -906,6 +852,7 @@ export function buildDaidokoro (kit: HouseKit): Daidokoro {
     shade(J.x, DOMA + 0.004, J.z, 1.1, 1.1, 0.6, 'round')
   }
 
+  yield
   // ------------------------------------------------------------ the boards: cupboard, shelves, rice tub
   const cup = part('mizuya')
   {
@@ -1023,6 +970,7 @@ export function buildDaidokoro (kit: HouseKit): Daidokoro {
     add(mortar, new CylinderGeometry(0.022, 0.026, 0.5, 8), keep(new MeshStandardMaterial({ color: '#a8885a', roughness: 0.8, map: kit.speckle.map })), mx + 0.06, my + 0.24, mz + 0.06, { rz: -0.3, rx: 0.35 })
     wallShade(13.52, ys[0] as number + 0.35, IN.z1 - 0.005, 2.2, 1.9, 0.25, Math.PI)
   }
+  yield
   // ------------------------------------------------------------ hanging from the beam, by the season
   const hang = part('tsurushi')
   const seasonal: Record<'onion' | 'kaki' | 'daikon', Group> = { onion: new Group(), kaki: new Group(), daikon: new Group() }
@@ -1075,6 +1023,7 @@ export function buildDaidokoro (kit: HouseKit): Daidokoro {
     add(seasonal.daikon, merge(cords.splice(0)), straw)
   }
 
+  yield
   // ------------------------------------------------------------ small things: chopsticks, the dish cloth, the bucket, the rice
   {
     const soft = keep(new MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.85, map: kit.speckle.map, side: DoubleSide }))
@@ -1102,6 +1051,7 @@ export function buildDaidokoro (kit: HouseKit): Daidokoro {
     shade(SACK.x, DOMA + 0.004, SACK.z, 0.8, 0.7, 0.5, 'round')
   }
 
+  yield
   // ------------------------------------------------------------ the fridge, the lamp, the ladles, the noren
   // A small refrigerator of about 1975, against the partition by the cupboard: rounded corners, one door, a chrome handle, the maker's badge.
   {
@@ -1268,6 +1218,7 @@ export function buildDaidokoro (kit: HouseKit): Daidokoro {
 
   finishShade()
 
+  yield
   // ------------------------------------------------------------ the back door
   const doors: SlidingDoor[] = []
   const plan = DAIDOKORO_DOORS[0] as DoorPlan
@@ -1330,6 +1281,7 @@ export function buildDaidokoro (kit: HouseKit): Daidokoro {
     doors.push(new SlidingDoor(plan, dg, [leafG, none]))
   }
 
+  yield
   // ------------------------------------------------------------ smoke and steam
   // From over the fire mouths a thread of smoke climbs the stove's face and is drawn up the smoke hole;
   // steam breathes from under the pot's lid, and a little from the kettle.
@@ -1417,5 +1369,8 @@ export function buildDaidokoro (kit: HouseKit): Daidokoro {
     }
   }
 }
+
+/** All at once (`buildDaidokoroSteps`, a part at a time). */
+export function buildDaidokoro (kit: HouseKit): Daidokoro { return finish(buildDaidokoroSteps(kit)) }
 
 export type { Object3D }

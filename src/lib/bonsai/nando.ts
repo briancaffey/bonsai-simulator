@@ -51,6 +51,7 @@ import { canvas, tex, hasJapaneseFont } from './textures'
 import { surface } from './surfaces'
 import { OUTSIDE } from './precip'
 import { makeRng, rand, lerp, clamp, smooth, fbm3, type Rng } from './rng'
+import { finish, type Steps } from './steps'
 
 export const NANDO: Rect = (PLACES.find(p => p.id === 'nando') as { boxes: Rect[] }).boxes[0] as Rect
 const CEIL = 4.9
@@ -478,7 +479,7 @@ function chest (K: Fabric, I: Fabric, M: Matrix4, w: number, d: number, rows: Ro
 
 // ---------------------------------------------------------------- the room
 
-export function buildNando (kit: HouseKit): Built {
+export function * buildNandoSteps (kit: HouseKit): Steps<Built> {
   const R = NANDO
   const cz = (R.z1 - R.z0) / 3
   const built = buildPlace(kit, {
@@ -516,6 +517,7 @@ export function buildNando (kit: HouseKit): Built {
   const C = new Fabric(kit.seed + 2424)
   const cput = (geo: BufferGeometry, m: Matrix4 | undefined, info: string, color: number | RGB = 1, shade?: Shade) => C.put(geo, m, { info, color, shade })
 
+  yield
   // ------------------------------------------------------------ the bedding cupboard
   {
     const o = { r: 0.006, wear: 0.6 }
@@ -571,6 +573,7 @@ export function buildNando (kit: HouseKit): Built {
     for (const k of [0, 1]) { leaf(lw, OSH.ten - OSH.top - 0.02, fx + (k ? 0.05 : 0.11), OSH.top + 0.01, zMid + (k ? -1 : 1) * (lw / 2 - 0.015), 3 + k) }
   }
 
+  yield
   // ------------------------------------------------------------ the window's two small sashes, dusty glass
   const winGlass = keep(new MeshStandardMaterial({ color: '#d2d6cf', roughness: 0.3, transparent: true, opacity: 0.2, depthWrite: false, side: DoubleSide }))
   {
@@ -603,6 +606,7 @@ export function buildNando (kit: HouseKit): Built {
   shades.upright(12.5, 3.7, FACE.w - 0.01, 5.0, 2.4, 0.32, Math.PI)
   shades.upright(FACE.s + 0.01, 3.8, -31.2, 7.4, 2.2, 0.26, Math.PI / 2)
 
+  yield
   // ------------------------------------------------------------ the futon, folded in three and stacked on the shelf
   {
     const z0 = OPEN.z0 + 0.06; const z1 = z0 + 2.35
@@ -638,6 +642,7 @@ export function buildNando (kit: HouseKit): Built {
     }
   }
 
+  yield
   // ------------------------------------------------------------ the willow trunk, and pot boxes on it
   {
     const { x0, x1, z0, z1, h } = KORI
@@ -656,6 +661,7 @@ export function buildNando (kit: HouseKit): Built {
     shades.flat((x0 + x1) / 2, y0 + 0.004, (z0 + z1) / 2, w + 0.2, d + 0.2, 0.6)
   }
 
+  yield
   // ------------------------------------------------------------ pot boxes, with lids brushed and cords tied
   /** A kiri box w (x) by d (z) by h, its lid (かぶせ蓋) over the top fifth, a flat cord round it, a lid's brushed name; turned by ry. */
   const potBox = (x: number, y: number, z: number, w: number, d: number, h: number, ry: number, lid: number, tone: RGB, tied = true, label = false) => {
@@ -696,6 +702,7 @@ export function buildNando (kit: HouseKit): Built {
   potBox(13.9, OSH.floor + KORI.h + 0.02, -31.0, 0.7, 0.85, 0.34, 0.08, 1, brown, true, true)
   potBox(13.85, OSH.floor + KORI.h + 0.36, -31.05, 0.55, 0.55, 0.28, -0.1, 2, pale, false, true)
 
+  yield
   // ------------------------------------------------------------ the chests
   {
     const paleKiri: RGB = [1.0, 0.96, 0.88]
@@ -730,6 +737,7 @@ export function buildNando (kit: HouseKit): Built {
     shades.flat((low.x0 + low.x1) / 2, Y + 0.004, (low.z0 + low.z1) / 2 + 0.1, lw + 0.2, ld + 0.35, 0.6)
   }
 
+  yield
   // ------------------------------------------------------------ the treadle sewing machine under its cover, and the sewing box
   {
     const m = MACH
@@ -808,6 +816,7 @@ export function buildNando (kit: HouseKit): Built {
     I.put(new TorusGeometry(0.035, 0.012, 5, 12).rotateX(Math.PI / 2), sh.clone().multiply(at(-0.15, 0.018, -0.04)), { info: 'tachibasami', color: [0.12, 0.12, 0.12] })
   }
 
+  yield
   // ------------------------------------------------------------ the mirror stand, its cloth thrown over the glass
   {
     const k = KYO
@@ -872,6 +881,7 @@ export function buildNando (kit: HouseKit): Built {
     shades.flat(xc, Y + 0.004, zc, d + 0.25, w + 0.2, 0.5)
   }
 
+  yield
   // ------------------------------------------------------------ the bundles of catalogues
   {
     const b = BOOKS
@@ -904,6 +914,7 @@ export function buildNando (kit: HouseKit): Built {
     C.put(into(tube([V(x + 0.3, Y + 0.01, -33.2), V(x + 0.45, Y + 0.01, -33.35), V(x + 0.38, Y + 0.01, -33.55), V(x + 0.48, Y + 0.012, -33.7), V(x + 0.35, Y + 0.3, -33.62)], () => 0.008, 4), ATLAS.rope), undefined, { info: 'zuroku', color: 0.9 })
   }
 
+  yield
   // ------------------------------------------------------------ the kotatsu's top board, leaning by the cupboard (not in winter)
   const board = new Group()
   board.userData.info = 'kotatsuban'
@@ -924,6 +935,7 @@ export function buildNando (kit: HouseKit): Built {
   }
   g.add(board)
 
+  yield
   // ------------------------------------------------------------ the bare bulb on its cord
   const bulbGlass = keep(new MeshStandardMaterial({ color: '#eceae2', emissive: '#ffd59a', emissiveIntensity: 0, roughness: 0.15, transparent: true, opacity: 0.9 }))
   {
@@ -947,6 +959,7 @@ export function buildNando (kit: HouseKit): Built {
     g.add(bm)
   }
 
+  yield
   // ------------------------------------------------------------ the mats: no sun here, so greener, worn grey along the way through
   {
     const path = (x: number, z: number) => {
@@ -977,6 +990,7 @@ export function buildNando (kit: HouseKit): Built {
     }
   }
 
+  yield
   // ------------------------------------------------------------ build the room's things
   const meshOf = (f: Fabric, mat: Material, info: string, cast = true) => {
     if (!f.size) { return null }
@@ -992,6 +1006,7 @@ export function buildNando (kit: HouseKit): Built {
   meshOf(G, gloss, 'mishin')
   meshOf(C, cloth, 'futon')
 
+  yield
   // ------------------------------------------------------------ light: the bulb at night, the window by day
   // One additive mesh of soft patches; each patch's strength by night and by day in its colour (r: night, g: day), its alpha set in `live`.
   const glowMat = keep(new MeshBasicMaterial({ map: keep(glowTexture()), color: '#ffffff', transparent: true, opacity: 1, blending: AdditiveBlending, depthWrite: false, vertexColors: true }))
@@ -1045,11 +1060,13 @@ export function buildNando (kit: HouseKit): Built {
 
   shades.build(g, kit)
 
+  yield
   // ------------------------------------------------------------ outside: the window's casing, its bars, its glass
   const out = buildOutside(kit, ironMat, S.house.timber)
   g.add(out)
   g.addEventListener('added', () => { setTimeout(() => { const root = g.parent; if (root && out.parent !== root) { root.add(out) } }, 0) })
 
+  yield
   // ------------------------------------------------------------ live: the season and the light
   let warmMonths: boolean | null = null
   g.userData.live = (season: Season, sun: number) => {
@@ -1070,6 +1087,9 @@ export function buildNando (kit: HouseKit): Built {
   }
   return built
 }
+
+/** All at once (`buildNandoSteps`, a part at a time). */
+export function buildNando (kit: HouseKit): Built { return finish(buildNandoSteps(kit)) }
 
 /**
  * The window as the yard sees it, drawn whether or not the room is: a plain

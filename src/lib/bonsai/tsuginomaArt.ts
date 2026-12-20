@@ -18,7 +18,7 @@
 // invented.
 
 import type { CanvasTexture } from 'three'
-import { canvas, tex, normalFromHeight, hasJapaneseFont } from './textures'
+import { canvas, tex, normalFromHeight, hasJapaneseFont, drawn } from './textures'
 import { makeRng, rand, clamp, lerp, smooth, fbm3, noise3 } from './rng'
 
 type Ctx = CanvasRenderingContext2D
@@ -116,6 +116,17 @@ const RW = 1024; const RH = 256
  * the texture's texels fall.
  */
 export function ranmaTextures (seed: number): { map: CanvasTexture, normal: CanvasTexture } {
+  // Drawn off the page's thread; until it comes, the openwork is all air.
+  const W = RW; const H = RH * 2
+  const d = drawn('ranma', [seed], { map: { w: W, h: H, fill: '' }, normal: { w: W, h: H, fill: 'rgb(128,128,255)' } }, () => ranmaPictures(seed))
+  const map = tex(d.c.map, { repeat: false })
+  const normal = tex(d.c.normal, { srgb: false, repeat: false })
+  void d.ready.then(() => { map.needsUpdate = true; normal.needsUpdate = true })
+  return { map, normal }
+}
+
+/** The carving's colour (with its alpha) and its normal map, as canvases (`ranmaTextures`). */
+export function ranmaPictures (seed: number): { map: HTMLCanvasElement, normal: HTMLCanvasElement } {
   const r = makeRng(seed)
   const W = RW; const H = RH * 2
   const hc = canvas(W, H); const gc = canvas(W, H)
@@ -337,9 +348,7 @@ export function ranmaTextures (seed: number): { map: CanvasTexture, normal: Canv
     }
   }
   out.ctx.putImageData(img, 0, 0)
-  const map = tex(out.c, { repeat: false })
-  const normal = tex(normalFromHeight(height, W, H, 7), { srgb: false, repeat: false })
-  return { map, normal }
+  return { map: out.c, normal: normalFromHeight(height, W, H, 7) }
 }
 
 /** The light of the next room seen through the transom: its ceiling of boards going away above, its upper wall paler below. */

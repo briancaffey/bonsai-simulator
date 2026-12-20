@@ -387,14 +387,14 @@ export class BonsaiGame {
   /** Where the environment was taken for: 'room', or an outdoor place. */
   private envPlace = 'room'
   private roomStale = true
-  private castDone = { house: false, land: false }
+  private castDone = { house: false, land: false, west: false }
   private casters = new Casters()
   private roofShade = roofShade()
   private standIns: BufferGeometry[] = []
   private castersStale = false
-  private standInsTaken = false
   /** The sun's map was drawn for the room's photograph: drawn again for the eye at the next frame. */
   private shadowsAgain = false
+  private castMode = ''
   /** Where the sun's shadow map reaches while walking. */
   private shadowCover = new Sphere()
   private focusAt = new Vector3()
@@ -512,9 +512,8 @@ export class BonsaiGame {
       { name: 'precip', n: 0, steps: this.precipJob(), waiting: false },
       { name: 'land', n: 0, steps: this.landJob(), waiting: false },
       { name: 'house', n: 0, steps: this.placesJob(this.house.steps()), waiting: false },
-      // The wing once the first pass and the land cast (light()): what casts, and the shadows' stand-ins (light.ts), are
-      // taken from what stands before the wing does, as when the wing was built later; taken with it, its rooms are darker.
-      { name: 'wing', n: 0, steps: this.placesJob(this.house.wingStepper(), () => this.castDone.house && this.castDone.land), waiting: false },
+      // The wing after the first pass and the land: the shadows' stand-ins are taken from what stands before it (light.ts).
+      { name: 'wing', n: 0, steps: this.placesJob(this.house.wingStepper(), () => this.house.built && !!this.land), waiting: false },
       { name: 'rest', n: 0, steps: this.restJob(), waiting: false }
     )
     // Not before the next frame is painted: the page's own controls appear with it.
@@ -744,7 +743,7 @@ export class BonsaiGame {
     for (;;) {
       const r = places.next()
       if (r.done || this.disposed) { return }
-      yield this.compile(r.value)
+      yield r.value.length ? this.compile(r.value) : undefined
     }
   }
 
@@ -2355,7 +2354,7 @@ export class BonsaiGame {
     /** Put trees on spots, as a film does: spot id to species or tree number. */
     place: (trees: Record<string, string | number>) => this.filmPlace(trees),
     /** Whether the house and the land are built and no thumbnail is waiting. */
-    settled: () => this.house.built && this.house.wingBuilt && !!this.land && !this.thumbs.busy && this.collection.ready && !this.work.length && texturesPending() === 0,
+    settled: () => this.house.built && this.house.wingBuilt && this.room.westReady() && !!this.land && !this.thumbs.busy && this.collection.ready && !this.work.length && texturesPending() === 0,
     /** The garden's own trees: each one's level, where it is, whether it has been taken. `shown`: draw them or not, to see what they cost. */
     collection: (shown?: boolean) => { if (shown !== undefined) { this.collection.group.visible = shown } return this.collection.info() },
     piece: () => {
@@ -4362,7 +4361,7 @@ export class BonsaiGame {
     } else if (t.last !== null) { gpu = t.last; t.last = null }
     const now = performance.now()
     this.qualityClock = now
-    const busy = !this.house.built || !this.house.wingBuilt || this.work.length > 0 || texturesPending() > 0 || !this.land || this.thumbs.busy || !this.collection.ready || this.worldDirty || this.clock < 2
+    const busy = !this.house.built || !this.house.wingBuilt || !this.room.westReady() || this.work.length > 0 || texturesPending() > 0 || !this.land || this.thumbs.busy || !this.collection.ready || this.worldDirty || this.clock < 2
     const s: Sample = { frameMs, gpuMs: gpu, cpuMs: now - this.frameT0, busy }
     if (q.sample(s, now)) { this.resize() }
   }
@@ -4418,19 +4417,32 @@ export class BonsaiGame {
       }
       built = true
     }
-    if (!this.standInsTaken && this.castDone.house && this.castDone.land) {
-      this.standInsTaken = true
+    // The west garden's planting is mounted a little at a time after its garden (garden.ts): it settles its own shadows,
+    // but the casters are counted again once it stands, and the stand-ins wait for it.
+    if (!this.castDone.west && this.castDone.house && this.room.westReady()) {
+      this.castDone.west = true
       built = true
+    }
+    if (built && this.castDone.house && this.castDone.land && this.castDone.west) {
       // The heavy still things (the garden wall's tiled cap, the big stones, the eaves' gutters) cast through coarse copies
-      // (light.ts, standIn); not the bonsai room, whose trees change under the hand.
-      this.room.zones.zashiki.userData.ownShadow = true
+      // (light.ts, standIn); not the bonsai room nor any bonsai (the collection settles its own): their trees change under
+      // the hand, and a coarse copy taken now would cast the tree as it was. Taken with every caster on, whatever the eye
+      // is looking at as they are made: one the view had turned off (Casters, below) would otherwise keep casting in full
+      // ever after, and which did would hang on where the eye happened to be.
+      this.casters.set(this.scene, 'all', true, cam, this.room.sun.position, this.shadowCover)
+      const living = [this.room.zones.zashiki, ...this.trees.map(t => t.group)].map(o => ({ o, was: o.userData.ownShadow as unknown }))
+      for (const { o } of living) { o.userData.ownShadow = true }
       this.standIns.push(...standIns(this.scene))
-      this.room.zones.zashiki.userData.ownShadow = false
+      for (const { o, was } of living) { o.userData.ownShadow = was }
     }
     if (this.castersStale) { this.castersStale = false; built = true }
     // What casts has changed: the room is photographed again in its new shadows.
     if (built && !film) { this.envTimer = Math.min(this.envTimer > 0 ? this.envTimer : 0.05, 0.05) }
-    this.casters.set(this.scene, film || !mode ? 'all' : inside ? 'in' : aloft ? 'aerial' : 'out', built, cam, this.room.sun.target.position.clone().sub(this.room.sun.position).normalize(), this.shadowCover)
+    // The casters are sorted again when something was built or the mode changes, by where each stands: what was added
+    // or dressed since the last frame has no world matrix yet, and would be sorted as if it stood at the origin, indoors.
+    const castMode = film || !mode ? 'all' : inside ? 'in' : aloft ? 'aerial' : 'out'
+    if (built || castMode !== this.castMode) { this.scene.updateMatrixWorld(); this.castMode = castMode }
+    this.casters.set(this.scene, castMode, built, cam, this.room.sun.target.position.clone().sub(this.room.sun.position).normalize(), this.shadowCover)
     // The collection's trees are all outdoors but one: from inside the house they cast nothing that is seen.
     this.collection.cast = !!film || !mode || !inside
     const jump = p.distanceToSquared(this.lastEye) > 9

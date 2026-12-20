@@ -53,6 +53,7 @@ import { weathered, OUTSIDE } from './precip'
 import { glowTexture } from './hearth'
 import { canvas, tex } from './textures'
 import { makeRng, rand, lerp, smooth, noise3, clamp } from './rng'
+import { finish, type Steps } from './steps'
 
 export const NAKA: Rect = (PLACES.find(p => p.id === 'naka') as { boxes: Rect[] }).boxes[0] as Rect
 /** Where the dry garden's east wall meets the court's fence (plan.ts `gz0`). */
@@ -104,7 +105,7 @@ const PITCH = 0.55
 
 type RGB = [number, number, number]
 
-export function buildNaka (kit: HouseKit): Built {
+export function * buildNakaSteps (kit: HouseKit): Steps<Built> {
   const g = new Group()
   g.userData.info = 'nakaniwa'
   const keep = kit.keep
@@ -141,6 +142,7 @@ export function buildNaka (kit: HouseKit): Built {
   const planksShade = outdoors([0.95, 0.94, 0.92], 0.25, 0.1)
   const blockShade = outdoors([0.92, 0.92, 0.9], 0.4, 0.3)
 
+  yield
   // ------------------------------------------------------------ the ground
   // One sheet over the court: gravel, moss of two kinds, beaten earth, blended by where the water lies and where feet go.
   const groundMat = keep(coverMaterial({
@@ -217,6 +219,7 @@ export function buildNaka (kit: HouseKit): Built {
   ownShadow(ground, false)
   g.add(ground)
 
+  yield
   // ------------------------------------------------------------ concrete blocks
   /** A hollow block stood on end, its cores open to ±x: 390 tall, 190 across (x), 120 along (z). */
   const upright = (() => {
@@ -254,6 +257,7 @@ export function buildNaka (kit: HouseKit): Built {
     F.concrete.put(geo.clone(), at(x + rand(r, -0.015, 0.015), y, z + rand(r, -0.015, 0.015), rand(r, -0.025, 0.025) + (i % 2 ? Math.PI : 0)), { info: 'burokku', color: [c, c, c * 0.98], shade: blockShade })
   }
 
+  yield
   // ------------------------------------------------------------ the bench of trees in training
   {
     // Two columns of two upright blocks to a pier, one under each plank.
@@ -275,6 +279,7 @@ export function buildNaka (kit: HouseKit): Built {
     })
   }
 
+  yield
   // ------------------------------------------------------------ the nursery's runs and the grow box
   {
     const run = (x: number, z0: number, z1: number, piers: number[], topY: number, geo: BufferGeometry, two: boolean) => {
@@ -295,6 +300,7 @@ export function buildNaka (kit: HouseKit): Built {
     for (const b of box.bits) { F.plastic.put(b.geo, b.m, { info: 'kibako', color: [0.36, 0.26, 0.19] }) }
   }
 
+  yield
   // ------------------------------------------------------------ the shade cloth
   const clothGroup = new Group()
   {
@@ -346,6 +352,7 @@ export function buildNaka (kit: HouseKit): Built {
     g.add(clothGroup)
   }
 
+  yield
   // ------------------------------------------------------------ the standpipe, its pan, the hose and its reel, the can
   {
     const T = NAKA_TAP
@@ -423,6 +430,7 @@ export function buildNaka (kit: HouseKit): Built {
     }
   }
 
+  yield
   // ------------------------------------------------------------ the turntable stand, the wire, the bucket and the sieve
   {
     const S = STAND
@@ -503,6 +511,7 @@ export function buildNaka (kit: HouseKit): Built {
     gr.dispose()
   }
 
+  yield
   // ------------------------------------------------------------ the fence: posts, rails, canes, palm-rope ties
   {
     const gateSpan = specOf('nakaYard').span
@@ -570,6 +579,7 @@ export function buildNaka (kit: HouseKit): Built {
     }
   }
 
+  yield
   // ------------------------------------------------------------ stones
   let stoneMat: MeshStandardMaterial
   {
@@ -591,6 +601,7 @@ export function buildNaka (kit: HouseKit): Built {
     for (let x = NAKA.x0 + 0.32; x < DRIP.x - 0.6; x += 0.62) { if (x < -1.3 || x > 1.3) { tile(x, DRIP.z - 0.31, false) } }
   }
 
+  yield
   // ------------------------------------------------------------ joined
   const meshes: Array<[Fabric, Material, boolean]> = [
     [F.cedar, cedar, true], [F.concrete, concrete, true], [F.metal, metal, true], [F.plastic, plastic, false], [F.bamboo, bambooM, true]
@@ -604,6 +615,7 @@ export function buildNaka (kit: HouseKit): Built {
     g.add(mesh)
   }
 
+  yield
   // ------------------------------------------------------------ after dark: the engawa's lamps on the gravel through the glass
   let pool: Mesh
   const poolMat = keep(new MeshBasicMaterial({ map: keep(glowTexture()), color: '#ffcf96', transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false }))
@@ -619,6 +631,7 @@ export function buildNaka (kit: HouseKit): Built {
     g.add(pool)
   }
 
+  yield
   // ------------------------------------------------------------ the hour and the season
   let season: Season | null = null
   const glassOpen = !specOf('higashiNaka').shut
@@ -637,6 +650,9 @@ export function buildNaka (kit: HouseKit): Built {
   const doors = NAKA_DOORS.map(d => slidingDoor(kit, specOf(d.id), r))
   return { group: g, doors }
 }
+
+/** All at once (`buildNakaSteps`, a part at a time). */
+export function buildNaka (kit: HouseKit): Built { return finish(buildNakaSteps(kit)) }
 
 // ---------------------------------------------------------------- small makers
 

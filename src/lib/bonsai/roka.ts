@@ -51,6 +51,7 @@ import { post as woodPost } from './variationShapes'
 import { canvas, tex, hasJapaneseFont } from './textures'
 import { OUTSIDE } from './precip'
 import { makeRng, lerp, clamp, smooth, type Rng } from './rng'
+import { finish, type Steps } from './steps'
 
 export const ROKA: Rect = (PLACES.find(p => p.id === 'roka') as { boxes: Rect[] }).boxes[0] as Rect
 const geya = leanToCeil('geya')
@@ -748,7 +749,7 @@ function shellGeometry (quads: ShellQuad[], extra: Array<{ geo: BufferGeometry, 
 
 // ---------------------------------------------------------------- the room
 
-export function buildRoka (kit: HouseKit): Built {
+export function * buildRokaSteps (kit: HouseKit): Steps<Built> {
   const built = buildPlace(kit, {
     id: 'roka', owner: 'roka.ts', seed: kit.seed + 2600, floorKey: 'roka',
     ceil: (x) => geya(x),
@@ -845,6 +846,7 @@ export function buildRoka (kit: HouseKit): Built {
   const { glass, misted, clear } = g.userData.glass as { glass: MeshStandardMaterial, misted: CanvasTexture, clear: CanvasTexture }
   delete g.userData.glass
 
+  yield
   // ------------------------------------------------------------ the things
   const S = new Stuff(kit.seed + 2690)
   const nail = (x: number, y: number, z: number, info: string) => S.put(new CylinderGeometry(0.009, 0.009, 0.07, 6).rotateZ(Math.PI / 2), at(x, y, z), { info, color: 0.28, metal: 0.8, rough: 0.55 })
@@ -891,6 +893,7 @@ export function buildRoka (kit: HouseKit): Built {
   things.userData.info = 'roka'
   g.add(things)
 
+  yield
   // ------------------------------------------------------------ decals laid over by multiplying: the marks, shade, smudges, stains
   {
     const D: Array<{ geo: BufferGeometry, m: Matrix4 }> = []
@@ -919,6 +922,7 @@ export function buildRoka (kit: HouseKit): Built {
     g.add(dm)
   }
 
+  yield
   // ------------------------------------------------------------ the shell: the corridor's own light
   const uniforms = {
     uLampP: { value: V(LAMP.x, LAMP_Y, LAMP.z) },
@@ -1002,6 +1006,7 @@ export function buildRoka (kit: HouseKit): Built {
     g.add(shell)
   }
 
+  yield
   // ------------------------------------------------------------ the sun kept out
   // The lean-to and the wing over it keep the sun off the corridor but through the windows; an unseen sheet under the
   // roof and one in the wing's wall, drawn only into the sun's shadow (as room.ts does for the bonsai room's walls),
@@ -1023,6 +1028,7 @@ export function buildRoka (kit: HouseKit): Built {
     g.add(m)
   }
 
+  yield
   // ------------------------------------------------------------ live: the hour, the weather, the season
   const coolSky = new Color(0.78, 0.86, 1.0); const greySky = new Color(0.8, 0.82, 0.84); const snowSky = new Color(0.86, 0.9, 1.0)
   const nightBlue = new Color(0.012, 0.02, 0.045)
@@ -1058,3 +1064,6 @@ export function buildRoka (kit: HouseKit): Built {
   ;(g.userData.live as (s: Season, v: number) => void)('spring', 1)
   return built
 }
+
+/** All at once (`buildRokaSteps`, a part at a time). */
+export function buildRoka (kit: HouseKit): Built { return finish(buildRokaSteps(kit)) }

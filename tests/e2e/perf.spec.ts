@@ -123,10 +123,12 @@ test('out into the yard and up to the shohin stand for the first time, without a
 // Standing up (docs/MEASURE.md, "Standing up"): the same probe as
 // `npm run measure:load`, kept as a test with loose bounds for this machine,
 // unthrottled. It is not the budget (that is judged with the processor slowed
-// four times, by the load measure); it catches a return of the page freezing
-// for seconds. At 1b43e6c on A2: the opening view at 3.3 s, the worst task
-// after it 1.5 s, everything built at 12 s. Tighten these as startup improves;
-// never loosen them to pass.
+// four times, by the load measure); it catches a return of the page freezing.
+// At 1b43e6c on A2: the opening view at 3.3 s, the worst task after it 1.5 s,
+// everything built at 12 s; with the paintings in workers and the places
+// built a part at a time (the load measure, dpr1 cold, median of 3): 1.7 s,
+// 141 ms, 7.8 s. The bounds are about twice those. Tighten these as startup
+// improves; never loosen them to pass.
 type Load = { __load: { t: { firstFrame?: number, settled?: number }, long: Array<[number, number]> } }
 
 test('the page stands up without freezing for seconds', async ({ page }) => {
@@ -147,11 +149,11 @@ test('the page stands up without freezing for seconds', async ({ page }) => {
   const after = L.long.filter(([start]) => start >= first).map(([, ms]) => ms)
   const worst = Math.max(0, ...after)
   test.info().annotations.push({ type: 'load', description: `first frame ${(first / 1000).toFixed(1)} s, settled ${((L.t.settled as number) / 1000).toFixed(1)} s, ${after.length} long tasks after the first frame, worst ${Math.round(worst)} ms` })
-  // The opening view: 3.3 s today; 15 s is a page that has stopped working.
-  expect(first).toBeLessThan(15_000)
-  // No freeze of 2.5 s or more once the picture is up (1.5 s today; 2.8 s and 1.7 s ones were there before).
-  expect(worst).toBeLessThan(2500)
-  // Everything built: 12 s today.
-  expect(L.t.settled as number).toBeLessThan(60_000)
+  // The opening view: 1.7 s.
+  expect(first).toBeLessThan(3500)
+  // No freeze of 300 ms or more once the picture is up (141 ms; 1.5 s, 2.8 s and 1.7 s ones were there before).
+  expect(worst).toBeLessThan(300)
+  // Everything built: 7.8 s.
+  expect(L.t.settled as number).toBeLessThan(16_000)
   expect(errors).toEqual([])
 })

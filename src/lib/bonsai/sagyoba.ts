@@ -64,6 +64,7 @@ import { trainingPot } from './stands'
 import { Tree, type TNode } from './tree'
 import { OUTSIDE } from './precip'
 import { makeRng, rand, lerp, clamp, smooth, fbm3, type Rng } from './rng'
+import { finish, type Steps } from './steps'
 
 export const SAGYOBA: Rect = (PLACES.find(p => p.id === 'sagyoba') as { boxes: Rect[] }).boxes[0] as Rect
 /** Over the boards, a plain ceiling; over the earth floor, the lean-to's boards on its rafters. */
@@ -529,7 +530,7 @@ function halfWired (seed: number, base: Vector3, s: number, ry: number) {
 
 // ---------------------------------------------------------------- the room
 
-export function buildSagyoba (kit: HouseKit): Built {
+export function * buildSagyobaSteps (kit: HouseKit): Steps<Built> {
   const R0 = SAGYOBA
   const earth: Rect = { x0: SAGYO_GEYA.x, x1: WING.x0, z0: R0.z0, z1: R0.z1 }
   const built = buildPlace(kit, {
@@ -587,6 +588,7 @@ export function buildSagyoba (kit: HouseKit): Built {
   /** Soot and soil darkening toward the foot of a thing on the earth floor. */
   const footDirt = (y0: number, k = 0.35): Shade => (p) => { const f = Math.exp(-Math.max(0, p.y - y0) / 0.25); return [1 - k * f, 1 - k * 1.08 * f, 1 - k * 1.2 * f] }
 
+  yield
   // ------------------------------------------------------------ the bench
   {
     const { x0, x1, z0, z1, top } = BENCH
@@ -627,6 +629,7 @@ export function buildSagyoba (kit: HouseKit): Built {
     shades.flat(tt.x, top + 0.004, tt.z, 0.75, 0.75, 0.5, 'round')
   }
 
+  yield
   // ------------------------------------------------------------ the tree on the turntable
   const treeGroup = new Group()
   treeGroup.userData.info = 'sagyoKi'
@@ -674,6 +677,7 @@ export function buildSagyoba (kit: HouseKit): Built {
     }
   }
 
+  yield
   // ------------------------------------------------------------ the tools on the bench, to the right of the turntable
   {
     const y = BENCH.top
@@ -748,6 +752,7 @@ export function buildSagyoba (kit: HouseKit): Built {
     put(F.glaze, lathe([[0, 0], [0.04, 0], [0.045, 0.01], [0.055, 0.12], [0.05, 0.12], [0.044, 0.02], [0, 0.02]], 16), at(8.52, y, -34.62), 'sagyoYunomi', [0.42, 0.36, 0.3])
   }
 
+  yield
   // ------------------------------------------------------------ the shelves of pots
   {
     const { x0, x1, z0, z1, tiers } = SHELF
@@ -823,6 +828,7 @@ export function buildSagyoba (kit: HouseKit): Built {
     fill(t3, cz + 0.2, 0.08, 0.13, ['shohin', 'shohin', 'hex', 'square', 'drum', 'oval'], 0.55, 0.15)
   }
 
+  yield
   // ------------------------------------------------------------ the north wall: the radio, the tool board, wire on pegs, the calendar
   {
     const xw = N_IN
@@ -882,6 +888,7 @@ export function buildSagyoba (kit: HouseKit): Built {
     shades.upright(xw - 0.004, PEGS.y - 0.25, (PEGS.z0 + PEGS.z1) / 2, PEGS.z1 - PEGS.z0 + 0.2, 0.8, 0.3, -Math.PI / 2)
   }
 
+  yield
   // ------------------------------------------------------------ the poster over the shelves
   {
     const pw = 1.22; const ph = 1.73
@@ -900,6 +907,7 @@ export function buildSagyoba (kit: HouseKit): Built {
     shades.upright(7.45, py, W_IN - 0.004, pw + 0.12, ph + 0.12, 0.2, Math.PI)
   }
 
+  yield
   // ------------------------------------------------------------ the post at the step: the show's ribbons, the apron on its nail
   {
     const pz = -31.28
@@ -942,6 +950,7 @@ export function buildSagyoba (kit: HouseKit): Built {
     }
   }
 
+  yield
   // ------------------------------------------------------------ the stool at the bench, a cushion on it
   {
     const { x, z, h } = STOOL
@@ -955,6 +964,7 @@ export function buildSagyoba (kit: HouseKit): Built {
     shades.flat(x, BF + 0.004, z, 0.8, 0.8, 0.45, 'round')
   }
 
+  yield
   // ------------------------------------------------------------ the earth floor: bins, sieves, scoop, sacks, pots, tub
   const SOIL: Record<'akadama' | 'kanuma' | 'karuishi', RGB> = { akadama: [0.55, 0.3, 0.17], kanuma: [0.78, 0.66, 0.36], karuishi: [0.6, 0.58, 0.54] }
   const grains: Array<{ x: number, y: number, z: number, s: number, c: RGB }> = []
@@ -1065,6 +1075,7 @@ export function buildSagyoba (kit: HouseKit): Built {
     shades.flat(0.85, EF + 0.004, -32.6, 1.4, 1.5, 0.45)
   }
 
+  yield
   // ------------------------------------------------------------ the stove and its kettle
   const flameMat = keep(new MeshBasicMaterial({ color: '#ff8a3a', transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false }))
   {
@@ -1100,6 +1111,7 @@ export function buildSagyoba (kit: HouseKit): Built {
     put(F.glaze, lathe([[0, 0], [0.04, 0], [0.045, 0.01], [0.052, 0.11], [0.047, 0.11], [0.042, 0.02], [0, 0.02]], 14), at(STEP + 0.09, BF, -31.95), 'sagyoYunomi', [0.5, 0.56, 0.48])
   }
 
+  yield
   // ------------------------------------------------------------ at the step: rubber boots, sandals
   {
     const boot = (x: number, z: number, ry: number, fallen: boolean) => {
@@ -1124,6 +1136,7 @@ export function buildSagyoba (kit: HouseKit): Built {
   spill(6.7, -33.0, 0.6, 50, 'akadama', BF)
   spill(STEP + 0.3, -30.2, 0.4, 25, 'akadama', BF)
 
+  yield
   // ------------------------------------------------------------ a bucket by the court door, and the umbrella in rain
   {
     const bxp = 0.58; const bzp = -28.05
@@ -1167,6 +1180,7 @@ export function buildSagyoba (kit: HouseKit): Built {
     g.add(dm)
   }
 
+  yield
   // ------------------------------------------------------------ the lamps
   const lampGlass = keep(new MeshStandardMaterial({ color: '#f4f2ec', emissive: '#fff4e0', emissiveIntensity: 0.05, roughness: 0.3 }))
   {
@@ -1223,6 +1237,7 @@ export function buildSagyoba (kit: HouseKit): Built {
   const stoveGlow = pools([flat(STOVE.x, EF, STOVE.z, 2.4, 0.7, [1, 0.7, 0.45]), wall(STEP - 0.13, EF + 0.6, STOVE.z, 1.6, 1.4, -Math.PI / 2, 0.3, [1, 0.7, 0.45])], stoveGlowMat)
   stoveGlow.visible = false
 
+  yield
   // ------------------------------------------------------------ the grains, one instanced mesh
   {
     const geo = new IcosahedronGeometry(1, 0)
@@ -1238,6 +1253,7 @@ export function buildSagyoba (kit: HouseKit): Built {
     im.receiveShadow = true
     g.add(im)
   }
+  yield
   // ------------------------------------------------------------ the black training pots, nested in towers: instanced
   {
     const pg = trainingPot('plastic', 0.2, 0.28)
@@ -1262,6 +1278,7 @@ export function buildSagyoba (kit: HouseKit): Built {
     g.add(im)
   }
 
+  yield
   // ------------------------------------------------------------ build the room's things
   const meshOf = (f: Fabric, mat: Material, info: string, cast = false, parent: Object3D = g) => {
     if (!f.size) { return null }
@@ -1280,6 +1297,7 @@ export function buildSagyoba (kit: HouseKit): Built {
   meshOf(F.leaves, foliage, 'sagyoKi', false, treeGroup)
   shades.build(g, kit)
 
+  yield
   // ------------------------------------------------------------ the kettle's steam, in winter
   const puff = (() => {
     const W = 64
@@ -1303,6 +1321,7 @@ export function buildSagyoba (kit: HouseKit): Built {
   const spout = V(STOVE.x + 0.04 - 0.36, EF + STOVE.h + 0.3, STOVE.z)
   const seeds = Array.from({ length: NS }, () => [r(), r(), r()] as const)
 
+  yield
   // ------------------------------------------------------------ the tree gives way to a working tree on its spot
   // A tree of the player's set on the turntable stands where the grower's own does: his steps aside. The game's trees are
   // groups at the scene's top, placed with their foot on the spot.
@@ -1322,6 +1341,7 @@ export function buildSagyoba (kit: HouseKit): Built {
     }
   }
 
+  yield
   // ------------------------------------------------------------ live: the hour, the season, the weather
   let winter: boolean | null = null
   g.userData.live = (season: Season, sun: number, time: number) => {
@@ -1355,12 +1375,16 @@ export function buildSagyoba (kit: HouseKit): Built {
     }
   }
 
+  yield
   // ------------------------------------------------------------ outside: the windows' casings and glass, seen from the yard
   // In the room's own group: the yard sees the room through the windows' link boxes (layout.ts), so the casings are drawn
   // when the windows are seen and not otherwise.
   g.add(buildOutside(kit, S.glass))
   return built
 }
+
+/** All at once (`buildSagyobaSteps`, a part at a time). */
+export function buildSagyoba (kit: HouseKit): Built { return finish(buildSagyobaSteps(kit)) }
 
 /**
  * What is seen of the workroom's windows from the yard: a casing round each, a sill that throws the water off, and

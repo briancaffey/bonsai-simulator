@@ -168,6 +168,8 @@ export interface Room {
   setAlcoveTree (on: boolean): void
   /** Advance what moves. Returns true on the frame the deer scarer in the garden knocks. */
   update (time: number, dt: number): boolean
+  /** Whether the west garden's planting is in (garden.ts mounts it a little a frame once that garden is built). */
+  westReady (): boolean
   dispose (): void
 }
 
@@ -1624,6 +1626,7 @@ export function buildRoom (seed: number, wind: Wind): Room {
       gobo.position.y = goboAt.y + Math.sin(time * 0.23 + 2) * 0.02 * (wind.uBreeze.value as number)
       return garden.update(time, dt)
     },
+    westReady: () => garden.westReady(),
     dispose () { garden.dispose(); for (const d of disposables) { d.dispose() } if (depthOnly) { depthOnly.gl.deleteFramebuffer(depthOnly.fb); depthOnly = null } shadowMap.dispose(); shadowDepth.dispose() }
   }
 }

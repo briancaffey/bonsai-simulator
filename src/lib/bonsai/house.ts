@@ -16,38 +16,47 @@
 import { Box3, Group, Matrix4, Mesh, MeshBasicMaterial, PlaneGeometry, Vector3, Vector4, type Camera, type Object3D, type Raycaster } from 'three'
 import type { Season } from './species'
 import { FLOOR, BEAM, type Room } from './room'
-import { buildChanoma, type Chanoma } from './chanoma'
-import { buildEngawa, type Engawa } from './engawa'
+import { buildChanomaSteps, type Chanoma } from './chanoma'
+import { buildEngawaSteps, type Engawa } from './engawa'
 import { LINKS, DOORS, OUTDOOR, zoneAt, walled, type ZoneId } from './plan'
 import { SlidingDoor } from './doors'
 import { buildBench, type Bench } from './bench'
-import { buildWestGarden, GATE, type WestGarden } from './pond'
-import { buildGenkan, type Genkan } from './genkan'
-import { buildDaidokoro, type Daidokoro } from './daidokoro'
-import { buildKado, type Kado } from './kado'
+import { buildWestGardenSteps, GATE, type WestGarden } from './pond'
+import { buildGenkanSteps, type Genkan } from './genkan'
+import { buildDaidokoroSteps, type Daidokoro } from './daidokoro'
+import { buildKadoSteps, type Kado } from './kado'
 import { DOMA } from './hearth'
 import { CLOCK } from './chanomaWarmth'
 import type { Built } from './wing'
-import { buildEngawaEast } from './engawaEast'
-import { buildToritsugi } from './toritsugi'
-import { buildTsuginoma } from './tsuginoma'
-import { buildButsuma } from './butsuma'
-import { buildNando } from './nando'
-import { buildSagyoba } from './sagyoba'
-import { buildRoka } from './roka'
-import { buildFuro } from './furo'
-import { buildNaka } from './naka'
-import { buildYard } from './yard'
+import { buildEngawaEastSteps } from './engawaEast'
+import { buildToritsugiSteps } from './toritsugi'
+import { buildTsuginomaSteps } from './tsuginoma'
+import { buildButsumaSteps } from './butsuma'
+import { buildNandoSteps } from './nando'
+import { buildSagyobaSteps } from './sagyoba'
+import { buildRokaSteps } from './roka'
+import { buildFuroSteps } from './furo'
+import { buildNakaSteps } from './naka'
+import { buildYardSteps } from './yard'
 import type { HouseKit } from './room'
+import type { Steps } from './steps'
 
 const CLOCK_AT = new Vector3(CLOCK.x, CLOCK.y, CLOCK.z)
 /** The places under the roof; the small things under the eaves, and the tools left out on the benches, that no eye in the air can see. */
 const ROOFED = new Set<ZoneId>(['zashiki', 'chanoma', 'genkan', 'daidokoro', 'higashi', 'toritsugi', 'tsuginoma', 'butsuma', 'nando', 'sagyoba', 'roka', 'furo'])
 /** The places of the second pass, and who builds each. */
-const WING: Array<[ZoneId, (kit: HouseKit) => Built]> = [
-  ['higashi', buildEngawaEast], ['toritsugi', buildToritsugi], ['tsuginoma', buildTsuginoma], ['butsuma', buildButsuma], ['nando', buildNando],
-  ['sagyoba', buildSagyoba], ['roka', buildRoka], ['furo', buildFuro], ['naka', buildNaka], ['yard', buildYard]
+const WING: Array<[ZoneId, (kit: HouseKit) => Steps<Built>]> = [
+  ['higashi', buildEngawaEastSteps], ['toritsugi', buildToritsugiSteps], ['tsuginoma', buildTsuginomaSteps], ['butsuma', buildButsumaSteps], ['nando', buildNandoSteps],
+  ['sagyoba', buildSagyobaSteps], ['roka', buildRokaSteps], ['furo', buildFuroSteps], ['naka', buildNakaSteps], ['yard', buildYardSteps]
 ]
+/** A place's steps as the house's: a pause between its parts is an empty step (nothing yet to compile). */
+function * parts<T> (g: Steps<T>): Generator<Object3D[], T> {
+  for (;;) {
+    const r = g.next()
+    if (r.done) { return r.value }
+    yield []
+  }
+}
 const WING_IDS = new Set(WING.map(([id]) => id))
 const UNSEEN = new Set(['furin', 'geta', 'hyosatsu', 'tebukuro', 'hoki',
   // Under the eaves and the porch of the larger house, and too small to be made out from the air.
@@ -168,7 +177,7 @@ export class House {
     const root = this.room.group
     for (const [id, make] of WING) {
       if (this.groups[id]) { continue }
-      const b = make(kit)
+      const b = yield * parts(make(kit))
       yield [b.group, ...b.doors.map(d => d.group)]
       // Hidden until the next frame's culling says otherwise.
       b.group.visible = false
@@ -182,17 +191,17 @@ export class House {
   private * buildFirst (): Generator<Object3D[]> {
     const kit = this.room.kit
     const root = this.room.group
-    const c = buildChanoma(kit)
+    const c = yield * parts(buildChanomaSteps(kit))
     c.setSun(this.sun); c.setSeason(this.season)
     yield [c.group, ...c.doors.map(d => d.group)]
     this.chanoma = c
     this.groups.chanoma = c.group
     root.add(c.group)
     for (const d of c.doors) { root.add(d.group); this.doors.push(d) }
-    const e = buildEngawa(kit)
+    const e = yield * parts(buildEngawaSteps(kit))
     e.setSun(this.sun)
     yield [e.group]
-    const w = buildWestGarden(kit)
+    const w = yield * parts(buildWestGardenSteps(kit))
     w.setSun(this.sun); w.setSeason(this.season)
     // The wicket gate is a door between the dry garden and the west garden.
     const gate = new SlidingDoor(GATE, w.gate.group, w.gate.panels)
@@ -206,13 +215,13 @@ export class House {
     root.add(gate.group)
     this.doors.push(gate)
     // The north end of the house: the entrance, the kitchen, the approach.
-    const gk = buildGenkan(kit)
+    const gk = yield * parts(buildGenkanSteps(kit))
     gk.setSun(this.sun); gk.setSeason(this.season)
     yield [gk.group, ...gk.doors.map(d => d.group)]
-    const dk = buildDaidokoro(kit)
+    const dk = yield * parts(buildDaidokoroSteps(kit))
     dk.setSun(this.sun); dk.setSeason(this.season)
     yield [dk.group, ...dk.doors.map(d => d.group)]
-    const kd = buildKado(kit)
+    const kd = yield * parts(buildKadoSteps(kit))
     kd.setSun(this.sun); kd.setSeason(this.season)
     // Dark at every hour: seen from outside, by day or under its lamp at night, the room behind reads dark at these openings.
     const plugMat = kit.keep(new MeshBasicMaterial({ color: '#16120f' }))

@@ -25,7 +25,7 @@ import type { TreeAssets } from './assets'
 import {
   heightAt, cover, nearest, along, STREAM, ROAD, ROAD_HALF, halfAt, inBay, BROWS, roadY, wallHeight, SHELF, PLOT, GATE, LAND, YARD, YARD_DRAWN_Z0, TERRACES, terraceAt, woodAt, upHill, inLand, bedAt
 } from './landform'
-import { buildForest, type Forest, type Stand, type Kind } from './forest'
+import { forestSteps, type Forest, type Stand, type Kind } from './forest'
 import { buildRoad, type Road } from './road'
 import { buildVehicles, type Vehicles } from './vehicles'
 import { buildHouseShell, type HouseShell } from './houseShell'
@@ -1081,7 +1081,7 @@ export function * landSteps (seed: number, assets: TreeAssets, fog = new SkyFog(
   // Kept for checks: what was planted where (the planting must not move when something is added to the land).
   g.userData.planted = wood
   yield
-  const forest: Forest = buildForest(seed + 52, wind, shade, wood)
+  const forest: Forest = yield * forestSteps(seed + 52, wind, shade, wood)
   g.add(forest.group)
   yield
   const trees = wood.filter(t => t.kind === 'sugi' || t.kind === 'hinoki' || t.kind === 'konara' || t.kind === 'kaede' || t.kind === 'sakura' || t.kind === 'akamatsu' || t.kind === 'take')

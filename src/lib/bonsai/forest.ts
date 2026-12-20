@@ -108,7 +108,8 @@ function blade (ctx: Ctx, x: number, y: number, h: number, w: number, bend: numb
   ctx.closePath(); ctx.fill()
 }
 
-function drawAtlas (seed: number): Uint8Array {
+/** The atlas, a few cells at a time (`yield` between them: tens of milliseconds in all). */
+function * drawAtlas (seed: number): Generator<void, Uint8Array> {
   const W = COLS * CS; const H = ROWS * CS
   const c = document.createElement('canvas'); c.width = W; c.height = H
   const ctx = c.getContext('2d', { willReadFrequently: true }) as Ctx
@@ -166,6 +167,7 @@ function drawAtlas (seed: number): Uint8Array {
       leaf(x, px, py, len, len * 0.45, a + rand(r, -0.9, 0.9), 0.12, 0.62)
     }
   })
+  yield
   // Maple: small palmate leaves, five or seven lobes.
   cell(CELL.maple, (x, r) => {
     for (let k = 0; k < 75; k++) {
@@ -207,6 +209,7 @@ function drawAtlas (seed: number): Uint8Array {
       }
     }
   })
+  yield
   // Bamboo: fans of narrow leaves hanging from fine twigs.
   cell(CELL.bambooLeaf, (x, r) => {
     for (let k = 0; k < 14; k++) {
@@ -261,6 +264,7 @@ function drawAtlas (seed: number): Uint8Array {
       }
     }
   })
+  yield
   // Clover and small weeds: trefoils, a few white heads.
   cell(CELL.clover, (x, r) => {
     for (let k = 0; k < 16; k++) { fill(x, rand(r, 0.35, 0.65), 0, rand(r, 0, 0.5)); blade(x, rand(r, 20, 236), 254, rand(r, 40, 110), 4, rand(r, -0.4, 0.4)) }
@@ -334,6 +338,7 @@ function drawAtlas (seed: number): Uint8Array {
       }
     }
   })
+  yield
   // Shrub: small glossy leaves packed in a mound, lighter on top.
   cell(CELL.shrub, (x, r) => {
     for (let k = 0; k < 260; k++) {
@@ -390,6 +395,7 @@ function drawAtlas (seed: number): Uint8Array {
       })
     }
   })
+  yield
   cell(CELL.sprigMaple, (x, r) => {
     sprig(x, r, 9, (px, py, a, t) => {
       const sz = 34 * (0.8 + 0.3 * t)
@@ -447,6 +453,7 @@ function drawAtlas (seed: number): Uint8Array {
     }
     for (let k = 0; k < 3; k++) { frond(128 + rand(r, -20, 20), 250, -Math.PI / 2 + rand(r, -0.6, 0.6), rand(r, 190, 230), 2) }
   })
+  yield
   // A crown's fine wood in winter: thin twigs dividing again and again, the last a hair wide.
   cell(CELL.twigFine, (x, r) => {
     const twig = (x0: number, y0: number, a: number, len: number, w: number, d: number) => {
@@ -492,6 +499,7 @@ function drawAtlas (seed: number): Uint8Array {
       }
     }
   })
+  yield
   // Straw: a sheaf of cut rice, the stalks bound, the heads hanging (green).
   cell(CELL.straw, (x, r) => {
     for (let k = 0; k < 60; k++) {
@@ -522,6 +530,7 @@ function drawAtlas (seed: number): Uint8Array {
     }
   })
   ctx.restore()
+  yield
   // The barks, opaque: written pixel by pixel.
   const img = ctx.getImageData(0, 0, W, H)
   const d = img.data
@@ -547,6 +556,7 @@ function drawAtlas (seed: number): Uint8Array {
     const fine = noise3(u * 60, v * 30, 2.2, seed + 6)
     return [0.35 + 0.55 * smooth(0.05, 0.45, ridge) + 0.1 * fine, 0, 0.5 + 0.3 * fine]
   })
+  yield
   // Maple and cherry: smooth grey bark, faint vertical streaks, pale lichen blotches, a few dark lenticels across.
   barkCell(CELL.barkMaple, (u, v) => {
     const streak = noise3(u * 18, v * 1.2, 0.9, seed + 11)
@@ -561,6 +571,7 @@ function drawAtlas (seed: number): Uint8Array {
     const streak = noise3(u * 80, v * 4, 0.7, seed + 7)
     return [0.6 + 0.08 * streak + 0.2 * bloom - 0.35 * node, node, bloom]
   })
+  yield
   // Fill the transparent texels with the mean of the opaque ones near them, so mipmaps do not darken the edges.
   const out = new Uint8Array(W * H * 4)
   for (let i = 0; i < W * H; i++) {
@@ -570,6 +581,7 @@ function drawAtlas (seed: number): Uint8Array {
     const o = ((H - 1 - row) * W + col) * 4
     out[o] = d[k] as number; out[o + 1] = d[k + 1] as number; out[o + 2] = d[k + 2] as number; out[o + 3] = d[k + 3] as number
   }
+  yield
   bleed(out, W, H)
   return out
 }
@@ -1338,9 +1350,15 @@ const HIDE: Partial<Record<Kind, number>> = { kusa: 55, ho: 50, clover: 40, shid
 const CLOSE = 62; const MAX_CLOSE = 44
 
 export function buildForest (seed: number, wind: Wind, shade: LandShade, stands: Stand[]): Forest {
+  const steps = forestSteps(seed, wind, shade, stands)
+  for (;;) { const r = steps.next(); if (r.done) { return r.value } }
+}
+
+/** The forest built a part at a time, for the land's own steps (land.ts, landSteps). */
+export function * forestSteps (seed: number, wind: Wind, shade: LandShade, stands: Stand[]): Generator<void, Forest> {
   const g = new Group()
   g.name = 'forest'
-  const atlasData = drawAtlas(seed + 1)
+  const atlasData = yield * drawAtlas(seed + 1)
   const atlas = new DataTexture(atlasData, COLS * CS, ROWS * CS, RGBAFormat, UnsignedByteType)
   atlas.generateMipmaps = true
   atlas.minFilter = LinearMipmapLinearFilter; atlas.magFilter = LinearFilter

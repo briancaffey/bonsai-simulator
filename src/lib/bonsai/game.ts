@@ -703,10 +703,7 @@ export class BonsaiGame {
     const land = r.value
     if (this.state.season !== season) { land.setSeason(this.state.season) }
     land.setSky(this.sky)
-    // Compiled a part at a time: working out each thing's shader is itself some milliseconds for the larger parts.
-    const all: Array<Promise<unknown>> = []
-    for (const part of land.group.children) { all.push(this.compile([part])); yield }
-    yield Promise.all(all)
+    yield * this.compileParts(land.group, 2, false)
     if (this.disposed) { land.dispose(); return }
     this.land = land
     // The headlamps' own light takes the stand-in's place in the same frame.
@@ -739,13 +736,27 @@ export class BonsaiGame {
    */
   private * restJob (): Generator<Promise<unknown> | undefined> {
     while (!this.collection.ready || !this.land || this.work.length > 1) { yield new Promise(resolve => setTimeout(resolve, 100)) }
+    yield * this.compileParts(this.scene, 3)
+  }
+
+  /**
+   * Compile what is under `root` a part at a time (its children, theirs, to
+   * `depth`): working out which shader each thing needs is itself some
+   * milliseconds for the larger parts. Resolved when all are linked. With
+   * `gently`, a part that needed new shaders is waited on before the next,
+   * so the card is not handed a flood of them while frames are being drawn
+   * (for what is already on show); otherwise all go at once, sooner.
+   */
+  private * compileParts (root: Object3D, depth: number, gently = true): Generator<Promise<unknown> | undefined> {
     const parts: Object3D[] = []
-    const split = (o: Object3D, depth: number) => { if (depth > 0 && o.children.length > 1) { for (const c of o.children) { split(c, depth - 1) } } else { parts.push(o) } }
-    split(this.scene, 3)
+    const split = (o: Object3D, d: number) => { if (d > 0 && o.children.length > 1) { for (const c of o.children) { split(c, d - 1) } } else { parts.push(o) } }
+    split(root, depth)
     const all: Array<Promise<unknown>> = []
     for (const o of parts) {
-      all.push(this.compile([o]))
-      yield
+      const had = this.renderer.info.programs?.length ?? 0
+      const ready = this.compile([o])
+      all.push(ready)
+      yield gently && (this.renderer.info.programs?.length ?? 0) > had ? ready : undefined
     }
     yield Promise.all(all)
   }

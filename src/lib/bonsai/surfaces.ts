@@ -35,7 +35,7 @@ export { SURFACE_NAMES, RECIPES, type SurfaceName }
 export const UNIT = 2.5
 
 export interface SurfaceOptions {
-  /** Which of the surface's family: a different seed bakes different textures. */
+  /** Which of the surface's family: a different seed takes a different piece of the texture and varies differently over the instances (one bake serves every seed; see `Shelf.textures`). */
   seed?: number
   /** Age or wear, 0 new to 1 old; baked, so a few steps (it is rounded to tenths). */
   age?: number
@@ -462,6 +462,8 @@ function patch (shader: WebGLProgramParametersWithUniforms, uniforms: Record<str
 /** An sRGB colour as a linear multiplier, scaled. */
 const srgbMul = (c: string, k: number) => { const v = new Color(c); return new Vector3(v.r * k, v.g * k, v.b * k) }
 
+/** The seed every surface is baked with (see `textures`). */
+const BAKE_SEED = 1
 const key = (name: string, seed: number, age: number) => `${name}|${seed}|${age.toFixed(1)}`
 let wetIds = new WeakMap<object, number>()
 let nextWet = 1
@@ -489,14 +491,22 @@ export class Shelf {
     this.aniso = Math.min(16, renderer.capabilities.getMaxAnisotropy())
   }
 
-  /** The textures of a surface, baked now if they have not been. */
-  textures (name: SurfaceName, seed = 1, age?: number): Baked {
+  /**
+   * The textures of a surface, baked now if they have not been. One bake
+   * serves every seed of a surface at one age: two bakes of a recipe with
+   * different seeds are the same material, alike in every statistic, and
+   * each material already takes its own piece of the texture (an offset and,
+   * on boards, a board's own strip, by its seed and by instance) and its own
+   * colour over metres, so a second bake cost 3 to 5 MB on the card and
+   * showed nothing. `seed` is kept for callers; it no longer changes the bake.
+   */
+  textures (name: SurfaceName, _seed = 1, age?: number): Baked {
     const R = RECIPES[name]
     const a = Math.round((age ?? R.age ?? 0.5) * 10) / 10
-    const k = key(name, seed, a)
+    const k = key(name, BAKE_SEED, a)
     const have = this.baked.get(k)
     if (have) { return have }
-    const b = this.bake(name, R, seed, a)
+    const b = this.bake(name, R, BAKE_SEED, a)
     this.baked.set(k, b)
     return b
   }
@@ -717,6 +727,8 @@ let current: Shelf | null = null
 export function attachShelf (renderer: WebGLRenderer): Shelf {
   if (current && current.renderer !== renderer) { current.dispose() }
   if (!current || current.renderer !== renderer) { current = new Shelf(renderer) }
+  // For the inventory and the measure scripts: what the shelf has baked (`stats()`).
+  ;(globalThis as { __bonsaiShelf?: Shelf }).__bonsaiShelf = current
   return current
 }
 

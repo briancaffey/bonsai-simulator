@@ -15,7 +15,10 @@
     "check": "npm run lint && npm run build && npm run test:e2e",
     "film": "node scripts/film/capture.mjs",
     "film:cut": "node scripts/film/assemble.mjs",
-    "measure": "node scripts/measure.mjs"
+    "measure": "node scripts/measure.mjs",
+    "measure:load": "node scripts/measure-load.mjs",
+    "look-diff": "node scripts/look-diff.mjs",
+    "check:subpath": "node scripts/subpath-check.mjs"
   },
   "dependencies": {
     "three": "0.187.0",

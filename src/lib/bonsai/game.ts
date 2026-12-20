@@ -493,7 +493,8 @@ export class BonsaiGame {
       { name: 'precip', n: 0, steps: this.precipJob(), waiting: false },
       { name: 'land', n: 0, steps: this.landJob(), waiting: false },
       { name: 'house', n: 0, steps: this.placesJob(this.house.steps()), waiting: false },
-      { name: 'wing', n: 0, steps: this.placesJob(this.house.wingStepper()), waiting: false },
+      // The wing after the first pass and the land: the shadows' stand-ins are taken from what stands before it (light.ts).
+      { name: 'wing', n: 0, steps: this.placesJob(this.house.wingStepper(), () => this.house.built && !!this.land), waiting: false },
       { name: 'rest', n: 0, steps: this.restJob(), waiting: false }
     )
     // Not before the next frame is painted: the page's own controls appear with it.
@@ -669,6 +670,13 @@ export class BonsaiGame {
     if (this.precip || this.disposed) { return }
     this.precip = buildPrecip(91)
     this.scene.add(this.precip.group)
+    this.stepPrecip()
+  }
+
+  /** The rain and snow for this moment: what falls, and which of its parts are shown (none is drawn before this has run once). */
+  private stepPrecip () {
+    const look = this.sky.look
+    this.precip?.update(this.camera, { rain: look.rain, snow: look.snow, wind: look.wind, light: this.sky.light, time: this.clock, px: this.filming?.size[1] }, this.sky.wet)
   }
 
   /** The rain and snow, when the garden opened dry: compiled, then put in the scene. */
@@ -679,10 +687,16 @@ export class BonsaiGame {
     if (this.disposed || this.precip) { p.dispose(); return }
     this.precip = p
     this.scene.add(p.group)
+    this.stepPrecip()
   }
 
-  /** Places of the house as they are built: each is compiled before the next step puts it in the house. */
-  private * placesJob (places: Generator<Object3D[]>): Generator<Promise<unknown> | undefined> {
+  /**
+   * Places of the house as they are built: each is compiled before the next
+   * step puts it in the house. Not begun until `after` (the wing waits for
+   * the first pass, whose steps it would otherwise take while they compile).
+   */
+  private * placesJob (places: Generator<Object3D[]>, after = () => true): Generator<Promise<unknown> | undefined> {
+    while (!after()) { yield new Promise(resolve => setTimeout(resolve, 50)) }
     for (;;) {
       const r = places.next()
       if (r.done || this.disposed) { return }
@@ -4187,7 +4201,8 @@ export class BonsaiGame {
     }
     // The gardens and the house outside cast, once they are built.
     let built = false
-    if (!this.castDone.house && this.house.garden) {
+    // (Once the whole first pass is in: the stand-ins below are taken from what stands when both are.)
+    if (!this.castDone.house && this.house.built && this.house.garden) {
       this.castDone.house = true
       castIn(this.room.zones.south)
       // Out in the gardens only what stands knee-high or more casts (stones, lanterns, shrubs, fences): the contact shade does the rest.
@@ -4305,8 +4320,7 @@ export class BonsaiGame {
     for (const t of this.trees) { t.group.visible = !aloft && (t === this.carry?.spec || this.house.shown.includes(this.spotOf(t).zone)) }
     this.stepCollection(aloft)
     if (this.land) { this.cullLand(); if (this.land.group.visible) { this.land.update(this.clock, dt, this.camera) } }
-    const look = this.sky.look
-    this.precip?.update(this.camera, { rain: look.rain, snow: look.snow, wind: look.wind, light: this.sky.light, time: this.clock, px: this.filming?.size[1] }, this.sky.wet)
+    this.stepPrecip()
     if (!film) { this.thumbs.step() }
     // The first frame is lit by the room itself, photographed now that everything in it has been set for the frame.
     if (this.firstFrame) { this.renderer.shadowMap.needsUpdate = true; this.refreshEnv(true); this.envLight = this.sky.light }

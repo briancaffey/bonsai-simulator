@@ -118,6 +118,11 @@ export class Perf {
     this.reset()
   }
 
+  /** Whether frames are being timed here (the card's timer is then this file's, not the adaptive quality's). */
+  get on () { return this.active }
+  /** The card's time for the newest frame it has answered for, ms; null where it does not time. */
+  lastGpu (): number | null { return this.ext && this.gpuN > 0 ? this.gpu[(this.gpuN - 1) % RING] as number : null }
+
   /** Forget what has been recorded. */
   reset () { this.n = 0; this.gpuN = 0; this.last = 0 }
 

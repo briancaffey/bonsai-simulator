@@ -263,6 +263,12 @@
               <button :class="{ 'seg--on': s.settings.snap === 2 }" data-testid="bonsai-snap-wide" @click="game?.setSettings({ snap: 2 })">{{ L.ui.snapWide }}</button>
             </div>
           </div>
+          <!-- How many pixels the scene is drawn at (quality.ts), and what that comes to on this screen. -->
+          <div class="pop__label" :title="L.ui.pixelsTip"><span>{{ L.ui.pixels }} <small v-if="s.render" class="pop__val" data-testid="bonsai-pixels-size">{{ s.render.w }} × {{ s.render.h }}</small></span>
+            <div class="seg">
+              <button v-for="p in pixelChoices" :key="p.id" :class="{ 'seg--on': s.settings.pixels === p.id }" :data-testid="'bonsai-pixels-' + p.id" @click="game?.setSettings({ pixels: p.id })">{{ L.ui[p.label] }}</button>
+            </div>
+          </div>
           <label class="pop__check" :title="L.ui.pruneGuideTip"><input type="checkbox" :checked="s.settings.guide" @change="game?.setSettings({ guide: checked($event) })"> {{ L.ui.pruneGuide }}</label>
           <p v-if="s.settings.guide" class="pop__tip">{{ L.ui.pruneGuideTip }}</p>
           <label class="pop__check"><input type="checkbox" :checked="s.settings.waterAnim" @change="game?.setSettings({ waterAnim: checked($event) })"> {{ L.ui.waterAnim }}</label>
@@ -488,6 +494,7 @@
         <span>{{ perf.textures }}</span><i>tex {{ perf.textureMB.toFixed(0) }} MB</i>
         <span>{{ perf.geometries }}</span><i>geo</i>
         <span>{{ perf.pixelRatio }}</span><i>px · sh {{ perf.shadowEvery }}</i>
+        <span>{{ perf.size[0] }}×{{ perf.size[1] }}</span><i>q{{ qual?.level ?? '-' }} {{ qual?.name ?? '' }}</i>
       </div>
     </template>
   </div>
@@ -503,6 +510,7 @@ import type { PerfSnapshot, Budget } from '~/lib/bonsai/perf'
 import type { PlaceId } from '~/lib/bonsai/spots'
 import type { Outlook } from '~/lib/bonsai/care'
 import type { ToolId, TableWood } from '~/lib/bonsai/store'
+import type { PixelChoice } from '~/lib/bonsai/quality'
 import { THINGS, READINGS, romaji, type Thing } from '~/lib/bonsai/things'
 import { treeCode, parseCode, newSeed } from '~/lib/bonsai/code'
 
@@ -571,6 +579,10 @@ const skyThing = computed(() => ({ spring: 'uguisu', summer: 'tsuyu', autumn: 'h
 /** An hour of the day as a clock reads it. */
 const clock = (h: number) => `${Math.floor(h) % 24}:${String(Math.round((h % 1) * 60)).padStart(2, '0')}`
 const woods: TableWood[] = ['walnut', 'keyaki', 'cedar', 'ebony']
+/** How many pixels the scene is drawn at (quality.ts). */
+const pixelChoices: Array<{ id: PixelChoice, label: 'pixelsLight' | 'pixelsBalanced' | 'pixelsNative' }> = [
+  { id: 'light', label: 'pixelsLight' }, { id: 'balanced', label: 'pixelsBalanced' }, { id: 'native', label: 'pixelsNative' }
+]
 const toolOrder: ToolId[] = ['shears', 'cutter', 'saw', 'tweezers', 'wire', 'knife']
 const toolKeys = ['Q', 'W', 'E', 'R', 'T', 'Y']
 const pad = [{ k: 'up', glyph: '▲' }, { k: 'left', glyph: '◀' }, { k: 'down', glyph: '▼' }, { k: 'right', glyph: '▶' }] as const
@@ -1194,6 +1206,8 @@ function onKeyUp (e: KeyboardEvent) {
 // The frame counter (perf.ts): ?fps or F2, remembered for the session, read four times a second.
 const fpsOn = ref(false)
 const perf = shallowRef<PerfSnapshot | null>(null)
+/** The adaptive quality's level, read with the counter. */
+const qual = shallowRef<{ level: number, name: string, reason: string } | null>(null)
 // From the game, which brings three with it: this file must not import perf.ts itself.
 let budget: Budget = { calls: Infinity, triangles: Infinity, frameMs: Infinity }
 let perfTimer = 0
@@ -1203,7 +1217,7 @@ function setFps (on: boolean) {
   if (game) { game.perf.show(on); budget = game.perf.budget }
   window.clearInterval(perfTimer)
   perf.value = null
-  if (on) { perfTimer = window.setInterval(() => { perf.value = game?.perf.snapshot(1) ?? null }, 250) }
+  if (on) { perfTimer = window.setInterval(() => { perf.value = game?.perf.snapshot(1) ?? null; qual.value = game?.debug.qualityState() ?? null }, 250) }
 }
 
 function onKey (e: KeyboardEvent) {

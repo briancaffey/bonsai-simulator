@@ -36,8 +36,9 @@ import type { Drive, CarId, DriveView, DriveSave } from './drive'
 import { Weather, LOOKS, type WeatherChoice, type WeatherId, type SkyNow, type Look } from './sky'
 import { CameraPath, fovOf, trackAt, type Shot, type PlayOptions, type CamAt } from './film'
 import { Post } from './post'
+import { QualityController, LEVELS, MIRROR, pixelRatioFor, startLevel, type Sample } from './quality'
 import { Eye, SkyEnv, Casters, castIn, roofShade, standIns, exposureFor, shadowFocus, viewOpen, indoors } from './light'
-import { buildPrecip, OUTSIDE, type Precip } from './precip'
+import { buildPrecip, OUTSIDE, PRECIP, type Precip } from './precip'
 import { buildTreeSnow, type TreeSnow } from './treeSnow'
 import { answer, audit, whereIs, type Answer, type AuditRow, type Where } from './ask'
 import { LookView, lookLive } from './lookView'
@@ -148,6 +149,8 @@ export interface GameState {
   drive: { car: CarId, view: DriveView, still: boolean } | null
   /** On foot beside a vehicle's driver's door: which one E would get into. */
   door: CarId | null
+  /** The picture as drawn: the canvas in pixels, and the adaptive quality's level (quality.ts). */
+  render?: { w: number, h: number, level: number, name: string }
 }
 
 interface Piece {
@@ -389,8 +392,12 @@ export class BonsaiGame {
   private shadowCover = new Sphere()
   private focusAt = new Vector3()
   private envTimer = 0
-  private slow = 0
   private pixelRatio = 1
+  /** The adaptive quality (quality.ts): made at the first resize, when the card is known. */
+  private quality: QualityController | null = null
+  /** The card's time for a frame, by this file's own timer queries while the measure's (perf.ts) are off. */
+  private gpuT: { tried: boolean, ext: { TIME_ELAPSED_EXT: number, GPU_DISJOINT_EXT: number } | null, running: WebGLQuery | null, pending: WebGLQuery[], free: WebGLQuery[], last: number | null, perfLast: number | null } = { tried: false, ext: null, running: null, pending: [], free: [], last: null, perfLast: null }
+  private frameT0 = 0
   private shadowEvery = 1
   private disposed = false
   private land: Land | null = null
@@ -1210,7 +1217,9 @@ export class BonsaiGame {
 
   setSettings (s: Partial<Settings>) {
     const guide = this.state.settings.guide
+    const pixels = this.state.settings.pixels
     Object.assign(this.state.settings, s)
+    if (pixels !== this.state.settings.pixels) { this.resize() }
     this.applySettings(guide !== this.state.settings.guide)
     this.saveSoon()
     this.pushState()
@@ -1473,9 +1482,26 @@ export class BonsaiGame {
   resize () {
     if (this.filming) { this.filmSize(); return }
     const w = Math.max(1, this.container.clientWidth); const h = Math.max(1, this.container.clientHeight)
+    const q = this.quality ?? this.startQuality()
+    const level = q.current
+    // The pixels: the device's, unless over the budget for this window; then the level's share of that (quality.ts).
+    const dpr = window.devicePixelRatio || 1
+    this.pixelRatio = pixelRatioFor(w, h, dpr, this.state.settings.pixels ?? 'balanced', level.scale)
+    // What the level keeps of the rest.
+    this.post.aoScales = level.ao
+    this.post.msaa = level.msaa
+    this.shadowEvery = level.shadowEvery
+    MIRROR.scale = level.mirror; MIRROR.every = level.mirrorEvery
+    PRECIP.share = level.precip
+    // Fewer pixels than the screen has: the browser stretches the canvas, and the last pass sharpens to make up for it.
+    const under = dpr / this.pixelRatio
+    this.post.sharp = under > 1.05 ? Math.min(1, (under - 1) * 1.2) * 0.55 : 0
     this.renderer.setPixelRatio(this.pixelRatio)
     this.renderer.setSize(w, h, false)
-    this.post.setSize(w * this.pixelRatio, h * this.pixelRatio, w, h)
+    const bw = this.renderer.domElement.width; const bh = this.renderer.domElement.height
+    this.post.setSize(bw, bh, w, h)
+    PRECIP.w = bw; PRECIP.h = bh
+    this.state.render = { w: bw, h: bh, level: q.level, name: level.name }
     this.renderer.domElement.style.width = '100%'
     this.renderer.domElement.style.height = '100%'
     this.camera.aspect = w / h
@@ -1504,7 +1530,7 @@ export class BonsaiGame {
     if (this.filming) { return this.filming.was.save }
     const s = this.state
     return {
-      v: 6, at: Date.now(), day: this.dayF, hour: s.hour, weather: s.weather, speed: s.speed, focus: s.focus, nextId: this.nextId, tidied: s.tidied,
+      v: 7, at: Date.now(), day: this.dayF, hour: s.hour, weather: s.weather, speed: s.speed, focus: s.focus, nextId: this.nextId, tidied: s.tidied,
       schedule: s.schedule, settings: s.settings, wallPhoto: s.wallPhoto, trees: this.trees.map(t => t.data()), taken: this.collection.taken(),
       cars: this.drive?.poses() ?? this.savedCars ?? undefined
     }
@@ -1694,6 +1720,11 @@ export class BonsaiGame {
     this.camera.aspect = w / h
     this.camera.clearViewOffset()
     this.camera.updateProjectionMatrix()
+    // A film is drawn at the top level, whatever the machine: it takes the time it needs.
+    const top = LEVELS[0] as (typeof LEVELS)[number]
+    this.post.aoScales = top.ao; this.post.msaa = top.msaa; this.post.sharp = 0
+    MIRROR.scale = top.mirror; MIRROR.every = top.mirrorEvery
+    PRECIP.share = 1
     this.post.setSize(w, h, w, h)
   }
 
@@ -1834,7 +1865,6 @@ export class BonsaiGame {
     this.controls.target.copy(w.target)
     this.controls.enabled = w.enabled; this.controls.autoRotate = w.autoRotate
     if (w.aerial) { this.setAerialLook(true) }
-    this.pixelRatio = Math.min(window.devicePixelRatio || 1, 2)
     this.resize()
     this.last = performance.now()
     this.pushState()
@@ -2084,11 +2114,36 @@ export class BonsaiGame {
     /** Start measuring, or start again: the record so far is forgotten. */
     perfReset: () => { this.perf.measure(); this.perf.reset() },
     budget: () => this.perf.budget,
-    /** Hold resolution and shadows where they start, or let them give ground again. */
-    quality: (hold: boolean) => {
+    /** Hold the picture at the top level (or at `level`), or let it adapt again: the measure holds it. */
+    quality: (hold: boolean, level = 0) => {
       this.holdQuality = hold
-      if (hold) { this.slow = 0; this.shadowEvery = 1; this.pixelRatio = Math.min(window.devicePixelRatio || 1, 2); this.resize() }
-      return { pixelRatio: this.pixelRatio, shadowEvery: this.shadowEvery }
+      const q = this.quality ?? this.startQuality()
+      if (hold) { q.set(level, 'held', performance.now()); this.resize() }
+      return { pixelRatio: this.pixelRatio, shadowEvery: this.shadowEvery, level: q.level }
+    },
+    /** What the adaptive quality is doing: the level and its name, the canvas, the pixel choice, why it last changed, and the changes so far. */
+    qualityState: () => {
+      const q = this.quality ?? this.startQuality()
+      const c = this.renderer.domElement
+      return { level: q.level, name: q.current.name, levels: LEVELS.length, held: this.holdQuality, pixelRatio: this.pixelRatio, size: [c.width, c.height] as [number, number], pixels: this.state.settings.pixels, reason: q.reason, history: q.history.map(x => [...x]) }
+    },
+    /** The knobs the levels turn, to try one at a time: the post pipeline, the pond's mirror, the falling snow and rain. Changes last until the next resize. */
+    knobs: () => ({ post: this.post, mirror: MIRROR, precip: PRECIP }),
+    /**
+     * Drive the adaptive quality with made-up frames, to see what it does on a
+     * machine this is not (a weak card cannot be imitated by slowing this one).
+     * Each frame: [frame ms, card ms or null, processor ms, busy]; `dt` the
+     * time between them (the frame ms if not given). Returns the levels it went through.
+     */
+    qualityFeed: (frames: Array<[number, number | null, number?, boolean?]>, from?: number) => {
+      const q = this.quality ?? this.startQuality()
+      if (from !== undefined) { q.set(from, 'fed', this.qualityClock) }
+      const seen: number[] = [q.level]
+      for (const [ms, gpu, cpu, busy] of frames) {
+        this.qualityClock += ms
+        if (q.sample({ frameMs: ms, gpuMs: gpu, cpuMs: cpu ?? 2, busy: !!busy }, this.qualityClock)) { seen.push(q.level); this.resize() }
+      }
+      return { levels: seen, level: q.level, reason: q.reason }
     },
     /** Put trees on spots, as a film does: spot id to species or tree number. */
     place: (trees: Record<string, string | number>) => this.filmPlace(trees),
@@ -4008,9 +4063,84 @@ export class BonsaiGame {
     }
     this.clock += dt
     this.frameNo++
+    this.frameT0 = performance.now()
+    this.gpuBegin()
     this.perf.begin(now)
     this.tick(dt, raw)
     this.perf.end()
+    this.gpuEnd()
+    this.adapt(raw * 1000)
+  }
+
+  /** The adaptive quality's own clock: real time in play, made-up time when fed frames by a test. */
+  private qualityClock = 0
+
+  /** The level to start at, from what can be known at once (quality.ts); the first frames timed correct it. */
+  private startQuality () {
+    const gl = this.renderer.getContext()
+    let name = ''
+    try {
+      const ext = gl.getExtension('WEBGL_debug_renderer_info')
+      name = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? '')
+    } catch { /* not given */ }
+    const nav = navigator as Navigator & { deviceMemory?: number }
+    const touch = matchMedia?.('(pointer: coarse)').matches ?? false
+    const s = startLevel({ renderer: name, cores: nav.hardwareConcurrency || 0, memory: nav.deviceMemory || 0, touch, screenMin: Math.min(screen.width, screen.height) })
+    this.qualityClock = performance.now()
+    this.quality = new QualityController(s.level, s.why, this.qualityClock)
+    return this.quality
+  }
+
+  /** Time the card's work for this frame, where the browser allows, unless the measure is timing it (one timer at a time). */
+  private gpuBegin () {
+    const t = this.gpuT
+    if (this.perf.on || this.holdQuality) { return }
+    const gl = this.renderer.getContext() as WebGL2RenderingContext
+    if (!t.tried) { t.tried = true; t.ext = gl.getExtension('EXT_disjoint_timer_query_webgl2') as typeof t.ext }
+    const ext = t.ext
+    if (!ext) { return }
+    // The answers come a few frames late.
+    if (gl.getParameter(ext.GPU_DISJOINT_EXT)) { t.free.push(...t.pending); t.pending.length = 0 }
+    while (t.pending.length) {
+      const q = t.pending[0] as WebGLQuery
+      if (!gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE)) { break }
+      t.last = gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6
+      t.free.push(t.pending.shift() as WebGLQuery)
+    }
+    const q = t.free.pop() ?? (t.pending.length < 4 ? gl.createQuery() : null)
+    if (!q) { return }
+    gl.beginQuery(ext.TIME_ELAPSED_EXT, q)
+    t.running = q
+  }
+
+  private gpuEnd () {
+    const t = this.gpuT
+    if (!t.running || !t.ext) { return }
+    const gl = this.renderer.getContext() as WebGL2RenderingContext
+    gl.endQuery(t.ext.TIME_ELAPSED_EXT)
+    t.pending.push(t.running)
+    t.running = null
+  }
+
+  /**
+   * Give ground when the machine cannot keep up, and take it back when it
+   * can (quality.ts). Not while the measure holds it, nor in a film, which
+   * takes the time it needs; and loading is not blamed on the pixels.
+   */
+  private adapt (frameMs: number) {
+    const q = this.quality
+    if (!q || this.holdQuality || this.filming) { return }
+    const t = this.gpuT
+    let gpu: number | null = null
+    if (this.perf.on) {
+      const g = this.perf.lastGpu()
+      if (g !== null && g !== t.perfLast) { gpu = g; t.perfLast = g }
+    } else if (t.last !== null) { gpu = t.last; t.last = null }
+    const now = performance.now()
+    this.qualityClock = now
+    const busy = !this.house.built || !this.land || this.thumbs.busy || !this.collection.ready || this.worldDirty || this.clock < 2
+    const s: Sample = { frameMs, gpuMs: gpu, cpuMs: now - this.frameT0, busy }
+    if (q.sample(s, now)) { this.resize() }
   }
 
   /** The exposure the eye is heading for, where it is and at this hour. */
@@ -4177,15 +4307,6 @@ export class BonsaiGame {
       if (draw) { this.filmDraw(film) }
     } else {
       this.post.render(this.renderer, this.scene, this.camera)
-    }
-
-    // If the machine cannot keep up, give ground: the contact shade first, then resolution, then shadows. Not while filming: a film takes the time it needs.
-    if (!film && !this.holdQuality && raw < 0.2 && !this.thumbs.busy) {
-      this.slow = this.slow * 0.97 + (raw > 0.024 ? 0.03 : 0)
-      if (this.slow > 0.6 && this.clock > 4) {
-        this.slow = 0
-        if (this.post.ao) { this.post.ao = false } else if (this.pixelRatio > 1) { this.pixelRatio = Math.max(1, this.pixelRatio - 0.25); this.resize() } else if (this.shadowEvery < 3) { this.shadowEvery++ }
-      }
     }
 
     this.stateTimer += dt

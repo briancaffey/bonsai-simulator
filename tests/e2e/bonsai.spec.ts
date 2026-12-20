@@ -407,7 +407,7 @@ test('a tree is picked up on foot, set down in the alcove, sent to the garden be
     await expect.poll(() => where(id)).toBe('toko')
     await expect.poll(() => where(shelved)).toBe('bench')
     const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('bonsai-garden-v2') ?? '{}') as { v?: number })
-    expect(saved.v).toBe(6)
+    expect(saved.v).toBe(7)
   })
   expect(errors).toEqual([])
 })
@@ -1022,7 +1022,7 @@ test('a collection tree is cheap from afar and full close to, is carried to the 
     return localStorage.getItem('bonsai-garden-v2') ?? ''
   })
   const v4 = JSON.parse(old) as { v: number, at: number, taken?: string[], trees: Array<{ id: number, spot: string }> }
-  expect(v4.v).toBe(6)
+  expect(v4.v).toBe(7)
   delete v4.taken
   v4.v = 4
 
@@ -1063,7 +1063,7 @@ test('a collection tree is cheap from afar and full close to, is carried to the 
     await expect.poll(async () => (await here.trees()).find(t => t.id === id)?.where).toBe('table')
     await expect.poll(async () => (await here.tree('tana-1'))?.taken).toBe(true)
     const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('bonsai-garden-v2') ?? '{}') as { v?: number, taken?: string[] })
-    expect(saved.v).toBe(6)
+    expect(saved.v).toBe(7)
     expect(saved.taken).toContain('tana-1')
   })
   expect(errors).toEqual([])
@@ -1266,7 +1266,7 @@ test('into the Crown by its door, thirty metres and out again; the car stays, af
   await test.step('after a reload the car is where it was left', async () => {
     await page.evaluate(() => (window as unknown as { __bonsai: Driven }).__bonsai.save())
     const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('bonsai-garden-v2') ?? '{}') as { v?: number, cars?: { crown: number[] } })
-    expect(saved.v).toBe(6)
+    expect(saved.v).toBe(7)
     expect(saved.cars?.crown[0]).toBeCloseTo(moved[0], 1)
     await page.reload()
     await expect(page.getByTestId('bonsai-water')).toBeVisible({ timeout: 90_000 })

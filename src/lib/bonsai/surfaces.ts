@@ -19,6 +19,14 @@
 //
 // Use: `attachShelf(renderer)` once, then `surface('cedarOld', { ... })`.
 // Materials and textures are shared and cached; `detachShelf()` disposes them.
+//
+// Detail (`setDetail`, by the adaptive quality's level): at 1 every surface
+// keeps its textures from the second mipmap down, a quarter of the memory
+// (113 MB of surfaces become 28 at the driving viewpoint). The bake is the
+// same and the level below is copied exactly, so from a step or two away
+// nothing changes (the card reads those levels already); a hand's breadth
+// away a surface is half as sharp, where the fine relief of `sDetail` fades
+// in a little sooner to make up for it.
 
 import {
   Color, GLSL3, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, NearestFilter,
@@ -463,6 +471,18 @@ function patch (shader: WebGLProgramParametersWithUniforms, uniforms: Record<str
 const srgbMul = (c: string, k: number) => { const v = new Color(c); return new Vector3(v.r * k, v.g * k, v.b * k) }
 
 const key = (name: string, age: number) => `${name}|${age.toFixed(1)}`
+
+/** Copies both textures of a bake at one mip level, texel for texel (sRGB in and out, so exactly). */
+const COPY_FRAG = /* glsl */`
+precision highp float;
+precision highp int;
+uniform sampler2D tA;
+uniform sampler2D tB;
+uniform int uLod;
+layout(location = 0) out vec4 o0;
+layout(location = 1) out vec4 o1;
+void main () { ivec2 p = ivec2(gl_FragCoord.xy); o0 = texelFetch(tA, p, uLod); o1 = texelFetch(tB, p, uLod); }
+`
 let wetIds = new WeakMap<object, number>()
 let nextWet = 1
 
@@ -474,6 +494,9 @@ export class Shelf {
   private mats = new Map<string, SurfaceMaterial>()
   private programs = new Map<string, RawShaderMaterial>()
   private finish: RawShaderMaterial | null = null
+  private copier: RawShaderMaterial | null = null
+  /** 0: every bake whole; 1: from the second mipmap down (see the top of this file). */
+  private detail = 0
   private quad: Mesh
   private scene = new Scene()
   private cam = new OrthographicCamera(-1, 1, 1, -1, 0, 1)
@@ -525,17 +548,25 @@ export class Shelf {
     return p
   }
 
-  private bake (name: SurfaceName, R: Recipe, seed: number, age: number): Baked {
-    const r = this.renderer
-    const t0 = performance.now()
-    const [w, h] = R.size
-    const scratch = new WebGLRenderTarget(w, h, { count: 2, type: HalfFloatType, depthBuffer: false, generateMipmaps: false, minFilter: NearestFilter, magFilter: NearestFilter })
-    for (const t of scratch.textures) { t.wrapS = t.wrapT = RepeatWrapping; t.generateMipmaps = false }
+  /** A bake's pair of textures: colour and roughness (sRGB), and normal, occlusion and height (linear, half float where precise). */
+  private target (name: SurfaceName, R: Recipe, w: number, h: number) {
     const out = new WebGLRenderTarget(w, h, { count: 2, type: UnsignedByteType, depthBuffer: false, generateMipmaps: true, minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter })
     const [c0, c1] = out.textures as [Texture, Texture]
     c0.colorSpace = SRGBColorSpace
     if (R.precise) { c1.type = HalfFloatType }
     for (const t of out.textures) { t.wrapS = t.wrapT = RepeatWrapping; t.anisotropy = this.aniso; t.generateMipmaps = true; t.minFilter = LinearMipmapLinearFilter; t.name = `surface:${name}` }
+    return out
+  }
+
+  private bake (name: SurfaceName, R: Recipe, seed: number, age: number, into?: WebGLRenderTarget, detail = this.detail): Baked {
+    const r = this.renderer
+    const t0 = performance.now()
+    const [w, h] = R.size
+    const scratch = new WebGLRenderTarget(w, h, { count: 2, type: HalfFloatType, depthBuffer: false, generateMipmaps: false, minFilter: NearestFilter, magFilter: NearestFilter })
+    for (const t of scratch.textures) { t.wrapS = t.wrapT = RepeatWrapping; t.generateMipmaps = false }
+    const out = into ?? this.target(name, R, w, h)
+    if (out.width !== w || out.height !== h) { out.setSize(w, h) }
+    const [c0, c1] = out.textures as [Texture, Texture]
 
     const prev = r.getRenderTarget()
     const autoClear = r.autoClear
@@ -572,9 +603,63 @@ export class Shelf {
     r.autoClear = autoClear
     if (this.timing) { const px = new Uint8Array(4); r.readRenderTargetPixels(out, 0, 0, 1, 1, px) }
     scratch.dispose()
-    const texels = w * h * 4 / 3
-    const bytes = texels * 4 + texels * (R.precise ? 8 : 4)
-    return { name, seed, age, t0: c0, t1: c1, bytes, ms: performance.now() - t0, size: [w, h], target: out }
+    const b: Baked = { name, seed, age, t0: c0, t1: c1, bytes: 0, ms: 0, size: [w, h], target: out }
+    if (detail > 0) { this.shrink(b, R) }
+    b.bytes = bakeBytes(b.target.width, b.target.height, !!R.precise)
+    b.ms = performance.now() - t0
+    return b
+  }
+
+  /**
+   * Keep a bake from its second mipmap down: that level copied exactly into
+   * the same textures at half the size (three makes them afresh on the card,
+   * so every material that holds them keeps them), and the levels below
+   * made from it as they were made before.
+   */
+  private shrink (b: Baked, R: Recipe) {
+    const r = this.renderer
+    const w = b.target.width >> 1; const h = b.target.height >> 1
+    if (w < 64 || h < 64) { return }
+    const temp = this.target(b.name, R, w, h)
+    for (const t of temp.textures) { t.generateMipmaps = false; t.minFilter = NearestFilter; t.magFilter = NearestFilter; t.anisotropy = 1 }
+    const prev = r.getRenderTarget()
+    this.copy(temp, b.t0, b.t1, 1)
+    b.target.setSize(w, h)
+    this.copy(b.target, temp.textures[0] as Texture, temp.textures[1] as Texture, 0)
+    r.setRenderTarget(prev)
+    temp.dispose()
+    b.size = [w, h]
+  }
+
+  private copy (into: WebGLRenderTarget, a: Texture, b: Texture, lod: number) {
+    const r = this.renderer
+    const c = this.copier ??= new RawShaderMaterial({
+      glslVersion: GLSL3, vertexShader: BAKE_VERT, fragmentShader: COPY_FRAG,
+      uniforms: { tA: { value: null }, tB: { value: null }, uLod: { value: 0 } }, depthTest: false, depthWrite: false
+    })
+    c.uniforms.tA!.value = a; c.uniforms.tB!.value = b; c.uniforms.uLod!.value = lod
+    this.quad.material = c
+    const autoClear = r.autoClear
+    r.autoClear = false
+    r.setRenderTarget(into)
+    r.render(this.scene, this.cam)
+    r.autoClear = autoClear
+  }
+
+  /**
+   * How much of each bake to keep on the card (see the top of this file): 0
+   * whole, 1 from the second mipmap down. Going down copies (a fraction of a
+   * millisecond a surface); coming back up bakes each again, whole.
+   */
+  setDetail (detail: number) {
+    detail = detail > 0 ? 1 : 0
+    if (detail === this.detail) { return }
+    this.detail = detail
+    for (const b of this.baked.values()) {
+      const R = RECIPES[b.name]
+      if (detail > 0) { this.shrink(b, R) } else { this.bake(b.name, R, b.seed, b.age, b.target, 0) ; b.size = [b.target.width, b.target.height] }
+      b.bytes = bakeBytes(b.target.width, b.target.height, !!R.precise)
+    }
   }
 
   /** A shared material of a surface. Do not dispose it: the shelf does. */
@@ -689,7 +774,7 @@ export class Shelf {
     const R = RECIPES[name]
     const timing = this.timing
     this.timing = true
-    const b = this.bake(name, R, 977, Math.round((R.age ?? 0.5) * 10) / 10)
+    const b = this.bake(name, R, 977, Math.round((R.age ?? 0.5) * 10) / 10, undefined, 0)
     this.timing = timing
     b.target.dispose()
     return b.ms
@@ -714,10 +799,17 @@ export class Shelf {
     for (const b of this.baked.values()) { b.target.dispose() }
     for (const p of this.programs.values()) { p.dispose() }
     this.finish?.dispose()
+    this.copier?.dispose()
     this.quad.geometry.dispose()
     this.mats.clear(); this.baked.clear(); this.programs.clear()
     wetIds = new WeakMap(); nextWet = 1
   }
+}
+
+/** A bake's bytes on the card: two textures with their mipmaps, the second of half floats where precise. */
+function bakeBytes (w: number, h: number, precise: boolean) {
+  const texels = w * h * 4 / 3
+  return texels * 4 + texels * (precise ? 8 : 4)
 }
 
 let current: Shelf | null = null

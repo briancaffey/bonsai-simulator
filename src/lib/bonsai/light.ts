@@ -458,6 +458,54 @@ export function shadowFocus (eye: Vector3, dir: Vector3, mode: 'walk' | 'aerial'
   return lerp(inside ? 11 : 17, 40, high)
 }
 
+// ---------------------------------------------------------------- photographs for the environment
+
+/** Glass that refracts, as a photograph sees it: the same, see-through without the refraction (`photograph`). */
+const seeThrough = new WeakMap<Material, Material>()
+
+/**
+ * Photograph a scene for the light and reflections it gives (three's PMREM,
+ * `fromScene`), and let go of what a photograph leaves on the card. Glass
+ * that refracts (the wind bell, the glazed panes) is drawn for the
+ * photograph as plain see-through glass: three draws refracting glass
+ * through a multisampled target of its own for every camera that sees it,
+ * and a photograph's six cameras are new each time, so every photograph of
+ * the room kept about 4 MB more on the card for good. And the generator's
+ * working cube (4 MB) is freed after: a photograph is taken now and then,
+ * not every frame.
+ */
+export function photograph (pmrem: PMREMGenerator, scene: Scene, sigma: number, near: number, far: number, o: { size?: number, position?: Vector3 }): WebGLRenderTarget {
+  const swapped: Array<[Mesh, Material | Material[]]> = []
+  const plain = (m: Material) => {
+    const t = (m as Material & { transmission?: number }).transmission ?? 0
+    if (t <= 0) { return m }
+    let p = seeThrough.get(m)
+    if (!p) {
+      p = m.clone()
+      const q = p as Material & { transmission: number, opacity: number, transparent: boolean, depthWrite: boolean }
+      q.transmission = 0; q.transparent = true; q.depthWrite = false
+      // What refracting glass lets through, as a share: the more it transmits, the less of it is seen.
+      q.opacity = Math.min(q.opacity, 1 - 0.9 * t)
+      seeThrough.set(m, p)
+    }
+    return p
+  }
+  scene.traverseVisible((x) => {
+    const mesh = x as Mesh
+    const m = mesh.material as Material | Material[] | undefined
+    if (!m) { return }
+    const all = Array.isArray(m) ? m : [m]
+    if (!all.some(y => ((y as Material & { transmission?: number }).transmission ?? 0) > 0)) { return }
+    swapped.push([mesh, m])
+    mesh.material = Array.isArray(m) ? m.map(plain) : plain(m)
+  })
+  const rt = pmrem.fromScene(scene, sigma, near, far, o)
+  for (const [mesh, m] of swapped) { mesh.material = m }
+  const g = pmrem as unknown as { _sourceTarget: WebGLRenderTarget | null }
+  g._sourceTarget?.dispose(); g._sourceTarget = null
+  return rt
+}
+
 // ---------------------------------------------------------------- the sky as an environment
 
 /** What lies on the ground in each outdoor place, for the light it throws back up. */
@@ -509,7 +557,7 @@ export class SkyEnv {
     const albedo = this.col.set(GROUNDS[place] ?? GROUNDS.aerial as string)
     // Lambert: albedo × (sun × cos + sky), over π, as the ground is seen.
     this.groundMat.color.copy(sunLight).multiplyScalar(Math.max(0, sunUp)).add(skyLight).multiply(albedo).multiplyScalar(1 / Math.PI)
-    const rt = this.pmrem.fromScene(this.scene, 0.02, 0.5, 3000, { size: 64, position: new Vector3(0, 1.5, 0) })
+    const rt = photograph(this.pmrem, this.scene, 0.02, 0.5, 3000, { size: 64, position: new Vector3(0, 1.5, 0) })
     this.cache.set(place, rt)
     return rt.texture
   }

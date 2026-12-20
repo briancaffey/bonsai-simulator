@@ -44,6 +44,10 @@ export interface Level {
   msaa: boolean
   /** The sun's shadow map is redrawn every this many frames. */
   shadowEvery: number
+  /** The sun's shadow map, texels a side: 4096 holds 32 MB on the card, 2048 eight (room.ts). */
+  shadow: number
+  /** The shelf's surfaces: 0 whole, 1 from their second mipmap down, a quarter of the memory and softer only a hand's breadth away (surfaces.ts). */
+  surfaces: 0 | 1
   /** The pond's mirror: its size as a share of the picture's, and how often it is drawn; 0 leaves only the environment map. */
   mirror: number
   mirrorEvery: number
@@ -52,12 +56,12 @@ export interface Level {
 }
 
 export const LEVELS: readonly Level[] = [
-  { name: 'full', scale: 1, ao: 2, msaa: true, shadowEvery: 1, mirror: 0.5, mirrorEvery: 2, precip: 1 },
-  { name: 'trim', scale: 1, ao: 2, msaa: false, shadowEvery: 2, mirror: 0.4, mirrorEvery: 3, precip: 1 },
-  { name: 'near-shade', scale: 0.85, ao: 1, msaa: false, shadowEvery: 2, mirror: 0.35, mirrorEvery: 3, precip: 0.75 },
-  { name: 'smaller', scale: 0.72, ao: 1, msaa: false, shadowEvery: 3, mirror: 0.3, mirrorEvery: 4, precip: 0.6 },
-  { name: 'no-shade', scale: 0.62, ao: 0, msaa: false, shadowEvery: 3, mirror: 0.25, mirrorEvery: 4, precip: 0.5 },
-  { name: 'least', scale: 0.5, ao: 0, msaa: false, shadowEvery: 4, mirror: 0, mirrorEvery: 4, precip: 0.4 }
+  { name: 'full', scale: 1, ao: 2, msaa: true, shadowEvery: 1, shadow: 4096, surfaces: 0, mirror: 0.5, mirrorEvery: 2, precip: 1 },
+  { name: 'trim', scale: 1, ao: 2, msaa: false, shadowEvery: 2, shadow: 4096, surfaces: 0, mirror: 0.4, mirrorEvery: 3, precip: 1 },
+  { name: 'near-shade', scale: 0.85, ao: 1, msaa: false, shadowEvery: 2, shadow: 2048, surfaces: 1, mirror: 0.35, mirrorEvery: 3, precip: 0.75 },
+  { name: 'smaller', scale: 0.72, ao: 1, msaa: false, shadowEvery: 3, shadow: 2048, surfaces: 1, mirror: 0.3, mirrorEvery: 4, precip: 0.6 },
+  { name: 'no-shade', scale: 0.62, ao: 0, msaa: false, shadowEvery: 3, shadow: 2048, surfaces: 1, mirror: 0.25, mirrorEvery: 4, precip: 0.5 },
+  { name: 'least', scale: 0.5, ao: 0, msaa: false, shadowEvery: 4, shadow: 2048, surfaces: 1, mirror: 0, mirrorEvery: 4, precip: 0.4 }
 ]
 
 /**

@@ -392,6 +392,9 @@ export class BonsaiGame {
   private roofShade = roofShade()
   private standIns: BufferGeometry[] = []
   private castersStale = false
+  private standInsTaken = false
+  /** The sun's map was drawn for the room's photograph: drawn again for the eye at the next frame. */
+  private shadowsAgain = false
   /** Where the sun's shadow map reaches while walking. */
   private shadowCover = new Sphere()
   private focusAt = new Vector3()
@@ -458,9 +461,13 @@ export class BonsaiGame {
   /** Work left after the first frame (`pump`): each job a series of steps, in the order it is wanted. */
   private work: Array<{ name: string, steps: Iterator<Promise<unknown> | undefined>, waiting: boolean, n: number }> = []
   private pumpTimer = 0
+  /** Whether the browser links shaders off the main thread and says when they are done (KHR_parallel_shader_compile). */
+  private parallel = false
   /** Whether the frames have begun; and what to tell once the first is drawn. */
   private started = false
   private firstFrame: (() => void) | null = null
+  /** The first frame failed: the page is told, and says so, rather than waiting on it. */
+  private firstFrameFailed: ((e: unknown) => void) | null = null
   private roomCompiled: Promise<unknown> = Promise.resolve()
   /** The visitor asked to rise over the valley before it was built: the work goes faster, and the eye rises when it is. */
   private hurry = false
@@ -485,12 +492,17 @@ export class BonsaiGame {
    */
   private async begin () {
     performance.mark('bonsai:built')
-    await Promise.all([this.roomCompiled, this.compile([this.scene]), this.post.compile(this.renderer)])
+    // Not waited on for long: where linking is slow, the first frame links what is left itself.
+    await Promise.race([
+      Promise.all([this.roomCompiled, this.compile([this.scene]), this.post.compile(this.renderer)]),
+      new Promise(resolve => setTimeout(resolve, 2000))
+    ])
     if (this.disposed) { return }
     performance.mark('bonsai:compiled')
     this.started = true
-    await new Promise<void>((resolve) => {
+    await new Promise<void>((resolve, reject) => {
       this.firstFrame = resolve
+      this.firstFrameFailed = reject
       this.last = performance.now()
       if (this.active) { this.raf = requestAnimationFrame(this.frame) } else { resolve() }
     })
@@ -500,8 +512,9 @@ export class BonsaiGame {
       { name: 'precip', n: 0, steps: this.precipJob(), waiting: false },
       { name: 'land', n: 0, steps: this.landJob(), waiting: false },
       { name: 'house', n: 0, steps: this.placesJob(this.house.steps()), waiting: false },
-      // The wing after the first pass and the land: the shadows' stand-ins are taken from what stands before it (light.ts).
-      { name: 'wing', n: 0, steps: this.placesJob(this.house.wingStepper(), () => this.house.built && !!this.land), waiting: false },
+      // The wing once the first pass and the land cast (light()): what casts, and the shadows' stand-ins (light.ts), are
+      // taken from what stands before the wing does, as when the wing was built later; taken with it, its rooms are darker.
+      { name: 'wing', n: 0, steps: this.placesJob(this.house.wingStepper(), () => this.castDone.house && this.castDone.land), waiting: false },
       { name: 'rest', n: 0, steps: this.restJob(), waiting: false }
     )
     // Not before the next frame is painted: the page's own controls appear with it.
@@ -544,6 +557,7 @@ export class BonsaiGame {
     this.scene.add(this.lampStandIn, this.lampStandIn.target)
     // Shader errors are looked for while developing; in a built page looking would wait on every program's link.
     renderer.debug.checkShaderErrors = !!import.meta.env.DEV
+    this.parallel = renderer.extensions.has('KHR_parallel_shader_compile')
     this.pmrem = new PMREMGenerator(renderer)
     // Until the room itself has been photographed, light it with a neutral one.
     this.env = this.pmrem.fromScene(new RoomEnvironment(), 0.04)
@@ -652,11 +666,19 @@ export class BonsaiGame {
         void r.value.catch(() => {}).then(() => { job.waiting = false; this.schedule() })
       }
     }
-    if (this.work.some(j => !j.waiting)) { this.schedule() }
+    // A step that ran over (a slow machine) is followed by a frame before the next.
+    if (this.work.some(j => !j.waiting)) { this.schedule(performance.now() - t0 > 2 * (this.hurry ? HURRY_BUDGET : STEP_BUDGET)) }
   }
 
-  private schedule () {
-    if (!this.pumpTimer && !this.disposed) { this.pumpTimer = window.setTimeout(this.pump, 0) }
+  private schedule (afterFrame = false) {
+    if (this.pumpTimer || this.disposed) { return }
+    if (!afterFrame) { this.pumpTimer = window.setTimeout(this.pump, 0); return }
+    // After the next frame is drawn, or a tenth of a second where none is (a hidden page).
+    let gone = false
+    const go = () => { if (gone || this.disposed) { return } gone = true; window.clearTimeout(t); this.pumpTimer = window.setTimeout(this.pump, 0) }
+    const t = window.setTimeout(go, 100)
+    this.pumpTimer = t
+    requestAnimationFrame(go)
   }
 
   /**
@@ -667,10 +689,23 @@ export class BonsaiGame {
    */
   private compile (parts: Object3D[]): Promise<unknown> {
     const r = this.renderer
+    // A mesh with no vertices (the stand-ins "What is this?" answers with, road.ts) can share a drawn mesh's material.
+    // Compiled for it, the material would be left on the program for a mesh without normals (flat shading), and three
+    // keeps that program when the drawn mesh comes to be drawn: its faces then light the room's photograph with NaN.
+    const blank: Array<[Mesh, Mesh['material']]> = []
+    for (const p of parts) {
+      p.traverse((o) => { const m = o as Mesh; if (m.isMesh && m.material && !m.geometry?.getAttribute('position')) { blank.push([m, m.material]) } })
+    }
+    for (const [m] of blank) { (m as { material: unknown }).material = null }
     const was = r.getRenderTarget()
     r.setRenderTarget(this.post.targets()[0] ?? null)
-    const all = parts.map(o => r.compileAsync(o, this.camera, this.scene).catch(() => {}))
+    // Without KHR_parallel_shader_compile, asking whether a program is linked waits for it: the programs are only
+    // started here, and each links where it is first drawn, as it would have anyway.
+    const all = this.parallel
+      ? parts.map(o => r.compileAsync(o, this.camera, this.scene).catch(() => {}))
+      : parts.map((o) => { r.compile(o, this.camera, this.scene); return Promise.resolve() })
     r.setRenderTarget(was)
+    for (const [m, mat] of blank) { m.material = mat }
     return Promise.all(all)
   }
 
@@ -787,7 +822,21 @@ export class BonsaiGame {
   /** Build the second pass (the wing, the court, the yard) now, if it is not built, and compile what it made. */
   private buildWing () {
     if (this.disposed || this.house.wingBuilt) { return }
+    // What casts outside is settled on the first pass before the wing stands (as when the wing came later): the wing's
+    // own things do not cast into the sun's map, or its rooms are darker than they are.
+    this.house.build()
+    if (this.castHouse()) { this.castersStale = true }
     void this.compile(this.house.buildWing())
+  }
+
+  /** The gardens and the house outside made to cast, once the first pass is built; whether it was done now. */
+  private castHouse () {
+    if (this.castDone.house || !this.house.built || !this.house.garden) { return false }
+    this.castDone.house = true
+    castIn(this.room.zones.south)
+    // Out in the gardens only what stands knee-high or more casts (stones, lanterns, shrubs, fences): the contact shade does the rest.
+    castIn(this.house.garden.group.parent ?? this.house.garden.group, 1.2)
+    return true
   }
 
   // ------------------------------------------------------------ the collection
@@ -2432,6 +2481,12 @@ export class BonsaiGame {
     if (fog) { fog.far = 0 }
     this.scene.environmentIntensity = 0.25
     let env: WebGLRenderTarget | null = null
+    // In the room's own shadows: the sun's map fitted round the table, as when the eye is there, not round the eye
+    // wherever it is (the wing, the garden); there the room would be photographed in full sun, and every room lit by
+    // the photograph too bright. The map is drawn for the eye again at the next frame.
+    this.room.setShadowFocus(null)
+    this.renderer.shadowMap.needsUpdate = true
+    this.shadowsAgain = true
     // The tool roll is on the table, whether or not the room is drawn from where the eye is.
     const roll = this.kit.roll.visible
     this.kit.roll.visible = true
@@ -4224,9 +4279,13 @@ export class BonsaiGame {
     this.frameT0 = performance.now()
     this.gpuBegin()
     this.perf.begin(now)
-    this.tick(dt, raw)
+    if (this.firstFrameFailed) {
+      try { this.tick(dt, raw) } catch (e) { cancelAnimationFrame(this.raf); this.firstFrameFailed(e); this.firstFrame = this.firstFrameFailed = null; return }
+    } else {
+      this.tick(dt, raw)
+    }
     this.perf.end()
-    if (this.firstFrame) { performance.mark('bonsai:first-frame'); this.firstFrame(); this.firstFrame = null }
+    if (this.firstFrame) { performance.mark('bonsai:first-frame'); this.firstFrame(); this.firstFrame = this.firstFrameFailed = null }
     this.gpuEnd()
     this.adapt(raw * 1000)
     // When the last surface painted in a worker arrives, the room's photograph (taken of flat stand-ins) is taken again.
@@ -4342,13 +4401,7 @@ export class BonsaiGame {
     // The gardens and the house outside cast, once they are built.
     let built = false
     // (Once the whole first pass is in: the stand-ins below are taken from what stands when both are.)
-    if (!this.castDone.house && this.house.built && this.house.garden) {
-      this.castDone.house = true
-      castIn(this.room.zones.south)
-      // Out in the gardens only what stands knee-high or more casts (stones, lanterns, shrubs, fences): the contact shade does the rest.
-      castIn(this.house.garden.group.parent ?? this.house.garden.group, 1.2)
-      built = true
-    }
+    if (this.castHouse()) { built = true }
     if (!this.castDone.land && this.land) {
       this.castDone.land = true
       for (const c of this.land.group.children) {
@@ -4365,7 +4418,9 @@ export class BonsaiGame {
       }
       built = true
     }
-    if (built && this.castDone.house && this.castDone.land) {
+    if (!this.standInsTaken && this.castDone.house && this.castDone.land) {
+      this.standInsTaken = true
+      built = true
       // The heavy still things (the garden wall's tiled cap, the big stones, the eaves' gutters) cast through coarse copies
       // (light.ts, standIn); not the bonsai room, whose trees change under the hand.
       this.room.zones.zashiki.userData.ownShadow = true
@@ -4373,6 +4428,8 @@ export class BonsaiGame {
       this.room.zones.zashiki.userData.ownShadow = false
     }
     if (this.castersStale) { this.castersStale = false; built = true }
+    // What casts has changed: the room is photographed again in its new shadows.
+    if (built && !film) { this.envTimer = Math.min(this.envTimer > 0 ? this.envTimer : 0.05, 0.05) }
     this.casters.set(this.scene, film || !mode ? 'all' : inside ? 'in' : aloft ? 'aerial' : 'out', built, cam, this.room.sun.target.position.clone().sub(this.room.sun.position).normalize(), this.shadowCover)
     // The collection's trees are all outdoors but one: from inside the house they cast nothing that is seen.
     this.collection.cast = !!film || !mode || !inside
@@ -4469,7 +4526,8 @@ export class BonsaiGame {
     // From the air a shadow moves less than a texel a frame: every third frame is enough.
     const faint = this.room.sun.intensity < 0.12
     const every = aloft ? Math.max(3, this.shadowEvery) : this.shadowEvery
-    this.renderer.shadowMap.needsUpdate = film ? draw : !faint && this.frameNo % every === 0
+    this.renderer.shadowMap.needsUpdate = (film ? draw : !faint && this.frameNo % every === 0) || this.shadowsAgain
+    this.shadowsAgain = false
     if (film) {
       if (draw) { this.filmDraw(film) }
     } else {

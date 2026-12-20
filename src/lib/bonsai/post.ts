@@ -8,8 +8,11 @@
 // little dither so the sky does not band; and in a film, the lens as well
 // (depth of field, vignette, highlight roll-off and grain).
 //
-// The shade is the first thing given up when the machine cannot keep up
-// (`ao = false`); the picture is still whole without it.
+// What the machine cannot afford is given up by level (quality.ts): the
+// multisampling, then the broad scale of the shade, then the shade itself
+// (`aoScales`); the picture is still whole without them. Where the canvas
+// is drawn at fewer pixels than the screen has, the last pass sharpens a
+// little, so the browser's stretch to the screen does not leave it soft.
 
 import {
   Mesh, OrthographicCamera, PlaneGeometry, Scene, ShaderMaterial, Vector2, Matrix4, WebGLRenderTarget, DepthTexture,
@@ -49,6 +52,7 @@ uniform sampler2D tDepth;
 uniform mat4 uProjInv;
 uniform vec2 uTexel;
 uniform float uPxPerUnit;
+uniform float uFarScale;
 varying vec2 vUv;
 
 vec3 viewAt (vec2 uv) {
@@ -78,6 +82,8 @@ void main () {
   const int N_S = 6;
   for (int i = 0; i < 2 * N_S; i++) {
     bool small = i < N_S;
+    // At a low level the broad scale is not sampled: the corners keep the tight band.
+    if (!small && uFarScale < 0.5) { break; }
     float f = (float(small ? i : i - N_S) + 0.5) / float(N_S);
     float a = spin + float(i) * 2.39996323;
     float R = small ? Rs : Rl;
@@ -126,6 +132,7 @@ uniform float uA;
 uniform float uMax;
 uniform float uStep;
 uniform float uGrain, uVignette, uRoll, uSeed;
+uniform float uSharp;
 varying vec2 vUv;
 
 float zAt (vec2 uv) { return -perspectiveDepthToViewZ(texture2D(tDepth, uv).x, uNear, uFar); }
@@ -147,6 +154,18 @@ float aoAt (vec2 uv, float z) {
 
 void main () {
   vec3 col = texture2D(tColor, vUv).rgb;
+  if (uSharp > 0.0) {
+    // Drawn at fewer pixels than the screen's, and stretched to it by the browser: a light unsharp mask of the four
+    // neighbours, held back where the contrast is already high (as contrast-adaptive sharpening does), so a fine
+    // line (a lattice bar, a needle, print on paper) keeps its edge and nothing rings.
+    vec2 px = 1.0 / uRes;
+    vec3 n = texture2D(tColor, vUv + vec2(0.0, px.y)).rgb; vec3 s = texture2D(tColor, vUv - vec2(0.0, px.y)).rgb;
+    vec3 e = texture2D(tColor, vUv + vec2(px.x, 0.0)).rgb; vec3 w = texture2D(tColor, vUv - vec2(px.x, 0.0)).rgb;
+    vec3 lo = min(col, min(min(n, s), min(e, w))); vec3 hi = max(col, max(max(n, s), max(e, w)));
+    vec3 amp = sqrt(clamp(min(lo, 1.0 - min(hi, 1.0)) / max(hi, 1e-4), 0.0, 1.0));
+    vec3 k = -amp * uSharp * 0.2;
+    col = max((col + (n + s + e + w) * k) / (1.0 + 4.0 * k), 0.0);
+  }
   float cz = zAt(vUv);
   // The shade darkens what the sky and the room light; a little less where the surface is brightly lit.
   if (uAO > 0.0) {
@@ -201,8 +220,12 @@ function quadPass (frag: string, uniforms: U, toneMapped = false) {
 }
 
 export class Post {
-  /** Contact shade on or off; the first thing the adaptive quality gives up. */
-  ao = true
+  /** Contact shade: both scales (2), only the near one (1), or none (0); the adaptive quality steps it down. */
+  aoScales: 0 | 1 | 2 = 2
+  /** Multisampling allowed at all (the count still goes by pixel size, `setSize`). */
+  msaa = true
+  /** How much to sharpen: set where the canvas has fewer pixels than the screen. */
+  sharp = 0
   private rt: WebGLRenderTarget
   private aoA: WebGLRenderTarget
   private aoB: WebGLRenderTarget
@@ -222,7 +245,7 @@ export class Post {
     this.aoA = new WebGLRenderTarget(1, 1, half)
     this.aoB = new WebGLRenderTarget(1, 1, half)
     const depth = this.rt.depthTexture as DepthTexture
-    this.aoMat = quadPass(AO_FRAG, { tDepth: { value: depth }, uProjInv: { value: this.projInv }, uTexel: { value: new Vector2() }, uPxPerUnit: { value: 1 } })
+    this.aoMat = quadPass(AO_FRAG, { tDepth: { value: depth }, uProjInv: { value: this.projInv }, uTexel: { value: new Vector2() }, uPxPerUnit: { value: 1 }, uFarScale: { value: 1 } })
     this.blurMat = quadPass(BLUR_FRAG, { tAO: { value: null }, uStep: { value: new Vector2() } })
     this.mat = quadPass(FRAG, {
       tColor: { value: this.rt.texture },
@@ -231,7 +254,7 @@ export class Post {
       uRes: { value: new Vector2() }, uAORes: { value: new Vector2() }, uAO: { value: 0 },
       uNear: { value: 0.05 }, uFar: { value: 3000 },
       uFocus: { value: 5 }, uA: { value: 0 }, uMax: { value: 1 }, uStep: { value: 1 },
-      uGrain: { value: 0 }, uVignette: { value: 0 }, uRoll: { value: 0 }, uSeed: { value: 0 }
+      uGrain: { value: 0 }, uVignette: { value: 0 }, uRoll: { value: 0 }, uSeed: { value: 0 }, uSharp: { value: 0 }
     }, true)
     this.quad.frustumCulled = false
     this.scene.add(this.quad)
@@ -244,12 +267,13 @@ export class Post {
    * pixel to a CSS pixel, two a little above, none at a retina ratio of 2,
    * where an edge's stair is a quarter the size and four half-float samples
    * of a 2880×1800 canvas would hold over 300 MB (none: about 60 MB). Films
-   * draw at their own size with one CSS pixel each, so keep four.
+   * draw at their own size with one CSS pixel each, so keep four. Under a
+   * ratio of one (a weak machine), and wherever `msaa` is off, none.
    */
   setSize (w: number, h: number, cssW: number, cssH: number) {
     w = Math.max(1, Math.round(w)); h = Math.max(1, Math.round(h))
     const ratio = Math.sqrt((w * h) / Math.max(1, cssW * cssH))
-    const samples = ratio > 1.6 ? 0 : ratio > 1.2 || w * h > 2.4e6 ? 2 : 4
+    const samples = !this.msaa ? 0 : ratio > 1.6 ? 0 : ratio > 1.2 || w * h > 2.4e6 ? 2 : 4
     if (samples !== this.rt.samples) { this.rt.dispose(); this.rt.samples = samples }
     this.rt.setSize(w, h)
     this.size.set(w, h)
@@ -279,10 +303,12 @@ export class Post {
     renderer.setRenderTarget(this.rt)
     renderer.render(scene, camera)
     const u = this.mat.uniforms as unknown as Record<'uAO' | 'uNear' | 'uFar' | 'uA' | 'uMax' | 'uStep' | 'uFocus' | 'uGrain' | 'uVignette' | 'uRoll' | 'uSeed', { value: number }>
-    const ao = this.ao
+    const ao = this.aoScales > 0
     u.uAO.value = ao ? 0.85 : 0
+    ;(this.mat.uniforms.uSharp as IUniform<number>).value = fl ? 0 : this.sharp
     if (ao) {
       const au = this.aoMat.uniforms
+      ;(au.uFarScale as IUniform<number>).value = this.aoScales > 1 ? 1 : 0
       this.projInv.copy(camera.projectionMatrixInverse)
       ;(au.uTexel as IUniform<Vector2>).value.set(1 / this.aoSize.x, 1 / this.aoSize.y)
       // Pixels of the shade's target a unit covers at a distance of one unit.

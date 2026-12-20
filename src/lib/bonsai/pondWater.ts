@@ -51,6 +51,8 @@ import {
   WebGLRenderTarget, HalfFloatType, MeshLambertMaterial, DoubleSide, InstancedMesh, InstancedBufferAttribute, PerspectiveCamera, Matrix4, Vector2, Vector3, Vector4, Plane, Color, Light,
   type BufferGeometry, type Camera, type Object3D, type Scene, type WebGLRenderer, type IUniform, type BoxGeometry, type MeshStandardMaterial
 } from 'three'
+// The mirror's size as a share of the picture's and how often it is drawn: the adaptive quality's (quality.ts).
+import { MIRROR } from './quality'
 import { makeRng, type Rng } from './rng'
 import { GLSL_NOISE, type Shader } from './outdoor'
 import { zoneAt } from './plan'
@@ -67,10 +69,6 @@ const STEP = 1 / 60
 /** How fast a ring dies away by itself (per second), and faster near the stony bank. */
 const LOSS = 0.38
 const EDGE_LOSS = 2.2
-/** The mirror's resolution, as a share of the picture's. */
-const MIRROR_SCALE = 0.5
-/** The mirror is drawn every this many frames. */
-const MIRROR_EVERY = 2
 /** In the mirror, one leaf cluster in this many stands for them all. */
 const LEAF_STRIDE = 6
 
@@ -585,7 +583,7 @@ export function buildPondWater (shape: WaterShape, geo: BufferGeometry, keep: <T
     // The size: a share of whatever the picture is being drawn into.
     const into = renderer.getRenderTarget()
     if (into) { size.set(into.width, into.height) } else { renderer.getDrawingBufferSize(size) }
-    const w = Math.max(64, Math.round(size.x * MIRROR_SCALE)); const h = Math.max(64, Math.round(size.y * MIRROR_SCALE))
+    const w = Math.max(64, Math.round(size.x * MIRROR.scale)); const h = Math.max(64, Math.round(size.y * MIRROR.scale))
     if (mirror.width !== w || mirror.height !== h) { mirror.setSize(w, h) }
 
     // Everything as it was, after: target, clear colour, background, shadows.
@@ -623,10 +621,10 @@ export function buildPondWater (shape: WaterShape, geo: BufferGeometry, keep: <T
     const p = camera.position
     // Not from inside a room (the pond seen through doors is lit by the place's environment alone), not for a cube camera.
     const inside = p.y < 4.6 && ['zashiki', 'chanoma', 'genkan', 'daidokoro'].includes(zoneAt(p.x, p.z, 'west'))
-    if (!reflections || inside || camera.parent?.type === 'CubeCamera' || !(camera as PerspectiveCamera).isPerspectiveCamera) { reflOn.value = 0; return }
+    if (!reflections || MIRROR.scale <= 0 || inside || camera.parent?.type === 'CubeCamera' || !(camera as PerspectiveCamera).isPerspectiveCamera) { reflOn.value = 0; return }
     if (drawnAt === frame) { return }
     // Every second frame; the matrix it was taken with goes with it, so the picture in the water stays put between.
-    if (valid && frame - drawnAt < MIRROR_EVERY) { return }
+    if (valid && frame - drawnAt < MIRROR.every) { return }
     drawnAt = frame
     valid = reflectNow(renderer, scene, camera)
     reflOn.value = valid ? 1 : 0

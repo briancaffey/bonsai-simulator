@@ -42,6 +42,14 @@ import { flakeAtlas, releaseFlakeAtlas, FLAKE_GLSL, FLAKE_CELLS } from './flakes
 import { LENS } from './post'
 import type { Floor } from './plan'
 
+/**
+ * Set by the game (quality.ts): the share of flakes and drops drawn (the
+ * rest are dropped before they reach a pixel), and the canvas's size in
+ * pixels, which a flake's size on screen is worked out against (0: from the
+ * window, at the device's ratio).
+ */
+export const PRECIP = { share: 1, w: 0, h: 0 }
+
 /** The air outside as the falling has it this frame: which way it moves (world x, z) and how fast (units a second). */
 export const AIR = { dir: new Vector2(0.86, 0.5), speed: 0.3 }
 
@@ -274,6 +282,7 @@ function layerUniforms () {
     uDrift: { value: Array.from({ length: NL }, () => new Vector2()) },
     uAir: { value: new Vector2() },
     uAmount: { value: 0 },
+    uShare: { value: 1 },
     uWindDir: { value: new Vector2(0.86, 0.5) },
     uWindSpeed: { value: 0 },
     uGust: { value: 0 },
@@ -299,7 +308,7 @@ const PLACE_GLSL = /* glsl */`
 uniform float uTime;
 uniform vec3 uBox[${NL}]; uniform vec3 uCentre[${NL}]; uniform vec4 uFade[${NL}]; uniform vec2 uLayer[${NL}];
 uniform float uFall[${NL * NC}]; uniform vec2 uDrift[${NL}]; uniform vec2 uAir;
-uniform float uAmount; uniform vec2 uWindDir; uniform float uWindSpeed; uniform float uGust;
+uniform float uAmount; uniform float uShare; uniform vec2 uWindDir; uniform float uWindSpeed; uniform float uGust;
 uniform float uScale; uniform vec2 uPx; uniform float uCocA; uniform float uFocus; uniform float uCocMax; uniform float uShutter;
 uniform float uSpeed[${NC}];
 attribute vec4 aSeed; attribute vec4 aFlake;
@@ -336,6 +345,8 @@ const PLACE_MAIN = /* glsl */`
   // How dense the fall is here: patches carried with the air, so the snow comes in sheets.
   float dens = 0.35 + 1.3 * pxN((p.xz - uAir) * 0.09 + vec2(ph * 0.0, uTime * 0.015));
   float show = smoothstep(aSeed.w, aSeed.w + 0.06, uAmount * dens) * (1.0 - sheltered(p));
+  // At a lower quality only a share of them, chosen by a hash of their own so the same ones stay.
+  if (uShare < 1.0 && fract(aSeed.x * 91.7 + aSeed.y * 37.3) >= uShare) { show = 0.0; }
   vec4 fade = uFade[L];
   vec3 e = abs(p - uCentre[L]) / box;
   show *= 1.0 - smoothstep(0.43, 0.5, max(max(e.x, e.z), e.y));
@@ -769,8 +780,8 @@ varying vec2 vUv; varying float vKind; varying vec2 vQ;`)
       wind.set(Math.cos(a), Math.sin(a))
       const ws = 0.3 + now.wind * 4.5
       AIR.dir.copy(wind); AIR.speed = ws
-      const px = now.px ?? (typeof window !== 'undefined' ? window.innerHeight * Math.min(window.devicePixelRatio || 1, 2) : 800)
-      const pw = filming ? px * (camera as unknown as { aspect: number }).aspect : (typeof window !== 'undefined' ? window.innerWidth * Math.min(window.devicePixelRatio || 1, 2) : 1280)
+      const px = now.px ?? (PRECIP.h || (typeof window !== 'undefined' ? window.innerHeight * Math.min(window.devicePixelRatio || 1, 2) : 800))
+      const pw = filming ? px * (camera as unknown as { aspect: number }).aspect : (PRECIP.w || (typeof window !== 'undefined' ? window.innerWidth * Math.min(window.devicePixelRatio || 1, 2) : 1280))
       // A point's size in pixels per unit at unit distance.
       const h = (camera as unknown as { projectionMatrix: { elements: number[] } }).projectionMatrix.elements[5] as number
       // The shutter, as a photographer of snow sets it: short enough that a flake is a flake, and the nearest smear a little.
@@ -780,6 +791,7 @@ varying vec2 vUv; varying float vKind; varying vec2 vQ;`)
         f.u.uPx.value.set(pw, px)
         f.u.uShutter.value = f === rain ? 1 / 60 : shutter
         f.u.uGust.value = 0.08 + now.wind * 0.9
+        f.u.uShare.value = filming ? 1 : PRECIP.share
       }
       // Light snow is a few flakes, slower; heavy snow the whole field.
       snow.step(now.time, Math.pow(now.snow, 0.8), wind, ws, eye, fwd, up, 0.85 + 0.15 * now.snow)

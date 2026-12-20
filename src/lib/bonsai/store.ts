@@ -14,10 +14,13 @@
 // been picked up and made working trees, `taken`; a garden saved before has
 // taken none. Version 6 remembers where the car and the truck were left and
 // which was driven last (drive.ts), `cars`; before it, both are in the yard.
+// Version 7 keeps how many pixels the picture is drawn at (quality.ts) in
+// the settings, `pixels`; a garden saved before draws at the default.
 
 import type { SpecimenData } from './specimen'
 import type { Schedule } from './care'
 import type { WeatherChoice } from './sky'
+import type { PixelChoice } from './quality'
 
 export type TableWood = 'walnut' | 'keyaki' | 'cedar' | 'ebony'
 export type ToolId = 'shears' | 'cutter' | 'saw' | 'tweezers' | 'wire' | 'knife'
@@ -36,12 +39,14 @@ export interface Settings {
   keys: boolean
   /** How readily a cut jumps to the base of a branch: 0 never, 1 when very close, 2 from further off. */
   snap: 0 | 1 | 2
+  /** How many pixels the picture is drawn at: about 1.3 million, about 2.35 million, or every one the screen has. */
+  pixels: PixelChoice
 }
 
-export const defaultSettings = (): Settings => ({ waterAnim: true, waterSound: true, showCan: true, guide: false, tableWood: 'walnut', tool: 'shears', keys: true, snap: 1 })
+export const defaultSettings = (): Settings => ({ waterAnim: true, waterSound: true, showCan: true, guide: false, tableWood: 'walnut', tool: 'shears', keys: true, snap: 1, pixels: 'balanced' })
 
 export interface SaveData {
-  v: 6
+  v: 7
   /** When this copy was written, in milliseconds. */
   at: number
   day: number
@@ -122,21 +127,28 @@ const valid = (d: SaveData | null | undefined): d is SaveData => !!d && Array.is
 
 /** Bring a garden saved by an earlier version up to this one. */
 function upgrade (d: SaveData): SaveData {
+  const u = toV6(d)
+  const px = u.settings?.pixels
+  return { ...u, v: 7, settings: { ...defaultSettings(), ...u.settings, pixels: px === 'light' || px === 'native' ? px : 'balanced' } }
+}
+
+/** Everything up to version 6: the trees on spots, the hour and weather, the taken trees. */
+function toV6 (d: SaveData): SaveData {
   if ((d.v as number) === 4) { return fromV4(d) }
   if ((d.v as number) === 3) { return fromV4(fromV3(d)) }
-  if ((d.v as number) === 5) { return { ...d, v: 6, taken: Array.isArray(d.taken) ? d.taken : [] } }
+  if ((d.v as number) === 5) { return { ...d, v: 7, taken: Array.isArray(d.taken) ? d.taken : [] } }
   if ((d.v as number) >= 6) { return { ...d, taken: Array.isArray(d.taken) ? d.taken : [] } }
   const trees = d.trees.map((t) => {
     const old = t as SpecimenData & { where?: string, slot?: number }
     const { where, slot, ...rest } = old
     return { ...rest, spot: old.spot ?? `${where === 'table' ? 'table' : 'shelf'}:${slot ?? 0}` }
   })
-  return fromV4(fromV3({ ...d, v: 3 as unknown as 6, trees }))
+  return fromV4(fromV3({ ...d, v: 3 as unknown as 7, trees }))
 }
 
 /** Version 4 knew nothing of the garden's own trees: none has been taken. */
 function fromV4 (d: SaveData): SaveData {
-  return { ...d, v: 6, taken: [] }
+  return { ...d, v: 7, taken: [] }
 }
 
 /** Version 3 kept a brightness from night (0) to full day (1); it becomes an hour of the morning, and the weather comes by itself. */
@@ -144,7 +156,7 @@ function fromV3 (d: SaveData): SaveData {
   const old = d as SaveData & { sun?: number }
   const { sun, ...rest } = old
   const v = typeof sun === 'number' ? Math.min(1, Math.max(0, sun)) : 0.75
-  return { ...rest, v: 6, hour: 5.5 + v * 6.5, weather: 'auto', taken: [] }
+  return { ...rest, v: 7, hour: 5.5 + v * 6.5, weather: 'auto', taken: [] }
 }
 
 export async function loadGame (): Promise<SaveData | null> {

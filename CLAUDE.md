@@ -1,8 +1,13 @@
 # Working in this repository
 
 A standalone bonsai simulator: Vite, Vue 3, TypeScript, Three.js 0.187.
-Private for now; intended to be served later under a sub-path of
-briancaffey.github.io.
+It is to be published as its own site, separate from Brian's blog (the blog
+article will link to it or show it in a frame; it no longer carries a copy).
+`.github/workflows/pages.yml` builds and deploys `dist/` to GitHub Pages on a
+push to `main`; it does nothing until Pages is enabled, which is Brian's
+decision: the repository is private and the plan does not allow Pages on a
+private repository (`docs/CUTOVER.md`). The build has a relative base and
+works at a domain's root or under any sub-path.
 
 ## Commands
 
@@ -15,6 +20,11 @@ briancaffey.github.io.
   `scripts/chrome.mjs`; what is true of the desktop is in `docs/A2.md`.
 - `npm run check` runs lint, build and tests in turn. All must pass.
 - `npm run measure` (after `npm run build`, on the desktop) measures frame time, draw calls and triangles at fixed viewpoints: `docs/MEASURE.md`.
+  `npm run measure:load` measures the page standing up (first frame, long
+  tasks, settle, texture memory), with the processor slowed as a laptop's;
+  `npm run look-diff -- <dirA> <dirB>` says whether pictures changed. Every
+  performance change is checked against these before and after, and the
+  budgets in `BUDGET` (`src/lib/bonsai/perf.ts`) are not loosened to pass.
 - Tests run one at a time on purpose: several WebGL pages at once starve
   each other and time out.
 

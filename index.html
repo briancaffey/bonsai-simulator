@@ -4,11 +4,24 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="#14110d">
-    <meta name="description" content="A quiet Japanese room with nine bonsai in it. Prune, wire, water, walk the garden. Everything is generated from code.">
+    <meta name="description" content="A bonsai simulator in a Japanese house and garden. Prune, wire and water the trees, walk the rooms and the garden through the year. Everything you see and hear is generated from code.">
     <title>Bonsai simulator</title>
+    <!-- Link previews. No og:image: a card picture would be an image file in the repository, which rule 4 of PHILOSOPHY.md keeps out; Brian's decision (docs/CUTOVER.md). No og:url until the address is chosen. -->
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="Bonsai simulator">
+    <meta property="og:title" content="Bonsai simulator">
+    <meta property="og:description" content="A bonsai simulator in a Japanese house and garden, generated entirely from code with Three.js.">
+    <meta name="twitter:card" content="summary">
+    <meta name="twitter:title" content="Bonsai simulator">
+    <meta name="twitter:description" content="A bonsai simulator in a Japanese house and garden, generated entirely from code with Three.js.">
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%23c8402a'/%3E%3Ctext x='32' y='47' font-size='40' text-anchor='middle' fill='%23f3ead8' font-family='serif'%3E盆%3C/text%3E%3C/svg%3E">
   </head>
   <body>
+    <noscript>
+      <p lang="en">The bonsai simulator needs JavaScript and WebGL.</p>
+      <p lang="ja">この盆栽シミュレーターには JavaScript と WebGL が必要です。</p>
+      <p lang="zh">此盆景模拟器需要 JavaScript 和 WebGL。</p>
+    </noscript>
     <div id="app"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

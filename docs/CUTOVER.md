@@ -1,6 +1,8 @@
 # Cutover: the blog article shows this site
 
-Not done yet. This is how it will be done when Brian says so.
+Not done yet. This is how it will be done when Brian says so. The site is
+to be published as its own site, separate from the blog; the article will
+link to it or show it in a frame, and carry no copy of the simulator.
 
 ## Now
 
@@ -11,7 +13,14 @@ Not done yet. This is how it will be done when Brian says so.
   That copy is version 1 and has not moved since.
 - This repository is private and is not published anywhere. It builds to
   static files with a relative base (`vite.config.ts`, `base: './'`), so
-  the same build works at a domain's root or under any path.
+  the same build works at a domain's root or under any path;
+  `npm run check:subpath` serves it under `/bonsai-simulator/` and loads the
+  simulator, `?shelf` and `?vary` there to prove it (every request stays
+  under the sub-path and on the one host, the fonts load, nothing throws).
+- The deploy workflow is written (`.github/workflows/pages.yml`, step 1
+  below) and does nothing until Pages is enabled. `index.html` has a
+  title, description, Open Graph and Twitter card text, a theme colour,
+  `lang` and a `<noscript>` line in the three languages.
 
 ## After
 
@@ -23,9 +32,10 @@ Not done yet. This is how it will be done when Brian says so.
 
 1. **Where it is served.** Simplest: GitHub Pages for this repository,
    which gives `https://briancaffey.github.io/bonsai-simulator/` (a project
-   site sits under the user site's domain automatically). Pages on a
-   private repository needs a paid plan, so either the repository becomes
-   public or a paid plan is used. Making it public publishes the whole
+   site sits under the user site's domain automatically). The account's
+   current plan does not allow Pages on a private repository, so either the
+   repository becomes public or a paid plan is used; nothing is published
+   until Brian chooses. Making it public publishes the whole
    history: read it through for anything private before doing so (the
    rule here has always been no addresses, hostnames or tokens, and the
    scans have been clean, but look once more).
@@ -33,16 +43,24 @@ Not done yet. This is how it will be done when Brian says so.
    screenshot or short clip) or simply moves to the new one.
 3. **Films**: whether any are published with it, and where the files live
    (they are not in the repository).
+4. **A card picture** for link previews (`og:image`, a `summary_large_image`
+   card). It would be an image file in the repository or a generated one
+   at build time; image assets are against rule 4 of `PHILOSOPHY.md`, so
+   `index.html` has text-only cards until Brian decides. `og:url` waits for
+   the address.
 
 ## Steps
 
 In this repository:
 
-1. Add `.github/workflows/pages.yml`: on push to `main`, `npm ci`,
-   `npm run lint`, `npm run build`, upload `dist/` with
-   `actions/upload-pages-artifact`, deploy with `actions/deploy-pages`.
-   (The scene tests need a graphics card and already skip on CI.)
-2. In the repository's settings, set Pages to deploy from Actions.
+1. Done: `.github/workflows/pages.yml`, on push to `main` and by hand:
+   Node from `.nvmrc`, `npm ci`, `npm run lint`, `npm run build`, upload
+   `dist/` with `actions/upload-pages-artifact`, deploy with
+   `actions/deploy-pages`. (The scene tests need a graphics card and skip
+   on CI; run them, `npm run check:subpath` and the measures on the desktop
+   before pushing.)
+2. Brian: in the repository's settings, set Pages to deploy from GitHub
+   Actions (after decision 1), then push to `main` or run the workflow.
 3. Check the published page: it loads, the save survives a reload, sound
    starts on the first click, the three languages switch, a phone can use
    it, and nothing is requested from another host.

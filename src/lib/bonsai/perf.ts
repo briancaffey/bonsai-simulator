@@ -26,13 +26,45 @@ import {
 } from 'three'
 
 /**
- * What a frame may cost (docs/PLAN.md, the measure): draw calls and
- * triangles anywhere, and a frame time that holds 60 frames a second (with
- * room for a 60 Hz display's own jitter; a missed frame shows as 33 ms),
- * which means something only on the laptop.
+ * What the simulator may cost (docs/MEASURE.md, the budget). Each limit is
+ * read by a measure: `scripts/measure.mjs` for a frame, `scripts/measure-load.mjs`
+ * for the page standing up. The reasoning is beside each; do not loosen one
+ * to make a build pass.
  */
-export const BUDGET = { calls: 350, triangles: 1_500_000, frameMs: 18 }
-export type Budget = typeof BUDGET
+export const BUDGET = {
+  /** Draw calls and triangles in the worst frame anywhere: counts are the same on every machine. */
+  calls: 350,
+  triangles: 1_500_000,
+  /** A frame that holds 60 a second (room for a 60 Hz display's jitter; a missed frame shows as 33 ms): means something only on the laptop, with `?fps`. */
+  frameMs: 18,
+  /**
+   * Texture memory, estimated (`textureBytes`), at every viewpoint: an
+   * integrated GPU shares the machine's memory and a browser tab gets a
+   * fraction of it; a phone gets less. 128 MB leaves the canvas, its
+   * multisampled copy and the driver's own room beside it on a 4 to 8 GB laptop.
+   */
+  textureMB: 128,
+  /**
+   * The card's time for a frame at device scale 2 (a retina laptop's
+   * screen), on the desktop's RTX 4090. A ROUGH PROXY: a laptop's integrated
+   * GPU is taken as about 25 times slower than the 4090, so the 16.7 ms of a
+   * 60 Hz frame there is about 0.65 ms here. The laptop with `?fps` is the real judge.
+   */
+  gpuMsRatio2: 0.65,
+  /**
+   * The page standing up, judged at the measure-load pass with the processor
+   * slowed four times (the laptop's stand-in): the opening view drawn within
+   * 5 s of navigation (a visitor waits that long for a picture, not ten);
+   * no task on the main thread over 400 ms once the picture is up (longer
+   * is a freeze the visitor feels as a stutter while looking); and
+   * everything built (`debug.settled()`) within 25 s.
+   */
+  firstFrameMs: 5000,
+  longTaskAfterFirstMs: 400,
+  settledMs: 25_000
+}
+/** What the counter (`?fps`) marks: a frame's own limits. */
+export type Budget = Pick<typeof BUDGET, 'calls' | 'triangles' | 'frameMs'>
 
 /** Frames kept: about six seconds at 2500 frames a second, uncapped. */
 const RING = 16384

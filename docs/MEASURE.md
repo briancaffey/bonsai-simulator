@@ -15,6 +15,13 @@ Three instruments, all run on the desktop after `npm run build`:
 On A2 every one of them is wrapped in `flock /tmp/bonsai-gpu.lock` when
 more than one session shares the card, so runs never overlap.
 
+The card is shared with more than these sessions (Brian's own work, such as
+video generation, fills it for minutes at a time). Before each viewpoint
+and each load run the measures wait, up to `--gpu-wait s` (600), for
+`nvidia-smi` to report the card under 15 % busy for five seconds, record what
+they saw (`card` in the JSON), and print a warning under the table where it
+never became quiet: those times are not to be trusted; counts still are.
+
 ## Running it
 
 ```sh

@@ -13,7 +13,8 @@
 // (3, the frame record after settling), --timeout s (300, for each visit to
 // settle), --strict (exit 1 over budget), --url <running app> (otherwise
 // dist/ is served here, built first if missing or with --build), --port n
-// (4292), --out dir (measure-out).
+// (4292), --out dir (measure-out), --gpu-wait s (600; how long to wait before
+// each run for the graphics card to be quiet, where nvidia-smi can say).
 //
 // Each run is a fresh Chrome (so nothing, not even compiled shaders, is
 // carried from the run before) and a fresh profile, 1440×900. The first
@@ -32,6 +33,7 @@ import { launchOptions, uncappedArgs, rendererOf, isSoftware } from './chrome.mj
 import { serveDist } from './lib/serve.mjs'
 import { readBudget } from './lib/budget.mjs'
 import { probe } from './lib/probe.mjs'
+import { waitForQuietGpu } from './lib/gpu.mjs'
 
 const PASSES = [
   { name: 'dpr1', ratio: 1, cpu: 1, what: 'pixel ratio 1' },
@@ -64,6 +66,7 @@ const timeout = Number(opt('timeout', 300)) * 1000
 const out = resolve(root, opt('out', 'measure-out'))
 const port = Number(opt('port', 4292))
 const compare = opt('compare', '')
+const gpuWait = Number(opt('gpu-wait', 600)) * 1000
 const budget = readBudget(root)
 if (!passes.length) { console.error(`no pass named ${only.join(', ')}; there are ${PASSES.map(p => p.name).join(', ')}`); process.exit(1) }
 
@@ -171,11 +174,14 @@ const jsTotal = [...js.values()].reduce((a, s) => ({ raw: a.raw + s.raw, gzip: a
 
 let renderer = ''
 let chrome = ''
+const loud = []
 const record = { label, commit, dirty, date: new Date().toISOString(), renderer, chrome, capped, runs, hold, viewport: [1440, 900], budget, judged: JUDGED, js: { chunks: js.size, ...jsTotal, files: Object.fromEntries(js) }, passes: [] }
 try {
   for (const pass of passes) {
     const visits = { cold: [], warm: [] }
     for (let i = 0; i < runs; i++) {
+      const card = await waitForQuietGpu({ max: gpuWait, say: m => process.stderr.write(`${pass.name} run ${i + 1}: ${m}\n`) })
+      if (card && !card.quiet) { loud.push(`${pass.name} run ${i + 1}`) }
       const browser = await chromium.launch(launchOptions(capped ? [] : uncappedArgs))
       chrome = browser.version()
       try {
@@ -212,6 +218,7 @@ try {
 }
 record.renderer = renderer
 record.chrome = chrome
+record.cardBusy = loud
 
 // ---------------------------------------------------------------- medians
 
@@ -279,6 +286,7 @@ console.log(`\n${label} (load): ${renderer}, 1440×900, ${capped ? 'capped at 60
 for (const p of record.passes) { console.log(`- ${p.name}: ${p.what}`) }
 console.log('')
 console.log(lines.join('\n'))
+if (loud.length) { console.log(`\nWARNING: the graphics card was busy with something else before ${loud.join(', ')}: those times are not to be trusted.`) }
 console.log(`\nJS built: ${record.js.chunks} chunks, ${kb(jsTotal.raw)} raw, ${kb(jsTotal.gzip)} gzipped.`)
 console.log(`! over budget: at ${JUDGED} cold, first frame over ${budget.firstFrameMs / 1000} s, settled over ${budget.settledMs / 1000} s, a long task after the first frame over ${budget.longTaskAfterFirstMs} ms; anywhere, textures over ${budget.textureMB} MB.`)
 console.log('\nThe worst long tasks of the median run (start and length, ms from navigation):')

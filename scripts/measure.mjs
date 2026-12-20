@@ -8,7 +8,8 @@
 //
 // Options: --hold s (6), --settle s (4), --ratio n (device scale, 1; 2 is a
 // retina laptop's screen), --strict (exit 1 if any viewpoint is over budget),
-// --capped (keep the 60 fps cap), --no-freeze (take the picture with the
+// --gpu-wait s (600; how long to wait before each viewpoint for the graphics
+// card to be quiet, where nvidia-smi can say), --capped (keep the 60 fps cap), --no-freeze (take the picture with the
 // scene moving), --no-seed (leave Math.random unseeded and the date real), --floor <diff.json> (the pictures' noise floor, for
 // --compare), --url <running app> (otherwise dist/ is served here, built
 // first if missing or with --build), --port n (4291; refused if anything
@@ -37,6 +38,7 @@ import { chromium } from '@playwright/test'
 import { launchOptions, uncappedArgs, rendererOf, isSoftware } from './chrome.mjs'
 import { serveDist } from './lib/serve.mjs'
 import { readBudget } from './lib/budget.mjs'
+import { waitForQuietGpu, gpuNow } from './lib/gpu.mjs'
 import { diffFolders, diffTable } from './look-diff.mjs'
 
 // ---------------------------------------------------------------- the viewpoints
@@ -97,6 +99,7 @@ const compare = opt('compare', '')
 const ratio = Number(opt('ratio', 1))
 const freeze = !flag('no-freeze')
 const seed = !flag('no-seed')
+const gpuWait = Number(opt('gpu-wait', 600)) * 1000
 const floorPath = opt('floor', '')
 
 const views = only.length ? VIEWPOINTS.filter(v => only.includes(v.name)) : VIEWPOINTS
@@ -211,6 +214,7 @@ const shots = join(out, label)
 mkdirSync(shots, { recursive: true })
 try {
   for (const vp of views) {
+    const card = await waitForQuietGpu({ max: gpuWait, say: m => process.stderr.write(`${vp.name}: ${m}\n`) })
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: ratio })
     if (seed) { await context.addInitScript(seedRandom) }
     const page = await context.newPage()
@@ -230,6 +234,7 @@ try {
     await page.waitForFunction(() => window.__bonsai.debug.settled(), null, { timeout: 60_000, polling: 200 })
     await page.evaluate(() => window.__bonsai.debug.perfReset())
     await page.waitForTimeout(hold * 1000)
+    const during = gpuNow()
     const snap = await page.evaluate(() => window.__bonsai.debug.perf())
     // The page's budget, with anything it lacks (an older build) from perf.ts as it is now.
     const budget = { ...fileBudget, ...await page.evaluate(() => window.__bonsai.debug.budget()) }
@@ -247,7 +252,7 @@ try {
       // The gpu budget is for device scale 2 (a retina laptop); at scale 1 it is not judged.
       gpuMs: ratio >= 2 && budget.gpuMsRatio2 !== undefined && snap.gpuMs !== null && snap.gpuMs > budget.gpuMsRatio2
     }
-    results.push({ name: vp.name, ...snap, drawn, megapixels, quality, frozen, over, budget, errors })
+    results.push({ name: vp.name, ...snap, drawn, megapixels, quality, frozen, over, budget, errors, card: card && { quietBefore: card.quiet, waitedMs: card.waitedMs, before: card.utilization, apps: (during ?? card).apps } })
     process.stderr.write(`${vp.name}: ${snap.fps.toFixed(0)} fps, ${snap.calls} calls${errors.length ? `; page errors: ${errors.join(' | ')}` : ''}\n`)
   }
 } finally {
@@ -274,6 +279,8 @@ const lines = [
 ]
 console.log(`\n${label}: ${renderer}, 1440×900 at device scale ${ratio}, pixel ratio ${results[0].pixelRatio}, ${capped ? 'capped at 60' : 'uncapped'}, hold ${hold} s${freeze ? '' : ', pictures not frozen'}`)
 console.log(lines.join('\n'))
+const loud = results.filter(r => r.card && !r.card.quietBefore)
+if (loud.length) { console.log(`\nWARNING: the graphics card was busy with something else before ${loud.map(r => r.name).join(', ')}: their times are not to be trusted (counts are).`) }
 console.log(`\n! over budget (${budget.calls} draw calls, ${(budget.triangles / 1e6).toFixed(1)} million triangles, ${budget.textureMB} MB of textures${ratio >= 2 ? `, ${budget.gpuMsRatio2} ms of the card at device scale 2 (a rough proxy for a laptop: docs/MEASURE.md)` : ''})`)
 console.log('drawn: the size of the drawing buffer; MP: millions of pixels drawn a frame; quality, px budget: the adaptive level and the pixel budget where the game reports them')
 

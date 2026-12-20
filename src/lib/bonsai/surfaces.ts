@@ -462,9 +462,7 @@ function patch (shader: WebGLProgramParametersWithUniforms, uniforms: Record<str
 /** An sRGB colour as a linear multiplier, scaled. */
 const srgbMul = (c: string, k: number) => { const v = new Color(c); return new Vector3(v.r * k, v.g * k, v.b * k) }
 
-/** The seed every surface is baked with (see `textures`). */
-const BAKE_SEED = 1
-const key = (name: string, seed: number, age: number) => `${name}|${seed}|${age.toFixed(1)}`
+const key = (name: string, age: number) => `${name}|${age.toFixed(1)}`
 let wetIds = new WeakMap<object, number>()
 let nextWet = 1
 
@@ -498,15 +496,16 @@ export class Shelf {
    * each material already takes its own piece of the texture (an offset and,
    * on boards, a board's own strip, by its seed and by instance) and its own
    * colour over metres, so a second bake cost 3 to 5 MB on the card and
-   * showed nothing. `seed` is kept for callers; it no longer changes the bake.
+   * showed nothing. The bake takes the seed of the first caller to ask, so
+   * that one sees exactly what it always did; the others share it.
    */
-  textures (name: SurfaceName, _seed = 1, age?: number): Baked {
+  textures (name: SurfaceName, seed = 1, age?: number): Baked {
     const R = RECIPES[name]
     const a = Math.round((age ?? R.age ?? 0.5) * 10) / 10
-    const k = key(name, BAKE_SEED, a)
+    const k = key(name, a)
     const have = this.baked.get(k)
     if (have) { return have }
-    const b = this.bake(name, R, BAKE_SEED, a)
+    const b = this.bake(name, R, seed, a)
     this.baked.set(k, b)
     return b
   }

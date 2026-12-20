@@ -462,7 +462,21 @@ function waterGeometry (seed: number): BufferGeometry {
   return g
 }
 
-export function buildLand (seed: number, assets: TreeAssets): Land {
+/** The land built at once (scripts and checks); the page builds it a step at a time (`landSteps`). */
+export function buildLand (seed: number, assets: TreeAssets, fog?: SkyFog, first: Season = 'spring'): Land {
+  const steps = landSteps(seed, assets, fog, first)
+  for (;;) { const r = steps.next(); if (r.done) { return r.value } }
+}
+
+/**
+ * The land, built a part at a time: each `yield` is a place where the page may
+ * draw a frame before the next part (a few to some tens of milliseconds each),
+ * so the valley is put up behind the opening view without stopping it.
+ * `fog`: the scene's own, if it already has one (game.ts keeps one from the
+ * start, so no material is rebuilt when the land arrives); `first`: the season
+ * to dress it for, so it is not dressed twice.
+ */
+export function * landSteps (seed: number, assets: TreeAssets, fog = new SkyFog('#c4d0d8', 0.0011), first: Season = 'spring'): Generator<void, Land> {
   const wind = assets.uniforms
   const g = new Group()
   g.name = 'land'
@@ -470,7 +484,6 @@ export function buildLand (seed: number, assets: TreeAssets): Land {
   const disposables: Array<{ dispose(): void }> = []
   const keep = <T extends { dispose(): void }>(x: T): T => { disposables.push(x); return x }
   const col = new Color()
-  const fog = new SkyFog('#c4d0d8', 0.0011)
   const shade = makeLandShade(wind)
   let season: Season = 'spring'
 
@@ -516,6 +529,7 @@ export function buildLand (seed: number, assets: TreeAssets): Land {
       }
     }
   })
+  yield
   {
     // Roots: where the wood stands over the cut, many and long; under grass, a fringe of short ones.
     const rr = makeRng(seed + 61)
@@ -568,6 +582,8 @@ export function buildLand (seed: number, assets: TreeAssets): Land {
       cov.set([c.wood, c.verge, c.paddy, c.bed, c.plot, c.yard, c.worn], k * 7)
       edge[k * 3 + 2] = -999
     }
+    // The ground is the most of the land's arithmetic: a pause every few rows.
+    if (j % 24 === 23) { yield }
   }
   // Column by column from the south (x), so the part seen from the room is one range of the index.
   const idx: number[] = []
@@ -644,7 +660,9 @@ export function buildLand (seed: number, assets: TreeAssets): Land {
   shadeMap.wrapS = shadeMap.wrapT = ClampToEdgeWrapping
   shadeMap.needsUpdate = true
   const shadeU = { uShadeMap: { value: shadeMap }, uShadeAt: { value: new Vector3(CX, CZ, SPAN) }, uShadeDepth: { value: 0.75 } }
+  yield
   const groundTex = keep(groundTexture(seed + 1))
+  yield
   const groundMat = keep(new MeshLambertMaterial({ vertexColors: true, map: groundTex }))
   groundMat.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
@@ -818,6 +836,7 @@ export function buildLand (seed: number, assets: TreeAssets): Land {
     groundGeo.getAttribute('aLie').needsUpdate = true
   }
 
+  yield
   // ------------------------------------------------------------ sky
   const skyU = {
     uZenith: { value: new Color('#6d98c4') },
@@ -887,6 +906,7 @@ export function buildLand (seed: number, assets: TreeAssets): Land {
   sky.userData.info = 'sky'
   g.add(sky)
 
+  yield
   // ------------------------------------------------------------ mist
   // A sea of cloud the land stands in, and a little lying in the hollow at dawn and dusk.
   const HM = 128; const HS = 400
@@ -963,6 +983,7 @@ export function buildLand (seed: number, assets: TreeAssets): Land {
   mist.raycast = () => {}
   g.add(mist)
 
+  yield
   // ------------------------------------------------------------ the stream and the paddies' water
   const flow = keep(flowTexture(seed + 30))
   const waterGeo = keep(waterGeometry(seed))
@@ -1043,21 +1064,26 @@ export function buildLand (seed: number, assets: TreeAssets): Land {
   stones.userData.info = 'ogawa'
   g.add(stones)
 
+  yield
   // ------------------------------------------------------------ the road
   const road: Road = buildRoad(seed + 40, OUTSIDE.uWet)
   g.add(road.group)
 
+  yield
   // ------------------------------------------------------------ trees and the house
   const nearList = nearTrees()
   const garden: GardenTrees = buildGardenTrees(assets, [...gardenPlantings(), ...nearList])
   g.add(garden.group)
+  yield
   const wood = plant(seed + 51, road, nearList)
   // The wood thick over each brow where the lane goes out of sight; drawn after the planting, from their own numbers.
   wood.push(...browStands(seed + 53))
   // Kept for checks: what was planted where (the planting must not move when something is added to the land).
   g.userData.planted = wood
+  yield
   const forest: Forest = buildForest(seed + 52, wind, shade, wood)
   g.add(forest.group)
+  yield
   const trees = wood.filter(t => t.kind === 'sugi' || t.kind === 'hinoki' || t.kind === 'konara' || t.kind === 'kaede' || t.kind === 'sakura' || t.kind === 'akamatsu' || t.kind === 'take')
   // The treetops, on a coarse grid, so the camera from above never flies into a crown.
   const CELL = 4; const C0x = LAND.x0 - 8; const C0z = LAND.z0 - 8
@@ -1149,8 +1175,10 @@ export function buildLand (seed: number, assets: TreeAssets): Land {
     for (let i = 0; i < SM * SM; i++) { shadeData[i] = Math.round((shadeAcc[i] as number) * 255) }
     shadeMap.needsUpdate = true
   }
+  yield
   const house: HouseShell = buildHouseShell(seed + 70, wind, shade)
   g.add(house.group)
+  yield
 
   g.traverse((o) => { o.castShadow = false; o.receiveShadow = false })
   // The owner's car and his kei truck in the yard (vehicles.ts); they settle their own shadows.
@@ -1163,7 +1191,8 @@ export function buildLand (seed: number, assets: TreeAssets): Land {
     if (m.name === 'roadShade') { m.castShadow = true } else { m.receiveShadow = true }
   })
 
-  const setSeason = (next: Season) => {
+  /** A season's dressing, in parts that are each tens of milliseconds. */
+  const seasonParts = (next: Season): Array<() => void> => [() => {
     season = next
     shadeU.uShadeDepth.value = next === 'winter' ? 0.3 : 0.72
     // The paddies: flooded in spring and summer, drained in autumn, a few puddles in winter.
@@ -1181,13 +1210,10 @@ export function buildLand (seed: number, assets: TreeAssets): Land {
     groundU.uRiceA.value.set(rice.a); groundU.uRiceB.value.set(rice.b); groundU.uRiceT.value.set(rice.t); groundU.uCut.value.set(...(rice.cut as [number, number, number]))
     lastSun.set(0, 0, 0)
     castShade()
-    paintGround()
-    forest.setSeason(next)
-    garden.setSeason(next)
-    house.setSeason(next)
-    YARD_NOW.season = next
-  }
-  setSeason('spring')
+  }, paintGround, () => forest.setSeason(next), () => garden.setSeason(next), () => { house.setSeason(next); YARD_NOW.season = next }]
+  const setSeason = (next: Season) => { for (const part of seasonParts(next)) { part() } }
+  for (const part of seasonParts(first)) { yield; part() }
+  yield
 
   const day = { zenith: new Color('#6f9cc8'), horizon: new Color('#cdd8e0'), glow: new Color('#fff0d0') }
   const dusk = { zenith: new Color('#6a82a6'), horizon: new Color('#eed0a8'), glow: new Color('#ffc080') }

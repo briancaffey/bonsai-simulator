@@ -8,9 +8,10 @@
 //
 // The living room, the west veranda and the west garden with its pond, the
 // entrance, the kitchen and the approach from the gate are built a little
-// after the page opens, in idle time, or at once if they are needed sooner.
-// The east wing, its veranda and lean-tos, the court and the yard are built
-// after that, in a second idle pass (`buildWing`), or when the eye goes in.
+// after the page opens, a place at a time between frames (`steps`), or at
+// once if they are needed sooner. The east wing, its veranda and lean-tos,
+// the court and the yard are built after that (`wingStepper`), or at once
+// when the eye goes in (`buildWing`).
 
 import { Box3, Group, Matrix4, Mesh, MeshBasicMaterial, PlaneGeometry, Vector3, Vector4, type Camera, type Object3D, type Raycaster } from 'three'
 import type { Season } from './species'
@@ -114,70 +115,108 @@ export class House {
     room.zones.south.add(this.bench.group)
   }
 
-  get built () { return !!this.chanoma }
+  /** Whether the first pass (the living room, the west veranda and garden, the north end) is built and in the house. */
+  get built () { return this.first }
+  private first = false
   /** Whether the second pass (the wing and the court) is built. */
   get wingBuilt () { return this.wing }
   private wing = false
+  private firstSteps: Generator<Object3D[]> | null = null
+  private wingSteps: Generator<Object3D[]> | null = null
 
-  /** What the second pass built: the places' groups and their doors', for compiling their materials before they are seen. */
-  wingParts: Object3D[] = []
-
-  /** Build the east wing, its veranda and lean-tos, the court and the yard: empty rooms, their frames and doors. */
-  buildWing () {
-    while (!this.wing) { this.buildWingStep() }
+  /**
+   * The house beyond the bonsai room, a place at a time: each step builds one
+   * place and yields what it made, not yet in the house, so its shaders can be
+   * compiled before it is ever drawn; the next step puts it in. Shared with
+   * `build`, which finishes at once whatever is left (the eye got there
+   * first, or a film or a check wants it).
+   */
+  steps (): Generator<Object3D[]> {
+    this.firstSteps ??= this.buildFirst()
+    return this.firstSteps
   }
 
-  /** Build the next place of the second pass, one at a time in idle time; what it made, to be compiled. Nothing once all are built. */
-  buildWingStep (): Object3D[] {
-    if (this.wing) { return [] }
+  /** The second pass a place at a time, as `steps`; it finishes the first pass first. */
+  wingStepper (): Generator<Object3D[]> {
+    this.wingSteps ??= this.buildWingPlaces()
+    return this.wingSteps
+  }
+
+  /** Build the living room and the west veranda, the north end, if they are not built yet: all of it, now. */
+  build () {
+    const g = this.steps()
+    while (!this.first) { if (g.next().done) { break } }
+  }
+
+  /** Build the east wing, its veranda and lean-tos, the court and the yard, now; what it made, to be compiled. */
+  buildWing (): Object3D[] {
     this.build()
-    const kit = this.room.kit
-    const root = this.room.group
-    const next = WING.find(([id]) => !this.groups[id])
-    if (!next) { this.wing = true; return [] }
-    const [id, make] = next
-    const b = make(kit)
-    // Hidden until the next frame's culling says otherwise.
-    b.group.visible = false
-    this.groups[id] = b.group
-    root.add(b.group)
-    const made: Object3D[] = [b.group]
-    for (const d of b.doors) { d.group.visible = false; root.add(d.group); this.doors.push(d); made.push(d.group) }
-    this.wingParts.push(...made)
-    if (WING.every(([w]) => this.groups[w])) { this.wing = true }
+    const made: Object3D[] = []
+    const g = this.wingStepper()
+    while (!this.wing) {
+      const r = g.next()
+      if (r.done) { break }
+      made.push(...r.value)
+    }
     return made
   }
 
-  /** Build the living room and the west veranda, if they are not built yet. */
-  build () {
-    if (this.chanoma) { return }
+  private * buildWingPlaces (): Generator<Object3D[]> {
+    // The first pass stands before the second: it is what the second is seen through.
+    while (!this.first) { const r = this.steps().next(); if (r.done) { break } yield r.value }
     const kit = this.room.kit
     const root = this.room.group
-    const c = this.chanoma = buildChanoma(kit)
-    const e = this.engawa = buildEngawa(kit)
-    const w = this.garden = buildWestGarden(kit)
-    const west = new Group()
-    west.add(e.group, this.room.westWall, w.group)
+    for (const [id, make] of WING) {
+      if (this.groups[id]) { continue }
+      const b = make(kit)
+      yield [b.group, ...b.doors.map(d => d.group)]
+      // Hidden until the next frame's culling says otherwise.
+      b.group.visible = false
+      this.groups[id] = b.group
+      root.add(b.group)
+      for (const d of b.doors) { d.group.visible = false; root.add(d.group); this.doors.push(d) }
+    }
+    this.wing = true
+  }
+
+  private * buildFirst (): Generator<Object3D[]> {
+    const kit = this.room.kit
+    const root = this.room.group
+    const c = buildChanoma(kit)
+    c.setSun(this.sun); c.setSeason(this.season)
+    yield [c.group, ...c.doors.map(d => d.group)]
+    this.chanoma = c
     this.groups.chanoma = c.group
-    this.groups.west = west
-    root.add(c.group, west)
+    root.add(c.group)
     for (const d of c.doors) { root.add(d.group); this.doors.push(d) }
+    const e = buildEngawa(kit)
+    e.setSun(this.sun)
+    yield [e.group]
+    const w = buildWestGarden(kit)
+    w.setSun(this.sun); w.setSeason(this.season)
     // The wicket gate is a door between the dry garden and the west garden.
     const gate = new SlidingDoor(GATE, w.gate.group, w.gate.panels)
+    yield [w.group, gate.group]
+    this.engawa = e
+    this.garden = w
+    const west = new Group()
+    west.add(e.group, this.room.westWall, w.group)
+    this.groups.west = west
+    root.add(west)
     root.add(gate.group)
     this.doors.push(gate)
-    c.setSun(this.sun); e.setSun(this.sun); w.setSun(this.sun); w.setSeason(this.season)
     // The north end of the house: the entrance, the kitchen, the approach.
-    const gk = this.genkan = buildGenkan(kit)
-    const dk = this.daidokoro = buildDaidokoro(kit)
-    const kd = this.kado = buildKado(kit)
-    this.groups.genkan = gk.group
-    this.groups.daidokoro = dk.group
-    this.groups.north = kd.group
-    root.add(gk.group, dk.group, kd.group)
-    for (const d of [...gk.doors, ...dk.doors, ...kd.doors]) { root.add(d.group); this.doors.push(d) }
+    const gk = buildGenkan(kit)
+    gk.setSun(this.sun); gk.setSeason(this.season)
+    yield [gk.group, ...gk.doors.map(d => d.group)]
+    const dk = buildDaidokoro(kit)
+    dk.setSun(this.sun); dk.setSeason(this.season)
+    yield [dk.group, ...dk.doors.map(d => d.group)]
+    const kd = buildKado(kit)
+    kd.setSun(this.sun); kd.setSeason(this.season)
     // Dark at every hour: seen from outside, by day or under its lamp at night, the room behind reads dark at these openings.
     const plugMat = kit.keep(new MeshBasicMaterial({ color: '#16120f' }))
+    const plugs: Array<{ mesh: Mesh, zone: ZoneId }> = []
     for (const [w, h, x, y, z, ry, zone] of [
       [3.9, 3.3 - DOMA + 0.1, 17.46, (DOMA + 3.4) / 2, -2.5, Math.PI / 2, 'genkan'],
       [1.5, 1.4, 17.46, 1.9, 3.3, Math.PI / 2, 'daidokoro'],
@@ -187,14 +226,22 @@ export class House {
       m.position.set(x, y, z); m.rotation.y = ry
       m.visible = false
       m.raycast = () => {}
-      root.add(m)
-      this.plugs.push({ mesh: m, zone })
+      plugs.push({ mesh: m, zone })
     }
+    yield [kd.group, ...kd.doors.map(d => d.group), ...plugs.map(p => p.mesh)]
+    this.genkan = gk; this.daidokoro = dk; this.kado = kd
+    this.groups.genkan = gk.group
+    this.groups.daidokoro = dk.group
+    this.groups.north = kd.group
+    root.add(gk.group, dk.group, kd.group)
+    for (const d of [...gk.doors, ...dk.doors, ...kd.doors]) { root.add(d.group); this.doors.push(d) }
+    for (const p of plugs) { root.add(p.mesh); this.plugs.push(p) }
     // The kitchen window's frame stays when the kitchen behind it is not drawn.
     const sill = dk.group.children.find(o => o.userData.info === 'mado')
     if (sill) { root.attach(sill); this.sill = sill }
-    for (const x of [gk, dk, kd]) { x.setSun(this.sun); x.setSeason(this.season) }
-    c.setSeason(this.season)
+    // The sun and the season as they are now: either may have moved while the places were being built.
+    this.first = true
+    this.setSun(this.sun); this.setSeason(this.season)
   }
 
   door (id: string) { return this.doors.find(d => d.plan.id === id) }
@@ -225,7 +272,7 @@ export class House {
     for (const d of this.doors) { d.update(dt) }
     const p = camera.position
     this.here = zoneAt(p.x, p.z, this.here)
-    if (!this.chanoma && this.here !== 'zashiki' && this.here !== 'south') { this.build() }
+    if (!this.first && this.here !== 'zashiki' && this.here !== 'south') { this.build() }
     if (!this.wing && WING_IDS.has(this.here)) { this.buildWing() }
     const seen = this.visible(camera)
     for (const [id, grp] of Object.entries(this.groups) as Array<[ZoneId, Group | null]>) {

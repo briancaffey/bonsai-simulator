@@ -51,7 +51,7 @@ import { Fabric, eased } from './roomFabric'
 import { merge, at, tint, lathe, tube, kyusu, teacup, type Part } from './roomParts'
 import { sandal } from './hearth'
 import { stone } from './variationStones'
-import { paintNewspaper, PAPER_DAY } from './shinbun'
+import { paintRackFront, PAPER_DAY } from './shinbun'
 import { canvas, tex, hasJapaneseFont } from './textures'
 import { makeRng, rand, clamp, lerp, fbm3, type Rng } from './rng'
 
@@ -149,16 +149,16 @@ function paintAtlas (seed: number): HTMLCanvasElement {
   const jp = hasJapaneseFont()
 
   // Yesterday's paper: the top of its front page, masthead and lead, as the rack's papers show them (shinbun.ts: the first
-  // of `BEFORE`, drawn at 1024, 2064 in its atlas, 1024 by 328, the top 130 mm of the page). The big sheet is let go after.
+  // of `BEFORE`, 1024 by 328, the top 130 mm of the page), painted alone (paintRackFront), not the whole sheet.
   {
-    const p = paintNewspaper(seed + 1, PAPER_DAY)
+    const p = paintRackFront(seed + 1, PAPER_DAY)
     const N = R.news
-    ctx.drawImage(p.atlas, 1024, 2064, 1024, 328, N.x, N.y, N.w, N.h)
+    ctx.drawImage(p, 0, 0, 1024, 328, N.x, N.y, N.w, N.h)
     // Read a day and set down in the sun: yellower along the top edge, which lay outward.
     const gr = ctx.createLinearGradient(0, N.y, 0, N.y + N.h)
     gr.addColorStop(0, 'rgba(190,160,90,0.16)'); gr.addColorStop(0.4, 'rgba(190,160,90,0)')
     ctx.fillStyle = gr; ctx.fillRect(N.x, N.y, N.w, N.h)
-    p.atlas.width = p.atlas.height = 1; p.normal.width = p.normal.height = 1
+    p.width = p.height = 1
   }
 
   // The cushion's cotton: indigo, a thin stripe, faded paler where the sun lay on it, the weave in it.

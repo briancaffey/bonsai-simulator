@@ -3,7 +3,7 @@
 
 import {
   WebGLRenderer, Scene, PerspectiveCamera, Group, Mesh, Vector2, Vector3, Color, Ray, Plane, MOUSE, TOUCH, Raycaster, Quaternion, Euler, Box3, Sphere, type BufferGeometry,
-  PCFShadowMap, NeutralToneMapping, SRGBColorSpace, PMREMGenerator, CanvasTexture, InstancedMesh, RingGeometry, MeshBasicMaterial, Frustum, Box3 as Box, Matrix4,
+  PCFShadowMap, NeutralToneMapping, SRGBColorSpace, PMREMGenerator, CanvasTexture, InstancedMesh, RingGeometry, MeshBasicMaterial, Frustum, Box3 as Box, Matrix4, SpotLight,
   type Material, type WebGLRenderTarget, type Object3D
 } from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
@@ -13,7 +13,7 @@ import { makeRng, rand, clamp, lerp, smooth as smoothstep } from './rng'
 import { SPECIES, barkOf, type SpeciesId, type StyleId, type Season } from './species'
 import { subtree, type TNode } from './tree'
 import { buildWood, type Wood } from './treeMesh'
-import { dropTexture } from './textures'
+import { dropTexture, texturesPending } from './textures'
 import { newSeed } from './code'
 import * as roomParts from './room'
 import { House } from './house'
@@ -37,7 +37,7 @@ import { Weather, LOOKS, type WeatherChoice, type WeatherId, type SkyNow, type L
 import { CameraPath, fovOf, trackAt, type Shot, type PlayOptions, type CamAt } from './film'
 import { Post } from './post'
 import { QualityController, LEVELS, MIRROR, pixelRatioFor, startLevel, type Sample } from './quality'
-import { Eye, SkyEnv, Casters, castIn, roofShade, standIns, exposureFor, shadowFocus, viewOpen, indoors } from './light'
+import { Eye, SkyEnv, SkyFog, Casters, castIn, roofShade, standIns, exposureFor, shadowFocus, viewOpen, indoors } from './light'
 import { buildPrecip, OUTSIDE, PRECIP, type Precip } from './precip'
 import { buildTreeSnow, type TreeSnow } from './treeSnow'
 import { answer, audit, whereIs, type Answer, type AuditRow, type Where } from './ask'
@@ -223,6 +223,10 @@ const BOOK: Vector3 = (roomParts as unknown as { BOOK?: Vector3 }).BOOK ?? new V
 const EYE = 3.6
 /** How long a finger is held still to ask what a thing is, in ms. */
 const LONG_PRESS = 550
+/** How long the work after the first frame (`pump`) goes on at a time before the page may draw, in ms. */
+const STEP_BUDGET = 6
+/** The same, while the visitor waits on something not yet built (the land, to rise over it). */
+const HURRY_BUDGET = 40
 /** Eye height of someone kneeling in seiza at the table: level with the trees on it. */
 const KNEEL = 1.95
 /** Walking pace, in units a second: indoors (about 1.3 m/s), out of doors (about 1.45 m/s), and on the knees. */
@@ -432,7 +436,7 @@ export class BonsaiGame {
   /** What the weather has already been said to have done, so each is said once a spell. */
   private told = { rain: false, snow: false, parched: -99 }
   /** Rain and snow falling round the eye, the eave's drips and the rings on water. */
-  private precip: Precip = buildPrecip(91)
+  private precip: Precip | null = null
   /** Snow lying on the trees that stand out in it. */
   private treeSnow: TreeSnow = buildTreeSnow()
   /** The garden's own trees, set out round the property and drawn cheaply until approached (collection.ts). */
@@ -447,16 +451,65 @@ export class BonsaiGame {
   readonly perf: Perf
   /** For the measure: resolution and shadows give no ground while it runs. */
   private holdQuality = false
+  /** The land's fog (light.ts), in the scene from the start; the land takes it over when it comes. */
+  private fog = new SkyFog('#c4d0d8', 0.0011)
+  /** Dark, in the place of the headlamps' light until the vehicles come (drive.ts). */
+  private lampStandIn = new SpotLight('#fff1d6', 0, 120, 0.5, 0.55, 1.2)
+  /** Work left after the first frame (`pump`): each job a series of steps, in the order it is wanted. */
+  private work: Array<{ name: string, steps: Iterator<Promise<unknown> | undefined>, waiting: boolean, n: number }> = []
+  private pumpTimer = 0
+  /** Whether the frames have begun; and what to tell once the first is drawn. */
+  private started = false
+  private firstFrame: (() => void) | null = null
+  private roomCompiled: Promise<unknown> = Promise.resolve()
+  /** The visitor asked to rise over the valley before it was built: the work goes faster, and the eye rises when it is. */
+  private hurry = false
+  private wantAerial = false
 
   /** Read what was saved, then build the room. */
   static async create (container: HTMLElement, onState: (s: GameState) => void): Promise<BonsaiGame> {
+    performance.mark('bonsai:start')
     const saved = await loadGame()
     const game = new BonsaiGame(container, onState, saved)
+    await game.begin()
     void keepStorage().then((ok) => { game.state.kept = ok })
     return game
   }
 
+  /**
+   * The opening view, ready to be seen: its shaders compiled in parallel
+   * where the browser can (KHR_parallel_shader_compile), so the first frame
+   * waits on none of them; then the first frame drawn, the room photographed
+   * for its light within it (`tick`). Resolves once it is on the screen. Everything else is
+   * built after, a step at a time between frames (`pump`), nearest first.
+   */
+  private async begin () {
+    performance.mark('bonsai:built')
+    await Promise.all([this.roomCompiled, this.compile([this.scene]), this.post.compile(this.renderer)])
+    if (this.disposed) { return }
+    performance.mark('bonsai:compiled')
+    this.started = true
+    await new Promise<void>((resolve) => {
+      this.firstFrame = resolve
+      this.last = performance.now()
+      if (this.active) { this.raf = requestAnimationFrame(this.frame) } else { resolve() }
+    })
+    // Then the rest, in the order it can be seen: the valley (the garden opening looks out on it), the house beyond the
+    // room a place at a time, the wing and the court; last, whatever is still hidden is compiled before it is shown.
+    this.work.push(
+      { name: 'precip', n: 0, steps: this.precipJob(), waiting: false },
+      { name: 'land', n: 0, steps: this.landJob(), waiting: false },
+      { name: 'house', n: 0, steps: this.placesJob(this.house.steps()), waiting: false },
+      // The wing after the first pass and the land: the shadows' stand-ins are taken from what stands before it (light.ts).
+      { name: 'wing', n: 0, steps: this.placesJob(this.house.wingStepper(), () => this.house.built && !!this.land), waiting: false },
+      { name: 'rest', n: 0, steps: this.restJob(), waiting: false }
+    )
+    // Not before the next frame is painted: the page's own controls appear with it.
+    requestAnimationFrame(() => { this.schedule() })
+  }
+
   private constructor (container: HTMLElement, onState: (s: GameState) => void, saved: SaveData | null) {
+    performance.mark('bonsai:fields')
     this.container = container
     this.onState = onState
     this.state = {
@@ -481,6 +534,14 @@ export class BonsaiGame {
     attachShelf(renderer)
 
     this.scene.background = new Color('#14110d')
+    // The scene has its fog (the land's, light.ts) and the headlamps' spot light (drive.ts) from the first frame, though
+    // neither has arrived: both are part of every material's shader, and each arriving later would have every material
+    // in the house compiled again.
+    this.scene.fog = this.fog
+    this.lampStandIn.target.position.set(0, -1, 0)
+    this.scene.add(this.lampStandIn, this.lampStandIn.target)
+    // Shader errors are looked for while developing; in a built page looking would wait on every program's link.
+    renderer.debug.checkShaderErrors = !!import.meta.env.DEV
     this.pmrem = new PMREMGenerator(renderer)
     // Until the room itself has been photographed, light it with a neutral one.
     this.env = this.pmrem.fromScene(new RoomEnvironment(), 0.04)
@@ -509,7 +570,9 @@ export class BonsaiGame {
     c.target.set(0, 0.7, 0)
     c.addEventListener('start', this.onOrbit)
 
+    performance.mark('bonsai:renderer')
     this.room = buildRoom(7, this.assets.uniforms)
+    performance.mark('bonsai:room')
     this.house = new House(this.room)
     this.can = new WateringCan(CAN_REST, dropTexture())
     this.thumbs = new Thumbnailer(renderer, this.assets)
@@ -524,7 +587,6 @@ export class BonsaiGame {
     this.rings.renderOrder = 2
     this.rings.raycast = () => {}
     this.scene.add(this.rings)
-    this.scene.add(this.precip.group)
     this.scene.add(this.treeSnow.group)
     this.collection = new Collection({ assets: this.assets, kit: this.room.kit, blob: this.room.blob, release: (t) => { this.treeSnow.forget(t) } })
     this.scene.add(this.collection.group)
@@ -545,54 +607,136 @@ export class BonsaiGame {
 
     this.weather.settle(0, this.state.hour)
     this.applySky()
+    performance.mark('bonsai:rest-of-room')
+    // The room's shaders link in the background while the trees are grown.
+    this.roomCompiled = this.compile([this.scene])
     this.restore(saved)
+    performance.mark('bonsai:trees')
+    // Rain and snow round the eye: at once if the garden opens on wet weather, otherwise the first thing built after.
+    { const look = this.sky.look; if (look.rain > 0 || look.snow > 0 || this.sky.wet > 0) { this.addPrecip() } }
     this.resize()
     this.frameAll(false)
     // A new garden opens on the tree in the middle of the table.
     if (!saved) { this.present(false) }
-    this.last = performance.now()
-    this.raf = requestAnimationFrame(this.frame)
-    // The rest of the house is built once the room is up, when the page is idle.
-    // Then, in a second idle pass, the east wing, its veranda, the court and the yard.
-    const idle = (fn: () => void, timeout: number) => { if ('requestIdleCallback' in window) { window.requestIdleCallback(fn, { timeout }) } else { fn() } }
-    window.setTimeout(() => {
-      idle(() => {
-        if (this.disposed) { return }
-        this.house.build(); this.prewarm(this.scene)
-        // One place at a time, each in its own idle moment, so no frame carries the whole of it.
-        const step = () => {
-          if (this.disposed || this.house.wingBuilt) { return }
-          this.warm(this.house.buildWingStep())
-          if (!this.house.wingBuilt) { idle(step, 2000) }
-        }
-        window.setTimeout(() => idle(step, 4000), 1500)
-      }, 4000)
-    }, 2500)
-    // The valley round the house is built once the room is on screen.
-    window.setTimeout(() => { void this.buildLand() }, 700)
   }
 
-  private async buildLand () {
-    if (this.disposed || this.land) { return }
-    const { buildLand } = await import('./land')
+  // ------------------------------------------------------------ after the first frame
+
+  /**
+   * Run the work left after the first frame, a step at a time: the first job
+   * that is not waiting takes steps until a few milliseconds have gone, then
+   * the page draws its frames before the next pump. A step that yields a
+   * promise (a module loading, shaders compiling) lets the jobs after it go
+   * on meanwhile, and its own job resumes when the promise settles.
+   */
+  private pump = () => {
+    this.pumpTimer = 0
     if (this.disposed) { return }
-    this.land = buildLand(31, this.assets)
-    {
-      const { Drive } = await import('./drive')
-      if (this.disposed) { return }
-      this.drive = new Drive({
-        scene: this.scene, camera: this.camera, audio: this.audio, vehicles: this.land.vehicles,
-        canStand: (x, z) => { const f = floorAt(x, z); return !!f && f.surface !== 'water' && this.clear(x, z, f.y) }
-      })
-      this.drive.place(this.savedCars)
+    const t0 = performance.now()
+    const scheduling = (navigator as Navigator & { scheduling?: { isInputPending?: () => boolean } }).scheduling
+    while (performance.now() - t0 < (this.hurry ? HURRY_BUDGET : STEP_BUDGET)) {
+      // A hand on the controls is answered before the next step.
+      if (scheduling?.isInputPending?.()) { break }
+      const job = this.work.find(j => !j.waiting)
+      if (!job) { break }
+      const t = performance.now()
+      const r = job.steps.next()
+      // A step long enough to be felt is named in the page's timeline, for the load probe.
+      job.n++
+      if (performance.now() - t > 16) { performance.measure(`bonsai:${job.name}:${job.n}`, { start: t }) }
+      if (r.done) { this.work.splice(this.work.indexOf(job), 1); performance.mark(`bonsai:${job.name}-done`); continue }
+      if (r.value) {
+        job.waiting = true
+        void r.value.catch(() => {}).then(() => { job.waiting = false; this.schedule() })
+      }
     }
-    this.land.setSeason(this.state.season)
-    this.land.setSky(this.sky)
-    this.scene.add(this.land.group)
-    this.scene.fog = this.land.fog
-    this.prewarm(this.land.group)
+    if (this.work.some(j => !j.waiting)) { this.schedule() }
+  }
+
+  private schedule () {
+    if (!this.pumpTimer && !this.disposed) { this.pumpTimer = window.setTimeout(this.pump, 0) }
+  }
+
+  /**
+   * Compile the shaders of `parts` (in the scene or not yet in it) as the
+   * main pass will draw them: into the picture's own target, with the scene's
+   * lights, fog and environment, hidden things included. The programs link in
+   * the background where the browser can; resolves when every one is linked.
+   */
+  private compile (parts: Object3D[]): Promise<unknown> {
+    const r = this.renderer
+    const was = r.getRenderTarget()
+    r.setRenderTarget(this.post.targets()[0] ?? null)
+    const all = parts.map(o => r.compileAsync(o, this.camera, this.scene).catch(() => {}))
+    r.setRenderTarget(was)
+    return Promise.all(all)
+  }
+
+  /** The rain and snow round the eye (precip.ts), into the scene. */
+  private addPrecip () {
+    if (this.precip || this.disposed) { return }
+    this.precip = buildPrecip(91)
+    this.scene.add(this.precip.group)
+    this.stepPrecip()
+  }
+
+  /** The rain and snow for this moment: what falls, and which of its parts are shown (none is drawn before this has run once). */
+  private stepPrecip () {
+    const look = this.sky.look
+    this.precip?.update(this.camera, { rain: look.rain, snow: look.snow, wind: look.wind, light: this.sky.light, time: this.clock, px: this.filming?.size[1] }, this.sky.wet)
+  }
+
+  /** The rain and snow, when the garden opened dry: compiled, then put in the scene. */
+  private * precipJob (): Generator<Promise<unknown> | undefined> {
+    if (this.precip) { return }
+    const p = buildPrecip(91)
+    yield this.compile([p.group])
+    if (this.disposed || this.precip) { p.dispose(); return }
+    this.precip = p
+    this.scene.add(p.group)
+    this.stepPrecip()
+  }
+
+  /**
+   * Places of the house as they are built: each is compiled before the next
+   * step puts it in the house. Not begun until `after` (the wing waits for
+   * the first pass, whose steps it would otherwise take while they compile).
+   */
+  private * placesJob (places: Generator<Object3D[]>, after = () => true): Generator<Promise<unknown> | undefined> {
+    while (!after()) { yield new Promise(resolve => setTimeout(resolve, 50)) }
+    for (;;) {
+      const r = places.next()
+      if (r.done || this.disposed) { return }
+      yield this.compile(r.value)
+    }
+  }
+
+  /** The valley round the house, a part at a time; compiled before it is put in the scene, then the vehicles. */
+  private * landJob (): Generator<Promise<unknown> | undefined> {
+    const got: { mods?: [typeof import('./land'), typeof import('./drive')] } = {}
+    yield Promise.all([import('./land'), import('./drive')]).then((m) => { got.mods = m })
+    if (!got.mods || this.disposed) { return }
+    const [{ landSteps }, { Drive }] = got.mods
+    const season = this.state.season
+    const steps = landSteps(31, this.assets, this.fog, season)
+    let r = steps.next()
+    while (!r.done) { yield; r = steps.next() }
+    const land = r.value
+    if (this.state.season !== season) { land.setSeason(this.state.season) }
+    land.setSky(this.sky)
+    yield * this.compileParts(land.group, 2, false)
+    if (this.disposed) { land.dispose(); return }
+    this.land = land
+    // The headlamps' own light takes the stand-in's place in the same frame.
+    this.lampStandIn.removeFromParent(); this.lampStandIn.target.removeFromParent()
+    this.drive = new Drive({
+      scene: this.scene, camera: this.camera, audio: this.audio, vehicles: land.vehicles,
+      canStand: (x, z) => { const f = floorAt(x, z); return !!f && f.surface !== 'water' && this.clear(x, z, f.y) }
+    })
+    this.drive.place(this.savedCars)
+    this.scene.add(land.group)
     // The open sky, photographed for the light outdoors, is the land's own dome.
-    const dome = this.land.group.children.find(o => o.userData.info === 'sky')
+    const dome = land.group.children.find(o => o.userData.info === 'sky')
     if (dome) { this.skyEnv = new SkyEnv(this.pmrem); this.skyEnv.setSky(dome) }
     // The painted distance behind the garden gives way to the real one.
     this.room.group.traverse((o) => {
@@ -601,39 +745,47 @@ export class BonsaiGame {
       const m = (o as Mesh).material as { transmission?: number } | undefined
       if (m && typeof m.transmission === 'number' && m.transmission > 0 && !this.glass.some(x => x.mat === m)) { this.glass.push({ mat: m as { transmission: number }, was: m.transmission }) }
     })
+    this.hurry = false
+    if (this.wantAerial) { this.wantAerial = false; if (!this.state.walk && !this.drive?.car && !this.filming) { this.viewAerial() } }
   }
 
   /**
-   * Compile the shaders of everything under `root` now, in the background where the browser can (hidden levels of
-   * detail and the vehicles' cabins included): otherwise each is compiled the first time it comes into view, and
-   * that frame stalls for 50 to 200 ms, as when the house first shows from the road.
+   * Last, once the garden's own trees are all built: everything in the scene
+   * compiled, a part at a time, hidden things too (the full trees kept for
+   * someone on foot, levels of detail, the vehicles' cabins), so that nothing
+   * is compiled in the frame it first comes into view.
    */
+  private * restJob (): Generator<Promise<unknown> | undefined> {
+    while (!this.collection.ready || !this.land || this.work.length > 1) { yield new Promise(resolve => setTimeout(resolve, 100)) }
+    yield * this.compileParts(this.scene, 3)
+  }
+
   /**
-   * Build the second pass (the wing, the court, the yard) if it is not built,
-   * and compile its materials at once, though none of it is in view: compiling
-   * sees only what is shown, so each part is shown for the moment of the call.
+   * Compile what is under `root` a part at a time (its children, theirs, to
+   * `depth`): working out which shader each thing needs is itself some
+   * milliseconds for the larger parts. Resolved when all are linked. With
+   * `gently`, a part that needed new shaders is waited on before the next,
+   * so the card is not handed a flood of them while frames are being drawn
+   * (for what is already on show); otherwise all go at once, sooner.
    */
+  private * compileParts (root: Object3D, depth: number, gently = true): Generator<Promise<unknown> | undefined> {
+    const parts: Object3D[] = []
+    const split = (o: Object3D, d: number) => { if (d > 0 && o.children.length > 1) { for (const c of o.children) { split(c, d - 1) } } else { parts.push(o) } }
+    split(root, depth)
+    const all: Array<Promise<unknown>> = []
+    for (const o of parts) {
+      const had = this.renderer.info.programs?.length ?? 0
+      const ready = this.compile([o])
+      all.push(ready)
+      yield gently && (this.renderer.info.programs?.length ?? 0) > had ? ready : undefined
+    }
+    yield Promise.all(all)
+  }
+
+  /** Build the second pass (the wing, the court, the yard) now, if it is not built, and compile what it made. */
   private buildWing () {
     if (this.disposed || this.house.wingBuilt) { return }
-    const had = this.house.wingParts.length
-    this.house.buildWing()
-    this.warm(this.house.wingParts.slice(had))
-  }
-
-  /** Compile the materials of things just built, though they are hidden: each is shown for the moment of the call. */
-  private warm (parts: Object3D[]) {
-    for (const o of parts) {
-      const was = o.visible
-      o.visible = true
-      void this.renderer.compileAsync(o, this.camera, this.scene).catch(() => {})
-      o.visible = was
-    }
-  }
-
-  private prewarm (root: Object3D) {
-    if (this.disposed) { return }
-    const go = () => { if (!this.disposed) { const r = this.renderer; const was = r.getRenderTarget(); r.setRenderTarget(this.post.targets()[0] ?? null); void r.compileAsync(root, this.camera, this.scene).catch(() => {}); r.setRenderTarget(was) } }
-    if ('requestIdleCallback' in window) { window.requestIdleCallback(go, { timeout: 3000 }) } else { setTimeout(go, 200) }
+    void this.compile(this.house.buildWing())
   }
 
   // ------------------------------------------------------------ the collection
@@ -1030,7 +1182,8 @@ export class BonsaiGame {
 
   /** Rise out through the open screens and circle slowly over the house and its valley. */
   viewAerial () {
-    if (this.state.aerial || !this.land) { return }
+    if (this.state.aerial) { return }
+    if (!this.land) { this.hurry = this.wantAerial = true; return }
     if (this.state.walk) { this.setWalk(false) }
     const goal = this.camGoal
     this.below = { target: (goal?.target ?? this.controls.target).clone(), pos: (goal?.pos ?? this.camera.position).clone(), spot: this.viewSpot, tree: this.camTree }
@@ -1475,7 +1628,7 @@ export class BonsaiGame {
   setActive (on: boolean) {
     if (on === this.active) { return }
     this.active = on
-    if (on && !this.disposed) { this.last = performance.now(); this.raf = requestAnimationFrame(this.frame) }
+    if (on && !this.disposed && this.started) { this.last = performance.now(); this.raf = requestAnimationFrame(this.frame) }
     if (!on) { this.audio.setWater(0); this.audio.setTrickle(0); void this.save() }
   }
 
@@ -1550,6 +1703,7 @@ export class BonsaiGame {
   dispose () {
     if (this.trees.length) { saveLocal(this.snapshot()); void saveGame(this.snapshot()) }
     this.disposed = true
+    window.clearTimeout(this.pumpTimer)
     if (this.filming) { this.filming = null; document.documentElement.classList.remove('bonsai-filming') }
     cancelAnimationFrame(this.raf)
     const el = this.renderer.domElement
@@ -1574,7 +1728,7 @@ export class BonsaiGame {
     this.audio.dispose()
     this.room.dispose()
     this.land?.dispose()
-    this.precip.dispose()
+    this.precip?.dispose()
     this.treeSnow.dispose()
     this.thumbs.dispose()
     this.assets.dispose()
@@ -2148,7 +2302,7 @@ export class BonsaiGame {
     /** Put trees on spots, as a film does: spot id to species or tree number. */
     place: (trees: Record<string, string | number>) => this.filmPlace(trees),
     /** Whether the house and the land are built and no thumbnail is waiting. */
-    settled: () => this.house.built && this.house.wingBuilt && !!this.land && !this.thumbs.busy && this.collection.ready,
+    settled: () => this.house.built && this.house.wingBuilt && !!this.land && !this.thumbs.busy && this.collection.ready && !this.work.length && texturesPending() === 0,
     /** The garden's own trees: each one's level, where it is, whether it has been taken. `shown`: draw them or not, to see what they cost. */
     collection: (shown?: boolean) => { if (shown !== undefined) { this.collection.group.visible = shown } return this.collection.info() },
     piece: () => {
@@ -2245,7 +2399,7 @@ export class BonsaiGame {
    */
   private refreshEnv (again = false) {
     if (again) { this.roomStale = true; this.skyEnv?.stale() }
-    const fog = this.land?.fog
+    const fog = this.fog
     const place = this.envPlace
     if (place === 'room' || !this.skyEnv) {
       if (this.roomStale) { this.photographRoom() }
@@ -2269,7 +2423,7 @@ export class BonsaiGame {
     const was = hidden.map(o => o.visible)
     for (const o of hidden) { o.visible = false }
     const old = this.env
-    const fog = this.land?.fog
+    const fog = this.fog
     if (old) { this.scene.environment = old.texture }
     if (fog) { fog.far = 0 }
     this.scene.environmentIntensity = 0.25
@@ -4068,9 +4222,16 @@ export class BonsaiGame {
     this.perf.begin(now)
     this.tick(dt, raw)
     this.perf.end()
+    if (this.firstFrame) { performance.mark('bonsai:first-frame'); this.firstFrame(); this.firstFrame = null }
     this.gpuEnd()
     this.adapt(raw * 1000)
+    // When the last surface painted in a worker arrives, the room's photograph (taken of flat stand-ins) is taken again.
+    const waiting = texturesPending()
+    if (this.texturesWaiting > 0 && waiting === 0) { this.envTimer = 0.01 }
+    this.texturesWaiting = waiting
   }
+
+  private texturesWaiting = 0
 
   /** The adaptive quality's own clock: real time in play, made-up time when fed frames by a test. */
   private qualityClock = 0
@@ -4138,7 +4299,7 @@ export class BonsaiGame {
     } else if (t.last !== null) { gpu = t.last; t.last = null }
     const now = performance.now()
     this.qualityClock = now
-    const busy = !this.house.built || !this.land || this.thumbs.busy || !this.collection.ready || this.worldDirty || this.clock < 2
+    const busy = !this.house.built || !this.house.wingBuilt || this.work.length > 0 || texturesPending() > 0 || !this.land || this.thumbs.busy || !this.collection.ready || this.worldDirty || this.clock < 2
     const s: Sample = { frameMs, gpuMs: gpu, cpuMs: now - this.frameT0, busy }
     if (q.sample(s, now)) { this.resize() }
   }
@@ -4176,7 +4337,8 @@ export class BonsaiGame {
     }
     // The gardens and the house outside cast, once they are built.
     let built = false
-    if (!this.castDone.house && this.house.garden) {
+    // (Once the whole first pass is in: the stand-ins below are taken from what stands when both are.)
+    if (!this.castDone.house && this.house.built && this.house.garden) {
       this.castDone.house = true
       castIn(this.room.zones.south)
       // Out in the gardens only what stands knee-high or more casts (stones, lanterns, shrubs, fences): the contact shade does the rest.
@@ -4294,9 +4456,10 @@ export class BonsaiGame {
     for (const t of this.trees) { t.group.visible = !aloft && (t === this.carry?.spec || this.house.shown.includes(this.spotOf(t).zone)) }
     this.stepCollection(aloft)
     if (this.land) { this.cullLand(); if (this.land.group.visible) { this.land.update(this.clock, dt, this.camera) } }
-    const look = this.sky.look
-    this.precip.update(this.camera, { rain: look.rain, snow: look.snow, wind: look.wind, light: this.sky.light, time: this.clock, px: this.filming?.size[1] }, this.sky.wet)
+    this.stepPrecip()
     if (!film) { this.thumbs.step() }
+    // The first frame is lit by the room itself, photographed now that everything in it has been set for the frame.
+    if (this.firstFrame) { this.renderer.shadowMap.needsUpdate = true; this.refreshEnv(true); this.envLight = this.sky.light }
     this.light(dt, aloft)
     // Under cloud, snow or a new moon the sun casts nothing worth a pass: the last map stays, too faint to see, until it shines again.
     // From the air a shadow moves less than a texel a frame: every third frame is enough.

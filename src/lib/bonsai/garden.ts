@@ -33,6 +33,8 @@ export interface Garden {
   setRain (rain: number): void
   /** Advance what moves. Returns true on the frame the deer scarer knocks. */
   update (time: number, dt: number): boolean
+  /** Whether the west garden's planting is mounted (`update` mounts it a few milliseconds a frame once that garden stands). */
+  westReady (): boolean
   dispose (): void
 }
 
@@ -792,6 +794,7 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
       west?.setSeason(next, day)
     },
     setRain (rain: number) { raining = rain },
+    westReady: () => !!west,
     update (time: number, dt: number) {
       mountWestWhenReady()
       if (roofEye.seen) { for (const f of copings) { f.update(roofEye.at) } }

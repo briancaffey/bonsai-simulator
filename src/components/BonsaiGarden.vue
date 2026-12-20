@@ -11,10 +11,12 @@
   >
     <div ref="stage" class="bonsai__stage" />
 
-    <div v-if="!ready" class="bonsai__loading">
-      <span class="bonsai__seal">盆</span>
-      <span>{{ failed ? L.noWebgl : L.loading }}</span>
-    </div>
+    <Transition name="unveil">
+      <div v-if="!ready" class="bonsai__loading">
+        <span class="bonsai__seal">盆</span>
+        <span>{{ failed ? L.noWebgl : L.loading }}</span>
+      </div>
+    </Transition>
 
     <template v-if="ready && s">
       <!-- The name of the tree in focus. It is also the door to everything known about it. -->
@@ -1413,6 +1415,8 @@ onBeforeUnmount(() => {
 }
 .bonsai__loading {
   position: absolute; inset: 0; z-index: 3;
+  /* Covers the picture until its first frame is drawn, then gives way to it slowly. */
+  background: #14110d;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.75rem;
   font-family: var(--serif); letter-spacing: 0.04em;
 }
@@ -1424,6 +1428,8 @@ onBeforeUnmount(() => {
   animation: breathe 2.4s ease-in-out infinite;
 }
 @keyframes breathe { 50% { opacity: 0.55; } }
+.unveil-leave-active { transition: opacity 0.9s ease; }
+.unveil-leave-to { opacity: 0; }
 
 kbd {
   display: none;

@@ -291,6 +291,19 @@ export class Post {
     this.aoSize.set(aw, ah)
   }
 
+  /** Compile its own shaders ahead of the first frame (game.ts, begin), each for the target it draws into. */
+  compile (renderer: WebGLRenderer): Promise<unknown> {
+    const was = renderer.getRenderTarget()
+    const all: Array<Promise<unknown>> = []
+    for (const [mat, target] of [[this.aoMat, this.aoA], [this.blurMat, this.aoB], [this.mat, was]] as const) {
+      this.quad.material = mat
+      renderer.setRenderTarget(target)
+      all.push(renderer.compileAsync(this.scene, this.cam).catch(() => {}))
+    }
+    renderer.setRenderTarget(was)
+    return Promise.all(all)
+  }
+
   /** The targets it holds on the card, for the measure (perf.ts). */
   targets () { return [this.rt, this.aoA, this.aoB] }
 

@@ -9,6 +9,8 @@ import { ranmaPictures } from './tsuginomaArt'
 import { koiPicture } from './koiArt'
 import { frostedPictures, sinkPictures } from './houseArt'
 import { clothPictures, specklePictures } from './roomTextures'
+import { toolMapPictures } from './toolArt'
+import { flakePixels } from './flakes'
 
 export const DRAWERS = {
   newspaper: newspaperPixels,
@@ -17,7 +19,9 @@ export const DRAWERS = {
   frosted: frostedPictures,
   sink: sinkPictures,
   cloth: clothPictures,
-  speckle: specklePictures
+  speckle: specklePictures,
+  toolMaps: toolMapPictures,
+  flakes: flakePixels
 }
 
 export type DrawerName = keyof typeof DRAWERS

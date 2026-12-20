@@ -162,6 +162,11 @@ function qualityOf () {
     }
     return null
   }
+  const state = call('qualityState')
+  if (state) {
+    const budgets = { light: 1.3e6, balanced: 2.35e6 }
+    return { level: `${state.level} ${state.name}`, pixelBudget: budgets[state.pixels] ?? null, renderSize: state.size }
+  }
   const level = call('qualityLevel', 'level', 'tier')
   const budget = call('pixelBudget', 'pixels')
   const render = call('renderSize')

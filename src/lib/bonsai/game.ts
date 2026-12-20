@@ -8,7 +8,7 @@ import {
 } from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
-import { attachShelf, detachShelf } from './surfaces'
+import { attachShelf, detachShelf, shelf } from './surfaces'
 import { makeRng, rand, clamp, lerp, smooth as smoothstep } from './rng'
 import { SPECIES, barkOf, type SpeciesId, type StyleId, type Season } from './species'
 import { subtree, type TNode } from './tree'
@@ -37,7 +37,7 @@ import { Weather, LOOKS, type WeatherChoice, type WeatherId, type SkyNow, type L
 import { CameraPath, fovOf, trackAt, type Shot, type PlayOptions, type CamAt } from './film'
 import { Post } from './post'
 import { QualityController, LEVELS, MIRROR, pixelRatioFor, startLevel, type Sample } from './quality'
-import { Eye, SkyEnv, Casters, castIn, roofShade, standIns, exposureFor, shadowFocus, viewOpen, indoors } from './light'
+import { Eye, SkyEnv, Casters, castIn, roofShade, standIns, exposureFor, shadowFocus, viewOpen, indoors, photograph } from './light'
 import { buildPrecip, OUTSIDE, PRECIP, type Precip } from './precip'
 import { buildTreeSnow, type TreeSnow } from './treeSnow'
 import { answer, audit, whereIs, type Answer, type AuditRow, type Where } from './ask'
@@ -1493,6 +1493,7 @@ export class BonsaiGame {
     this.post.aoScales = level.ao
     this.post.msaa = level.msaa
     this.shadowEvery = level.shadowEvery
+    this.room.setShadowMap(this.renderer, level.shadow); shelf().setDetail(level.surfaces)
     MIRROR.scale = level.mirror; MIRROR.every = level.mirrorEvery
     PRECIP.share = level.precip
     // Fewer pixels than the screen has: the browser stretches the canvas, and the last pass sharpens to make up for it.
@@ -1725,6 +1726,7 @@ export class BonsaiGame {
     // A film is drawn at the top level, whatever the machine: it takes the time it needs.
     const top = LEVELS[0] as (typeof LEVELS)[number]
     this.post.aoScales = top.ao; this.post.msaa = top.msaa; this.post.sharp = 0
+    this.room.setShadowMap(this.renderer, top.shadow); shelf().setDetail(top.surfaces)
     MIRROR.scale = top.mirror; MIRROR.every = top.mirrorEvery
     PRECIP.share = 1
     this.post.setSize(w, h, w, h)
@@ -2279,7 +2281,7 @@ export class BonsaiGame {
     // The tool roll is on the table, whether or not the room is drawn from where the eye is.
     const roll = this.kit.roll.visible
     this.kit.roll.visible = true
-    this.house.asAtTable(() => { env = this.pmrem.fromScene(this.scene, 0.035, 0.1, 60, { size: 128, position: new Vector3(0, 1.5, 0.4) }) })
+    this.house.asAtTable(() => { env = photograph(this.pmrem, this.scene, 0.035, 0.1, 60, { size: 128, position: new Vector3(0, 1.5, 0.4) }) })
     this.kit.roll.visible = roll
     this.env = env as unknown as WebGLRenderTarget
     hidden.forEach((o, i) => { o.visible = was[i] as boolean })

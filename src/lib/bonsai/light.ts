@@ -458,6 +458,33 @@ export function shadowFocus (eye: Vector3, dir: Vector3, mode: 'walk' | 'aerial'
   return lerp(inside ? 11 : 17, 40, high)
 }
 
+// ---------------------------------------------------------------- photographs for the environment
+
+/**
+ * Photograph a scene for the light and reflections it gives (three's PMREM,
+ * `fromScene`), and let go of what a photograph leaves on the card. Glass
+ * that refracts (the wind bell, transmissive panes) is left out of the
+ * picture: three draws such glass through a multisampled target of its own
+ * for every camera that sees it, and a photograph's six cameras are new each
+ * time, so every photograph of the room kept about 4 MB more on the card
+ * for good; in a blurred 256-texel environment a small pane is not seen.
+ * And the generator's working cube (4 MB) is freed after: a photograph is
+ * taken now and then, not every frame.
+ */
+export function photograph (pmrem: PMREMGenerator, scene: Scene, sigma: number, near: number, far: number, o: { size?: number, position?: Vector3 }): WebGLRenderTarget {
+  const hidden: Object3D[] = []
+  scene.traverseVisible((x) => {
+    const m = (x as Mesh).material as Material | Material[] | undefined
+    if (m && (Array.isArray(m) ? m : [m]).some(y => ((y as Material & { transmission?: number }).transmission ?? 0) > 0)) { hidden.push(x) }
+  })
+  for (const x of hidden) { x.visible = false }
+  const rt = pmrem.fromScene(scene, sigma, near, far, o)
+  for (const x of hidden) { x.visible = true }
+  const g = pmrem as unknown as { _sourceTarget: WebGLRenderTarget | null }
+  g._sourceTarget?.dispose(); g._sourceTarget = null
+  return rt
+}
+
 // ---------------------------------------------------------------- the sky as an environment
 
 /** What lies on the ground in each outdoor place, for the light it throws back up. */
@@ -509,7 +536,7 @@ export class SkyEnv {
     const albedo = this.col.set(GROUNDS[place] ?? GROUNDS.aerial as string)
     // Lambert: albedo × (sun × cos + sky), over π, as the ground is seen.
     this.groundMat.color.copy(sunLight).multiplyScalar(Math.max(0, sunUp)).add(skyLight).multiply(albedo).multiplyScalar(1 / Math.PI)
-    const rt = this.pmrem.fromScene(this.scene, 0.02, 0.5, 3000, { size: 64, position: new Vector3(0, 1.5, 0) })
+    const rt = photograph(this.pmrem, this.scene, 0.02, 0.5, 3000, { size: 64, position: new Vector3(0, 1.5, 0) })
     this.cache.set(place, rt)
     return rt.texture
   }

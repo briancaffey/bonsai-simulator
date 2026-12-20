@@ -19,7 +19,7 @@ import { skyTexture, mossSurface, stoneSurface, bambooSurface, dropTexture, type
 import { buildBamboo } from './gardenBamboo'
 import { coverMaterial, coverSheet, setStones, setSlabs, blockGeo, BLOCK, contactShade, stoneMaterial, ownShadow, cullable, type StoneAt } from './groundCover'
 import { buildPlanting, plantLit, CELL, SEASON_BIT, type ShrubAt, type ClumpAt, type CardAt } from './gardenPlants'
-import { mountWest, type WestPlanting } from './westPlanting'
+import { mountWestSteps, type WestPlanting } from './westPlanting'
 import { Inst, instanced } from './variationRuns'
 
 export interface Garden {
@@ -749,14 +749,24 @@ export function buildGarden (seed: number, edge: number, wind: Wind): Garden {
   let disposed = false
   let west: WestPlanting | null = null
   void Promise.all([import('./pond'), import('./bench'), import('./potting'), import('./pondWater')]).then((m) => { mods = m })
+  let mounting: ReturnType<typeof mountWestSteps> | null = null
+  /** The west garden's planting, once its garden is built: a few milliseconds of it a frame until it is done. */
   const mountWestWhenReady = () => {
     if (west) { return }
-    const zone = westWall.parent
-    if (!mods || !zone || disposed) { return }
-    const niwa = zone.children.find(c => c !== westWall && c.userData.info === 'niwa')
-    if (!niwa) { return }
-    const [P, B, T, PW] = mods
-    west = mountWest(P, B.WEST_BENCHES, T.POTTING, PW.REFLECT_LAYER, niwa, keep, wind, seed + 400, WEST_WALL.x0, WEST_WALL.x1, WEST_WALL.z1)
+    if (!mounting) {
+      const zone = westWall.parent
+      if (!mods || !zone || disposed) { return }
+      const niwa = zone.children.find(c => c !== westWall && c.userData.info === 'niwa')
+      if (!niwa) { return }
+      const [P, B, T, PW] = mods
+      mounting = mountWestSteps(P, B.WEST_BENCHES, T.POTTING, PW.REFLECT_LAYER, niwa, keep, wind, seed + 400, WEST_WALL.x0, WEST_WALL.x1, WEST_WALL.z1)
+    }
+    const t0 = performance.now()
+    let r = mounting.next()
+    while (!r.done && performance.now() - t0 < 4) { r = mounting.next() }
+    if (!r.done) { return }
+    mounting = null
+    west = r.value
     west.group.position.x = -DX
     westWall.add(west.group)
     west.group.updateMatrixWorld(true)

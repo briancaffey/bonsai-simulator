@@ -59,6 +59,7 @@ import { buildPotting, POTTING } from './potting'
 import type { HouseKit } from './room'
 import type { DoorPlan } from './doors'
 import type { Floor, Solid } from './plan'
+import { finish, type Steps } from './steps'
 
 const TAU = Math.PI * 2
 const GY = GARDEN_BOUNDS.y
@@ -404,7 +405,7 @@ export interface WestGarden {
   trickle: Vector3
 }
 
-export function buildWestGarden (kit: HouseKit): WestGarden {
+export function * buildWestGardenSteps (kit: HouseKit): Steps<WestGarden> {
   const g = new Group()
   g.userData.info = 'niwa'
   // Everything made here is the house's to dispose of, with the rest of it.
@@ -460,6 +461,7 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
   const under = water.under
   water.mesh.userData.info = 'ike'
 
+  yield
   // ------------------------------------------------------------ the ground
   // One sheet of moss over the whole garden, hollowed for the pond, raised
   // for the pine; under the water it is mud, darker the deeper, and pebbles
@@ -707,6 +709,7 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
   const pond = part('ike')
   pond.add(water.mesh)
 
+  yield
   // ------------------------------------------------------------ stones
   // The bed's stones and the beach's pebbles: seen through the water, with its waterline on them.
   const rockMat = out.mat({ ...tiled(stone, 2.2), color: '#c3c1b6', vertexColors: true, roughness: 0.88, normalScale: new Vector2(1.5, 1.5) }, 0.14, 'rock', {
@@ -843,6 +846,7 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
   }
   pebbles.build(stones)
 
+  yield
   // ------------------------------------------------------------ the bridge
   // Two slabs of split granite, each its own (granitePlank), in one draw. A mid grey with its grain: granite in the
   // open is not white, and the noon sun must not bleach it.
@@ -860,6 +864,7 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
   slabMesh.userData.info = 'ishibashi'
   bridge.add(slabMesh)
 
+  yield
   // ------------------------------------------------------------ the snow-viewing lantern
   // Yukimi-dōrō: three legs splayed like a crane's, a small fire box, and a
   // roof far wider than the rest, low and broad, to hold the snow.
@@ -898,6 +903,7 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
   }
   mesh(merge(holes), holeMat, lantern)
 
+  yield
   // ------------------------------------------------------------ the bamboo pipe
   // A cane brings water over the stone at the bay and lets it fall, thin as a thread.
   const pipeGroup = part('kakei')
@@ -918,6 +924,7 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
   stream.position.set(to.x + dir.x * 0.02, WATER_Y + streamLen / 2, to.z + dir.z * 0.02)
   fall.x = stream.position.x; fall.z = stream.position.z
 
+  yield
   // ------------------------------------------------------------ planting
   // The rest of it is westPlanting.ts's.
   const plants = part('niwa')
@@ -941,6 +948,7 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
   }
   sasa.build(plants)
 
+  yield
   // ------------------------------------------------------------ fallen leaves
   // Afloat and sunk; those on land are the garden's (westPlanting.ts).
   const leafTex = keep(leafTexture())
@@ -1000,6 +1008,7 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
     pollen.forEach((f, i) => drift(f, 3, 0.6, 0.8, 0.35, i, t))
   }
 
+  yield
   // ------------------------------------------------------------ the fish food
   // A small lidded tin on the stone by the beach, the lid put back a little askew.
   const tin = part('esa')
@@ -1013,6 +1022,7 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
   const labelMat = out.mat({ color: '#d9c48e', roughness: 0.7 }, 0.12, 'label')
   mesh(new CylinderGeometry(0.112, 0.112, 0.06, 20, 1, true), labelMat, tin).position.y = 0.07
 
+  yield
   // ------------------------------------------------------------ the wicket gate
   // Split bamboo in a diamond lattice in a light frame, hung from a post of
   // chestnut against the end of the wall; another post takes the latch.
@@ -1054,12 +1064,14 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
   const hold = new Object3D()
   gateGroup.add(hold)
 
+  yield
   // ------------------------------------------------------------ benches and the potting bench
   const benches = buildWestBenches(kit)
   g.add(benches.group)
   const potting = buildPotting(kit, out)
   g.add(potting.group)
 
+  yield
   // ------------------------------------------------------------ the koi
   const sounds: Array<{ amount: number, x: number, z: number }> = []
   let seenNow = true
@@ -1156,3 +1168,6 @@ export function buildWestGarden (kit: HouseKit): WestGarden {
     sounds () { return sounds.splice(0, sounds.length) }
   }
 }
+
+/** All at once (`buildWestGardenSteps`, a part at a time). */
+export function buildWestGarden (kit: HouseKit): WestGarden { return finish(buildWestGardenSteps(kit)) }

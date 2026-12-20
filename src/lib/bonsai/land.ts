@@ -20,14 +20,14 @@ import { lump } from './pot'
 import type { Season } from './species'
 import { WEST_WALL, GARDEN_BOUNDS } from './garden'
 import { MAPLE, PINE, PLUM, pondSdf, WATER_Y } from './pond'
-import { buildGardenTrees, type GardenTrees, type GardenPlanting, type GardenKind } from './gardenTrees'
+import { buildGardenTreesSteps, type GardenTrees, type GardenPlanting, type GardenKind } from './gardenTrees'
 import type { TreeAssets } from './assets'
 import {
   heightAt, cover, nearest, along, STREAM, ROAD, ROAD_HALF, halfAt, inBay, BROWS, roadY, wallHeight, SHELF, PLOT, GATE, LAND, YARD, YARD_DRAWN_Z0, TERRACES, terraceAt, woodAt, upHill, inLand, bedAt
 } from './landform'
 import { forestSteps, type Forest, type Stand, type Kind } from './forest'
 import { buildRoad, type Road } from './road'
-import { buildVehicles, type Vehicles } from './vehicles'
+import { buildVehiclesSteps, type Vehicles } from './vehicles'
 import { buildHouseShell, type HouseShell } from './houseShell'
 import { makeLandShade } from './landShade'
 import { SkyFog } from './light'
@@ -242,7 +242,7 @@ function browStands (seed: number): Stand[] {
 }
 
 /** Everything that grows outside the wall, placed. */
-function plant (seed: number, road: Road, near: GardenPlanting[]): Stand[] {
+function * plant (seed: number, road: Road, near: GardenPlanting[]): Generator<void, Stand[]> {
   const r = makeRng(seed)
   const out: Stand[] = []
   const M = 0.6
@@ -320,6 +320,7 @@ function plant (seed: number, road: Road, near: GardenPlanting[]): Stand[] {
       h *= lerp(0.72, 1, smooth(6, 30, Math.hypot(ox, oz)))
       add(kind, x, z, h, { deep, lean, yaw: leanYaw, y: 0.3 })
     }
+    yield
   }
   // ------------------------------------------------------------ the edge and the floor of the wood
   const S2 = 2.1
@@ -344,6 +345,7 @@ function plant (seed: number, road: Road, near: GardenPlanting[]): Stand[] {
         if (k < 0.22 + 0.4 * Math.max(0, drift)) { add('sasa', x, z, rand(r, 1.4, 2.4), { deep: 0.5 }) } else if (k < 0.4) { add('shida', x, z, rand(r, 1.2, 2.0), { deep: 0.5 }) } else if (k < 0.55) { add('ochiba', x, z, rand(r, 2.2, 3.2), { y: -0.02 }) }
       }
     }
+    yield
   }
   // ------------------------------------------------------------ the open ground: verges, bunds, banks, the yard
   const S3 = 1.05
@@ -382,6 +384,7 @@ function plant (seed: number, road: Road, near: GardenPlanting[]): Stand[] {
       const kind = weedAt(x, z, r, bank, mown)
       add(kind, x, z, sizeOf(kind, r) * tall)
     }
+    yield
   }
   // ------------------------------------------------------------ the rice: hills along the bunds (the rest of the field is a carpet in the ground)
   TERRACES.forEach((t, ti) => {
@@ -1072,10 +1075,10 @@ export function * landSteps (seed: number, assets: TreeAssets, fog = new SkyFog(
   yield
   // ------------------------------------------------------------ trees and the house
   const nearList = nearTrees()
-  const garden: GardenTrees = buildGardenTrees(assets, [...gardenPlantings(), ...nearList])
+  const garden: GardenTrees = yield * buildGardenTreesSteps(assets, [...gardenPlantings(), ...nearList])
   g.add(garden.group)
   yield
-  const wood = plant(seed + 51, road, nearList)
+  const wood = yield * plant(seed + 51, road, nearList)
   // The wood thick over each brow where the lane goes out of sight; drawn after the planting, from their own numbers.
   wood.push(...browStands(seed + 53))
   // Kept for checks: what was planted where (the planting must not move when something is added to the land).
@@ -1182,7 +1185,7 @@ export function * landSteps (seed: number, assets: TreeAssets, fog = new SkyFog(
 
   g.traverse((o) => { o.castShadow = false; o.receiveShadow = false })
   // The owner's car and his kei truck in the yard (vehicles.ts); they settle their own shadows.
-  const vehicles = buildVehicles(seed + 90)
+  const vehicles = yield * buildVehiclesSteps(seed + 90)
   g.add(vehicles.group)
   // The road's surfaces show the sun's shadows; its poles cast theirs through a stand-in.
   road.group.traverse((o) => {

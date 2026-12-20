@@ -707,7 +707,7 @@ export class BonsaiGame {
     for (;;) {
       const r = places.next()
       if (r.done || this.disposed) { return }
-      yield this.compile(r.value)
+      yield r.value.length ? this.compile(r.value) : undefined
     }
   }
 

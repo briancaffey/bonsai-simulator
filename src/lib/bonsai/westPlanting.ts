@@ -28,13 +28,14 @@
 
 import { Group, Mesh, Object3D, InstancedMesh, Matrix4, Vector3, Quaternion, Color, MeshStandardMaterial } from 'three'
 import { makeRng, rand, lerp, smooth, noise3 } from './rng'
-import { coverMaterial, coverSheet, setSlabs, contactShade, stoneMaterial, ownShadow, cullable, type StoneAt } from './groundCover'
+import { coverMaterial, coverSheetSteps, setSlabs, contactShade, stoneMaterial, ownShadow, cullable, type StoneAt } from './groundCover'
 import { buildPlanting, plantLit, CELL, SEASON_BIT, type PlantWind, type ShrubAt, type ClumpAt, type CardAt } from './gardenPlants'
 import { poissonDisc } from './variation'
 import type { Season } from './species'
 import type * as PondModule from './pond'
 import type { WEST_BENCHES as Benches } from './bench'
 import type { POTTING as Potting } from './potting'
+import { finish, type Steps } from './steps'
 
 type Keep = <T extends { dispose(): void }>(x: T) => T
 const TAU = Math.PI * 2
@@ -63,7 +64,7 @@ function pondStones (niwa: Object3D, infos: string[]): Stone[] {
   return out
 }
 
-export function mountWest (P: typeof PondModule, benches: typeof Benches, potting: typeof Potting, reflect: number, niwa: Object3D, keep: Keep, wind: PlantWind, seed: number, wallX0: number, wallX1: number, wallZ1: number): WestPlanting {
+export function * mountWestSteps (P: typeof PondModule, benches: typeof Benches, potting: typeof Potting, reflect: number, niwa: Object3D, keep: Keep, wind: PlantWind, seed: number, wallX0: number, wallX1: number, wallZ1: number): Steps<WestPlanting> {
   const r = makeRng(seed)
   const group = new Group()
   group.userData.info = 'niwa'
@@ -143,6 +144,7 @@ export function mountWest (P: typeof PondModule, benches: typeof Benches, pottin
     return s < 0 ? P.groundY(x, z) - 0.04 : P.groundY(x, z) + relief(x, z)
   }
 
+  yield
   // ------------------------------------------------------------ the ground
   const mat = keep(coverMaterial({
     layers: ['mossCushion', 'mossCarpet', 'packedEarth', 'gravel'], seed: seed + 3,
@@ -150,7 +152,7 @@ export function mountWest (P: typeof PondModule, benches: typeof Benches, pottin
   }))
   // Laid over pond.ts's own ground, a few millimetres up: drawn as nearer still, so that sheet never shows through.
   mat.polygonOffset = true; mat.polygonOffsetFactor = -1; mat.polygonOffsetUnits = -4
-  const geo = keep(coverSheet({
+  const geo = keep(yield * coverSheetSteps({
     x0: W.x0 - 0.1, x1: W.x1 + 0.1, z0: 6.7, z1: W.z1 + 0.1, step: 0.2,
     height,
     skip: (x, z) => x < -4.95 && z < 8.82,
@@ -184,6 +186,7 @@ export function mountWest (P: typeof PondModule, benches: typeof Benches, pottin
   group.add(sheet)
   sheet.receiveShadow = true
 
+  yield
   // ------------------------------------------------------------ the stepping stones
   // Flat slabs of granite, their tops 3 to 6 cm above the moss, worn pale; each outline its own.
   const stepMat = keep(stoneMaterial('granite', 'slab', GY, seed + 8, '#8c8a83', 0.6, 0.55))
@@ -193,6 +196,7 @@ export function mountWest (P: typeof PondModule, benches: typeof Benches, pottin
   const stepMeshes = setSlabs(seed + 9, 2, stepList, stepMat, 'tobiishi', keep)
   for (const m of stepMeshes) { m.receiveShadow = true; group.add(m) }
 
+  yield
   // ------------------------------------------------------------ the plants
   const pr = makeRng(seed + 20)
   const free = (x: number, z: number, m: number) => {
@@ -347,3 +351,6 @@ export function mountWest (P: typeof PondModule, benches: typeof Benches, pottin
     }
   }
 }
+
+/** All at once (`mountWestSteps`, a part at a time). */
+export function mountWest (P: typeof PondModule, benches: typeof Benches, potting: typeof Potting, reflect: number, niwa: Object3D, keep: Keep, wind: PlantWind, seed: number, wallX0: number, wallX1: number, wallZ1: number): WestPlanting { return finish(mountWestSteps(P, benches, potting, reflect, niwa, keep, wind, seed, wallX0, wallX1, wallZ1)) }

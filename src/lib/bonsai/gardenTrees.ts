@@ -46,6 +46,7 @@ import { sprayTexture, sprayGeometry, tuftGeometry, releaseSpray, type SprayKind
 import { weathered } from './precip'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { buildFall, type FallFrom, type FallShape, type Lying } from './gardenFall'
+import { finish, type Steps } from './steps'
 
 export type GardenKind = 'momiji' | 'kaede' | 'matsu' | 'ume' | 'kaki' | 'akamatsu' | 'keyaki' | 'yamazakura' | 'konara' | 'sugi' | 'hinoki'
 
@@ -1056,7 +1057,7 @@ interface Built {
 /** The layer the sun's shadow camera sees and the eye does not (room.ts). */
 const SHADOW_ONLY = 1
 
-export function buildGardenTrees (assets: TreeAssets, plantings: GardenPlanting[]): GardenTrees {
+export function * buildGardenTreesSteps (assets: TreeAssets, plantings: GardenPlanting[]): Steps<GardenTrees> {
   const group = new Group()
   group.name = 'gardenTrees'
   const disposables: Array<{ dispose(): void }> = []
@@ -1356,7 +1357,7 @@ export function buildGardenTrees (assets: TreeAssets, plantings: GardenPlanting[
   const props: Array<{ m: Mesh, p: GardenPlanting }> = []
 
   // ---- each tree
-  const built: Built[] = plantings.map((p) => {
+  const plantOne = (p: GardenPlanting): Built => {
     const r = makeRng(p.seed * 7919 + 17)
     const localLean = p.lean ? v3(Math.sin(p.lean.to - p.face), 0, Math.cos(p.lean.to - p.face)).multiplyScalar(p.lean.by) : v3(0, 0, 0)
     const g = new Group()
@@ -1453,7 +1454,10 @@ export function buildGardenTrees (assets: TreeAssets, plantings: GardenPlanting[
       p, g, scale, grown: gr, hi, full, mid, lo, leafy, light, outN, leaves: null, shade: null, leafMat: null, fruit: null, lying: [], u,
       level: 0 as Lod, dress: null
     }
-  })
+  }
+  // A tree at a time, the page drawing between.
+  const built: Built[] = []
+  for (const p of plantings) { built.push(plantOne(p)); yield }
 
   // ---- foliage for a season
   const M = new Matrix4(); const X = new Vector3(); const Y = new Vector3(); const Z = new Vector3(); const P = new Vector3(); const C = new Color(); const Q = new Quaternion(); const S3 = new Vector3()
@@ -1688,6 +1692,8 @@ export function buildGardenTrees (assets: TreeAssets, plantings: GardenPlanting[
     wornBefore = new Set([...worn].filter((k): k is SprayKind => !!k))
   }
   let wornBefore = new Set<SprayKind>()
+  // Each tree dressed for the spring in turn (`setSeason` then finds them dressed).
+  for (const b of built) { dressTree(b); yield }
   setSeason('spring')
 
   const tmp = new Vector3()
@@ -1736,3 +1742,6 @@ export function buildGardenTrees (assets: TreeAssets, plantings: GardenPlanting[
     }
   }
 }
+
+/** All at once (`buildGardenTreesSteps`, a tree at a time). */
+export function buildGardenTrees (assets: TreeAssets, plantings: GardenPlanting[]): GardenTrees { return finish(buildGardenTreesSteps(assets, plantings)) }

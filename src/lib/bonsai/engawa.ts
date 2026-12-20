@@ -26,6 +26,7 @@ import { FLOOR, BEAM, type HouseKit } from './room'
 import { GARDEN_BOUNDS, WEST_WALL } from './garden'
 import type { Floor } from './plan'
 import { hipCutQuad } from './roofs'
+import { finish, type Steps } from './steps'
 
 const GY = GARDEN_BOUNDS.y
 const BOARDS = FLOOR - 0.02
@@ -61,7 +62,7 @@ export interface Engawa {
   setSun (v: number): void
 }
 
-export function buildEngawa (kit: HouseKit): Engawa {
+export function * buildEngawaSteps (kit: HouseKit): Steps<Engawa> {
   const g = new Group()
   const { keep } = kit
   const r = makeRng(kit.seed + 300)
@@ -139,6 +140,7 @@ export function buildEngawa (kit: HouseKit): Engawa {
   add(veranda, porch.build(), V.timber, 0, 0, 0, { cast: true })
   add(veranda, stones.build(), V.footing, 0, 0, 0, { cast: true })
 
+  yield
   // ------------------------------------------------------------ the ground
   const ground = part('amaochi')
   const grit = gritSurface(kit.seed + 302)
@@ -205,6 +207,7 @@ export function buildEngawa (kit: HouseKit): Engawa {
     geta.add(grp)
   }
 
+  yield
   // ------------------------------------------------------------ the sky beyond (wire: until land.ts)
   const sky = keep(new MeshBasicMaterial({ map: keep(skyTexture(kit.seed + 306)), side: BackSide, fog: false }))
   add(g, new CylinderGeometry(30, 30, 26, 40, 1, true, -0.06 * Math.PI, 1.12 * Math.PI), sky, -2.9, 7, 0, { receive: false }).userData.far = true
@@ -219,3 +222,6 @@ export function buildEngawa (kit: HouseKit): Engawa {
     }
   }
 }
+
+/** All at once (`buildEngawaSteps`, a part at a time). */
+export function buildEngawa (kit: HouseKit): Engawa { return finish(buildEngawaSteps(kit)) }

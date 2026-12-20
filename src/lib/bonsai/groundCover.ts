@@ -32,6 +32,7 @@ import { tintFactor, unit, varyN } from './variation'
 import type { Lod } from './variationShapes'
 import { weathered, OUTSIDE } from './precip'
 import { canvas, tex } from './textures'
+import { finish, type Steps } from './steps'
 
 type Shader = WebGLProgramParametersWithUniforms
 
@@ -265,13 +266,18 @@ export function coverMaterial (o: CoverOpts): MeshStandardMaterial {
  * its cover (four shares), its tint, from functions of x and z. Vertices for
  * which `skip` is true are left out with the triangles that touch them.
  */
-export function coverSheet (o: {
+export interface CoverSheet {
   x0: number, x1: number, z0: number, z1: number, step: number,
   height: (x: number, z: number) => number,
   cover: (x: number, z: number, out: number[]) => void,
   tint: (x: number, z: number, out: Color) => void,
   skip?: (x: number, z: number) => boolean
-}): BufferGeometry {
+}
+
+export function coverSheet (o: CoverSheet): BufferGeometry { return finish(coverSheetSteps(o)) }
+
+/** `coverSheet` a few rows at a time. */
+export function * coverSheetSteps (o: CoverSheet): Steps<BufferGeometry> {
   const nx = Math.max(2, Math.round((o.x1 - o.x0) / o.step) + 1)
   const nz = Math.max(2, Math.round((o.z1 - o.z0) / o.step) + 1)
   const pos = new Float32Array(nx * nz * 3); const cov = new Float32Array(nx * nz * 4); const col = new Float32Array(nx * nz * 3)
@@ -289,6 +295,7 @@ export function coverSheet (o: {
       o.tint(x, z, c)
       col[k * 3] = c.r; col[k * 3 + 1] = c.g; col[k * 3 + 2] = c.b
     }
+    if (j % 8 === 7) { yield }
   }
   const idx: number[] = []
   for (let j = 0; j < nz - 1; j++) {

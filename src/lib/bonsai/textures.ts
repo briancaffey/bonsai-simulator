@@ -12,13 +12,22 @@ import { CanvasTexture, RepeatWrapping, SRGBColorSpace, NoColorSpace, LinearMipm
 import { makeRng, rand, lerp, smooth, pfbm2, pnoise2, type Rng } from './rng'
 import type { BarkId } from './species'
 import { paintField, normalField, paintJob, jobInfo, jobMean, hex, mix, type RGB, type PaintJob, type PaintResult } from './paintCore'
+import type { DrawerName } from './drawers'
 
 export { hex, mix, type RGB }
 
-export function canvas (w: number, h: number) {
+/**
+ * A canvas and its 2D context. In a worker (drawers.ts, run by textureWorker.ts) it is an OffscreenCanvas, typed as
+ * the page's own: the drawing calls are the same, and what it draws is handed back as a picture (`drawn`).
+ */
+export function canvas (w: number, h: number, opts?: CanvasRenderingContext2DSettings) {
+  if (typeof document === 'undefined') {
+    const o = new OffscreenCanvas(w, h)
+    return { c: o as unknown as HTMLCanvasElement, ctx: o.getContext('2d', opts) as unknown as CanvasRenderingContext2D }
+  }
   const c = document.createElement('canvas')
   c.width = w; c.height = h
-  return { c, ctx: c.getContext('2d') as CanvasRenderingContext2D }
+  return { c, ctx: c.getContext('2d', opts) as CanvasRenderingContext2D }
 }
 
 let japanese: boolean | null = null
@@ -31,8 +40,7 @@ let japanese: boolean | null = null
 export function hasJapaneseFont () {
   if (japanese !== null) { return japanese }
   const S = 40
-  const c = document.createElement('canvas'); c.width = c.height = S
-  const ctx = c.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D
+  const { ctx } = canvas(S, S, { willReadFrequently: true })
   ctx.font = '32px "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif CJK JP", "Hiragino Kaku Gothic ProN", "Yu Gothic", "Noto Sans CJK JP", serif'
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
   const ink = (ch: string) => {
@@ -90,7 +98,7 @@ export function paintSurfacesIn (m: 'worker' | 'here') { mode = m }
 
 interface Job { resolve: (r: never) => void, reject: (e: unknown) => void, worker: number }
 /** What a worker can paint: a surface of paintCore.ts, or a spray of leaves (gardenLeaves.ts). */
-export type WorkerJob = PaintJob | { kind: 'spray', args: [string] }
+export type WorkerJob = PaintJob | { kind: 'spray', args: [string] } | { kind: 'draw', name: DrawerName, args: unknown[] }
 let pool: Worker[] | null | undefined
 const busy: number[] = []
 const jobs = new Map<number, Job>()
@@ -192,6 +200,60 @@ export function paintAway<T> (job: WorkerJob): Promise<T> | null {
     void done.finally(() => inFlight.delete(done))
   }
   return away
+}
+
+let offscreen: boolean | undefined
+/** Whether a worker can draw on a canvas of its own (an OffscreenCanvas with a 2D context). */
+function canDrawAway () {
+  if (offscreen === undefined) {
+    try { offscreen = typeof OffscreenCanvas !== 'undefined' && !!new OffscreenCanvas(1, 1).getContext('2d') } catch { offscreen = false }
+  }
+  return offscreen
+}
+
+/** Canvases drawn by `drawn`, and when their pictures are in them, with whatever else the drawer returned. */
+export interface Drawing<C extends string> { c: Record<C, HTMLCanvasElement>, ready: Promise<Record<string, unknown>> }
+
+/**
+ * Canvases drawn by one of drawers.ts's drawers, in a worker on a canvas of
+ * its own: returned at once, each `shape` filled with its stand-in (a CSS
+ * colour, or '' to leave it clear), and drawn over when the worker's
+ * pictures arrive; `ready` resolves then, with the drawer's other results
+ * (typed arrays, plain data). Where no worker can draw, `here` draws them on
+ * this thread now (it must return the same canvases and results as the
+ * drawer). The caller marks its textures for upload in `ready`.
+ */
+export function drawn<C extends string> (name: DrawerName, args: unknown[], shape: Record<C, { w: number, h: number, fill: string }>, here: () => Record<string, unknown>): Drawing<C> {
+  const away = mode === 'worker' && canDrawAway() ? send<Record<string, unknown>>({ kind: 'draw', name, args }) : null
+  const keys = Object.keys(shape) as C[]
+  if (!away) {
+    const r = here()
+    const c = {} as Record<C, HTMLCanvasElement>
+    for (const k of keys) { c[k] = r[k] as HTMLCanvasElement }
+    return { c, ready: Promise.resolve(r) }
+  }
+  const c = {} as Record<C, HTMLCanvasElement>
+  for (const k of keys) {
+    const s = shape[k]
+    const { c: cv, ctx } = canvas(s.w, s.h)
+    if (s.fill) { ctx.fillStyle = s.fill; ctx.fillRect(0, 0, s.w, s.h) }
+    c[k] = cv
+  }
+  const put = (r: Record<string, unknown>) => {
+    for (const k of keys) {
+      const from = r[k] as CanvasImageSource & { close?: () => void }
+      const ctx = c[k].getContext('2d') as CanvasRenderingContext2D
+      ctx.globalCompositeOperation = 'copy'
+      ctx.drawImage(from, 0, 0)
+      ctx.globalCompositeOperation = 'source-over'
+      from.close?.()
+    }
+    return r
+  }
+  const ready = away.then(put, () => put(here()))
+  inFlight.add(ready)
+  void ready.finally(() => inFlight.delete(ready))
+  return { c, ready }
 }
 
 /** How many painted surfaces are still on their way. */

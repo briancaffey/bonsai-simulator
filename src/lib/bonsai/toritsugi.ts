@@ -38,6 +38,7 @@ import { lanternPaperTexture } from './roomTextures'
 import {
   ATLAS, hallAtlas, inRegion, toRegion, hue, telephone, bambooVase, camellia, openFlower, spray, stemPts, slipper
 } from './toritsugiParts'
+import { finish, type Steps } from './steps'
 
 export const TORITSUGI: Rect = (PLACES.find(p => p.id === 'toritsugi') as { boxes: Rect[] }).boxes[0] as Rect
 const CEIL = 5.2
@@ -97,15 +98,19 @@ export function toritsugiSeason (s: Season) { live.season = s; live.apply?.() }
 
 // ---------------------------------------------------------------- the room
 
-export function buildToritsugi (kit: HouseKit): Built {
+export function * buildToritsugiSteps (kit: HouseKit): Steps<Built> {
   const built = buildPlace(kit, {
     id: 'toritsugi', owner: 'toritsugi.ts', seed: kit.seed + 2100, ceil: CEIL, formal: true,
     // Three mats: one along the passage's side, two across toward the landing.
     mats: [[7.5, 10, -10, -5.06], [10, 15.06, -10, -7.53], [10, 15.06, -7.53, -5.06]]
   })
-  furnish(kit, built)
+  yield
+  yield * furnish(kit, built)
   return built
 }
+
+/** All at once (`buildToritsugiSteps`, a part at a time). */
+export function buildToritsugi (kit: HouseKit): Built { return finish(buildToritsugiSteps(kit)) }
 
 /** One mesh of a material from parts; its label, shadows. */
 function put (kit: HouseKit, parent: Object3D, parts: Part[], mat: Material, info: string, cast = true) {
@@ -116,12 +121,13 @@ function put (kit: HouseKit, parent: Object3D, parts: Part[], mat: Material, inf
   return m
 }
 
-function furnish (kit: HouseKit, built: Built) {
+function * furnish (kit: HouseKit, built: Built): Steps<void> {
   const g = built.group
   const r = makeRng(kit.seed + 2140)
   const { keep } = kit
   const wood = furnitureWood(kit)
   const atlas = keep(hallAtlas(kit.seed + 2150))
+  yield
   const printed = keep(new MeshStandardMaterial({ map: atlas, roughness: 0.88, alphaTest: 0.5, side: DoubleSide }))
   // Bakelite, lacquer's cousin: the telephone, the cords, the slippers' leatherette, the gilt fittings; colour in the vertex.
   const glossy = keep(new MeshPhysicalMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.3, clearcoat: 0.7, clearcoatRoughness: 0.12, map: kit.speckle.map }))
@@ -132,8 +138,11 @@ function furnish (kit: HouseKit, built: Built) {
   const box = (w: number, h: number, d: number, m: Matrix4, c: [number, number, number], o: { r?: number, grain?: 'x' | 'y' | 'z' } = {}): Part =>
     ({ geo: hue(woodBox(w, h, d, { r: o.r ?? Math.min(0.008, Math.min(w, h, d) / 3), grain: o.grain, off: r() }), c), m })
 
+  yield
   buildScreen(kit, part('byobu'), { wood, printed, glossy, lacquer: kit.lacquer }, shades, r)
+  yield
   buildBoard(kit, part('hengaku'), { wood, printed }, r)
+  yield
   const vase = buildVase(kit, part('hanaire'), { wood, plant }, shades, r)
   {
     const turned = new Group(); turned.position.set(SOUTH, 0, PHONE_AT); turned.rotation.y = -Math.PI / 2
@@ -143,7 +152,9 @@ function furnish (kit: HouseKit, built: Built) {
     buildPhone(kit, (info: string, parent: Object3D = inner) => part(info, parent), { wood, printed, glossy }, phoneShades, box)
     phoneShades.build(inner, kit)
   }
+  yield
   buildCupboard(kit, part('monoire'), { wood, printed }, shades, box)
+  yield
   const lamp = buildLamp(kit, part('pendant'), { wood, glossy })
 
   // The edge of the mats along the passage: a strip of hard wood (畳寄せ), the boards' and the mats' line.

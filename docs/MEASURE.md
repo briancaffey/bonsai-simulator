@@ -39,7 +39,7 @@ retina laptop's screen, and is where the card's time is judged), `--strict`
 `--capped` (keep Chrome's 60 fps cap), `--no-freeze` and `--no-seed` (see
 "The pictures"), `--floor <diff.json>` (the pictures' noise floor, for
 `--compare`), `--url <running app>` (otherwise `dist/` is served, built first if it
-is missing or with `--build`), `--port n` (4291). The measure refuses to
+is missing or with `--build`), `--port n` (4291), `--level n` (the adaptive quality level held, 0: the picture as designed; 2 is where an integrated laptop card starts, 3 a phone, and texture memory matters most there). The measure refuses to
 start if anything already answers on its port: it would otherwise measure
 whatever is serving there, not this build.
 

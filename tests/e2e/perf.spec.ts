@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { probe } from '../../scripts/lib/probe.mjs'
 
 // The measure (perf.ts): the frame counter is there only when asked for,
 // with ?fps or F2, shows numbers, and the hook the measure script reads
@@ -116,5 +117,41 @@ test('out into the yard and up to the shohin stand for the first time, without a
     expect(r.coll).toBeLessThan(10)
     expect(r.worst).toBeLessThan(50)
   })
+  expect(errors).toEqual([])
+})
+
+// Standing up (docs/MEASURE.md, "Standing up"): the same probe as
+// `npm run measure:load`, kept as a test with loose bounds for this machine,
+// unthrottled. It is not the budget (that is judged with the processor slowed
+// four times, by the load measure); it catches a return of the page freezing
+// for seconds. At 1b43e6c on A2: the opening view at 3.3 s, the worst task
+// after it 1.5 s, everything built at 12 s. Tighten these as startup improves;
+// never loosen them to pass.
+type Load = { __load: { t: { firstFrame?: number, settled?: number }, long: Array<[number, number]> } }
+
+test('the page stands up without freezing for seconds', async ({ page }) => {
+  test.skip(!!process.env.CI, 'needs a real graphics card')
+  test.setTimeout(180_000)
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.addInitScript(probe)
+  await page.goto('./?notour')
+  const webgl = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl2'))
+  test.skip(!webgl, 'no WebGL here')
+  await page.waitForFunction(() => {
+    const t = (window as unknown as Load).__load?.t
+    return t?.firstFrame !== undefined && t.settled !== undefined
+  }, null, { timeout: 150_000, polling: 250 })
+  const L = await page.evaluate(() => (window as unknown as Load).__load)
+  const first = L.t.firstFrame as number
+  const after = L.long.filter(([start]) => start >= first).map(([, ms]) => ms)
+  const worst = Math.max(0, ...after)
+  test.info().annotations.push({ type: 'load', description: `first frame ${(first / 1000).toFixed(1)} s, settled ${((L.t.settled as number) / 1000).toFixed(1)} s, ${after.length} long tasks after the first frame, worst ${Math.round(worst)} ms` })
+  // The opening view: 3.3 s today; 15 s is a page that has stopped working.
+  expect(first).toBeLessThan(15_000)
+  // No freeze of 2.5 s or more once the picture is up (1.5 s today; 2.8 s and 1.7 s ones were there before).
+  expect(worst).toBeLessThan(2500)
+  // Everything built: 12 s today.
+  expect(L.t.settled as number).toBeLessThan(60_000)
   expect(errors).toEqual([])
 })

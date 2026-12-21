@@ -107,6 +107,41 @@ Nothing is "fast enough" without a number.
 - A2 is far faster than the laptop. Do not judge speed by feel there.
   From time to time Brian opens the site on the laptop with the counter on.
 
+## The pass on standing up (20 December)
+
+Brian felt the work had stalled on single assets while the whole grew
+slow. The measure said frames were inside budget; what it could not see
+was the page standing up. Read against OpenAI's account of building
+Afterlight (do view-independent work once and off the frame, cap the
+pixels, do not draw what cannot be seen, keep a playable build in front
+of a person, keep every check), the pass did this, each piece on its own
+branch and judged by `npm run measure:load` and the pictures:
+
+- The opening view's shaders link before its first frame and everything
+  else is built a step at a time behind it (`steps.ts`, the scheduler in
+  `game.ts`); per-pixel surfaces and the long paintings are made in
+  workers (`paintCore.ts`, `drawers.ts`, `textureWorker.ts`).
+- The canvas is capped by pixels (2.35 million by default, a choice in
+  Care) and quality has six levels that start from the machine and give
+  and take ground (`quality.ts`).
+- Memory is counted from the card's own allocations; the shadow map is
+  depth only; weak machines keep surfaces at a quarter.
+- The room's photograph is taken in its own shadows, so the wing's light
+  no longer depends on where the eye stood when it was taken.
+
+With the processor slowed four times: first frame 11.0 s to 3.0 s,
+settled 33.9 s to 19.6 s, the worst task after the first frame 5.9 s to
+0.36 s. Calls unchanged. Published at
+https://briancaffey.github.io/bonsai-simulator/ on every push to `main`.
+
+Left: memory at full quality is 288 to 374 MB against a budget of 128
+(the baked surfaces, the multisampled frame and the shadow map hold most
+of it; `pot.ts` and other canvas textures are next at low levels); the
+quality levels have only met made-up frame times, so the laptop with
+`?fps` is still to judge them; `measure-out/baseline-*` pictures of the
+butsuma, court and pond predate the light's mending and want re-taking;
+Firefox and Safari have not been looked at.
+
 ## Branches
 
 In rough order. The measure has landed (`docs/MEASURE.md`, `npm run measure`,

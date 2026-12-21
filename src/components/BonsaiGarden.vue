@@ -11,12 +11,10 @@
   >
     <div ref="stage" class="bonsai__stage" />
 
-    <Transition name="unveil">
-      <div v-if="!ready" class="bonsai__loading">
-        <span class="bonsai__seal">盆</span>
-        <span>{{ failed ? L.noWebgl : L.loading }}</span>
-      </div>
-    </Transition>
+    <div v-if="!unveiled" class="bonsai__loading" :class="{ 'bonsai__loading--lifting': ready }" @transitionend="unveiled = true">
+      <span class="bonsai__seal">盆</span>
+      <span>{{ failed ? L.noWebgl : L.loading }}</span>
+    </div>
 
     <template v-if="ready && s">
       <!-- The name of the tree in focus. It is also the door to everything known about it. -->
@@ -527,6 +525,7 @@ const stage = ref<HTMLElement | null>(null)
 const branchCanvas = ref<HTMLCanvasElement | null>(null)
 const ready = ref(false)
 const failed = ref(false)
+const unveiled = ref(false)
 const full = ref(false)
 const compact = ref(false)
 const narrow = ref(false)
@@ -1296,7 +1295,10 @@ async function start () {
       if (menu.value === 'trees') { refreshPortraits() }
     })
     s.value = { ...game.state }
+    // The veil lifts at once, by a class and its CSS transition alone: nothing waits on a later frame, which a busy page
+    // would put off; it is taken away when the fade ends, or soon after in any case.
     ready.value = true
+    window.setTimeout(() => { unveiled.value = true }, 1500)
     let fps = new URLSearchParams(location.search).has('fps')
     try { fps ||= sessionStorage.getItem('bonsai-fps') === '1' } catch { /* not remembered */ }
     if (fps) { setFps(true) }
@@ -1442,8 +1444,8 @@ onBeforeUnmount(() => {
   animation: breathe 2.4s ease-in-out infinite;
 }
 @keyframes breathe { 50% { opacity: 0.55; } }
-.unveil-leave-active { transition: opacity 0.9s ease; }
-.unveil-leave-to { opacity: 0; }
+.bonsai__loading { transition: opacity 0.9s ease; }
+.bonsai__loading--lifting { opacity: 0; pointer-events: none; }
 
 kbd {
   display: none;
